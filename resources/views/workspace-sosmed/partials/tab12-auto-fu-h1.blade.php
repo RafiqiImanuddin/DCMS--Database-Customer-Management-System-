@@ -430,6 +430,45 @@
                         </div>
                     </div>
 
+                    <!-- 3. Variasi Pesan Otomatis (Spintext Engine) -->
+                    <div class="p-4 rounded-xl border border-indigo-200/80 bg-indigo-50/40 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="text-base">🎲</span>
+                                <div>
+                                    <span class="text-xs font-black text-indigo-950 block">3. Variasi Pesan Otomatis (Spintext Engine)</span>
+                                    <span class="text-[11px] text-slate-500">Acak pilihan kata secara otomatis agar setiap pesan unik dan terhindar dari deteksi spam WhatsApp.</span>
+                                </div>
+                            </div>
+                            <label class="inline-flex items-center gap-2 cursor-pointer select-none bg-white px-3 py-1.5 rounded-lg border border-indigo-200 shadow-2xs">
+                                <input type="checkbox" id="fu12SpintextEnabled" checked onchange="updateFu12LivePreview()" class="size-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer">
+                                <span class="text-xs font-bold text-indigo-900">Aktifkan Spintext</span>
+                            </label>
+                        </div>
+
+                        <div class="text-[11px] text-slate-600 bg-white/80 rounded-lg p-2.5 border border-indigo-100 leading-relaxed">
+                            Gunakan kurung kurawal dan pemisah tanda pipa <code>|</code> di template Anda (Model A, Model B, maupun Greeting Customer).
+                            Contoh: <code class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 font-mono">{Halo|Hai|Selamat pagi} Kak *{pic_name}*! {Yuk|Mohon bantu|Jangan lupa} follow-up sekarang.</code>
+                        </div>
+
+                        <!-- Live Spintext Tester Mini -->
+                        <div class="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-[11px] font-bold text-slate-700">Simulasi / Tes Spintext:</span>
+                                <div class="flex items-center gap-1.5">
+                                    <button type="button" onclick="testFu12SpintextPreview()" class="inline-flex items-center gap-1 rounded-md bg-indigo-100 px-2.5 py-1 text-[10px] font-bold text-indigo-800 hover:bg-indigo-200 transition cursor-pointer">
+                                        <span>🎲 Uji Acak Variasi</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <input type="text" id="fu12SpintextTestInput" oninput="testFu12SpintextPreview()" value="{Halo|Hai|Selamat siang} Kak {pic_name}, {yuk|mohon|bantu} follow-up customer {sekarang|hari ini} ya!" class="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none">
+                            <div class="rounded-md bg-emerald-50/80 border border-emerald-200/80 px-2.5 py-1.5 text-xs text-emerald-900">
+                                <span class="text-[10px] font-bold uppercase text-emerald-700 mr-1">Hasil:</span>
+                                <span id="fu12SpintextTestOutput" class="font-medium"></span>
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="p-3 rounded-xl bg-purple-50/70 border border-purple-200/70 text-xs text-purple-900 leading-relaxed flex items-start gap-2.5">
                         <span class="text-base shrink-0">💡</span>
                         <div class="text-[11px]">
@@ -570,10 +609,15 @@
                         <span class="size-2 rounded-full bg-emerald-500"></span>
                         <span>Pratinjau Pesan WhatsApp</span>
                     </span>
-                    <!-- Switch Preview Mode -->
-                    <div class="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-[10px] font-bold">
-                        <button type="button" id="fu12BtnPreviewSingle" onclick="setFu12PreviewMode('single')" class="px-2.5 py-0.5 rounded-md bg-white text-slate-900 shadow-2xs transition">Pesan 24 Jam</button>
-                        <button type="button" id="fu12BtnPreviewDigest" onclick="setFu12PreviewMode('digest')" class="px-2.5 py-0.5 rounded-md text-slate-600 hover:text-slate-900 transition">Rekap Pagi</button>
+                    <!-- Switch Preview Mode & Acak Spintext -->
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="updateFu12LivePreview()" class="inline-flex items-center gap-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-700 transition cursor-pointer" title="Acak ulang variasi Spintext di pratinjau">
+                            <span>🎲 Acak Spintext</span>
+                        </button>
+                        <div class="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-[10px] font-bold">
+                            <button type="button" id="fu12BtnPreviewSingle" onclick="setFu12PreviewMode('single')" class="px-2.5 py-0.5 rounded-md bg-white text-slate-900 shadow-2xs transition">Pesan 24 Jam</button>
+                            <button type="button" id="fu12BtnPreviewDigest" onclick="setFu12PreviewMode('digest')" class="px-2.5 py-0.5 rounded-md text-slate-600 hover:text-slate-900 transition">Rekap Pagi</button>
+                        </div>
                     </div>
                 </div>
 
@@ -880,6 +924,7 @@ const FU12_DEFAULTS = {
     delay_max: 8,
     batch_size: 10,
     batch_cooldown: 30,
+    spintext_enabled: true,
     template_single_alert: "⏰ *REMINDER 24 JAM KEEP SOSMED*\nHalo Kak *{pic_name}*! 👋\n\nCustomer berikut sudah 24 jam sejak keep tercatat (*{jam_masuk}*) dan masih berstatus *ON PROGRESS*:\n\n👤 *{customer_name}* ({customer_phone})\n📦 Barang: {barang_keep}\n🏢 Cabang: {cabang}\n🏷️ Admin Sosmed: {kode_sosmed}\n📝 Catatan: {catatan}\n\n👉 *Langsung Chat Customer:* {chat_link}\n\nYuk follow-up sekarang dan kabari update-nya di dashboard! Semangat! 🚀💪",
     header: "☀️ *REKAP AUTO FOLLOW-UP H+1 KEEP SOSMED*\nHalo Kak *{pic_name}*! 👋\n\nBerikut daftar *{total_items} Customer Keep* kamu kemarin (*{target_date}*) yang masih berstatus *ON PROGRESS* dan perlu kamu follow-up pagi ini:\n-----------------------------------------",
     item: "{num}. *{customer_name}* ({customer_phone})\n   📦 Barang: {barang_keep}\n   🏢 Cabang: {cabang}\n   🏷️ Admin Sosmed: {kode_sosmed}\n   📝 Catatan: {catatan}\n   👉 *Klik Chat Customer:* {chat_link}",
@@ -1695,6 +1740,9 @@ function initFu12SettingsForm() {
     const elBatchCooldown = document.getElementById('fu12BatchCooldown');
     if (elBatchCooldown) elBatchCooldown.value = (s.batch_cooldown !== undefined) ? s.batch_cooldown : FU12_DEFAULTS.batch_cooldown;
 
+    const elSpintext = document.getElementById('fu12SpintextEnabled');
+    if (elSpintext) elSpintext.checked = (s.spintext_enabled !== false && s.spintext_enabled !== '0');
+
     const elSingle = document.getElementById('fu12TplSingleAlert');
     if (elSingle) elSingle.value = s.template_single_alert || FU12_DEFAULTS.template_single_alert;
 
@@ -1711,6 +1759,7 @@ function initFu12SettingsForm() {
     if (elGreeting) elGreeting.value = s.greeting_customer || FU12_DEFAULTS.greeting;
 
     onFu12SettingChange();
+    testFu12SpintextPreview();
     updateFu12LivePreview();
 }
 
@@ -1753,6 +1802,7 @@ function resetFu12TemplateDefault() {
     if (document.getElementById('fu12DelayMax')) document.getElementById('fu12DelayMax').value = FU12_DEFAULTS.delay_max;
     if (document.getElementById('fu12BatchSize')) document.getElementById('fu12BatchSize').value = FU12_DEFAULTS.batch_size;
     if (document.getElementById('fu12BatchCooldown')) document.getElementById('fu12BatchCooldown').value = FU12_DEFAULTS.batch_cooldown;
+    if (document.getElementById('fu12SpintextEnabled')) document.getElementById('fu12SpintextEnabled').checked = FU12_DEFAULTS.spintext_enabled;
 
     if (document.getElementById('fu12TplSingleAlert')) document.getElementById('fu12TplSingleAlert').value = FU12_DEFAULTS.template_single_alert;
     document.getElementById('fu12TplHeader').value = FU12_DEFAULTS.header;
@@ -1761,6 +1811,7 @@ function resetFu12TemplateDefault() {
     document.getElementById('fu12GreetingCustomer').value = FU12_DEFAULTS.greeting;
 
     onFu12SettingChange();
+    testFu12SpintextPreview();
     updateFu12LivePreview();
 }
 
@@ -1786,10 +1837,48 @@ function setFu12PreviewMode(mode) {
     updateFu12LivePreview();
 }
 
+function processFu12Spintext(text) {
+    if (!text) return '';
+    const systemVars = new Set([
+        'pic_name', 'customer_name', 'customer_phone', 'barang_keep',
+        'cabang', 'kode_sosmed', 'kode', 'catatan', 'jam_masuk',
+        'chat_link', 'num', 'target_date', 'total_items'
+    ]);
+    let result = String(text);
+    for (let pass = 0; pass < 5; pass++) {
+        let changed = false;
+        result = result.replace(/\{([^{}]+)\}/g, (match, content) => {
+            if (systemVars.has(content.trim().toLowerCase())) {
+                return match;
+            }
+            if (content.includes('|')) {
+                const options = content.split('|').map(o => o.trim()).filter(Boolean);
+                if (options.length > 0) {
+                    changed = true;
+                    return options[Math.floor(Math.random() * options.length)];
+                }
+            }
+            return match;
+        });
+        if (!changed) break;
+    }
+    return result;
+}
+
+function testFu12SpintextPreview() {
+    const inputEl = document.getElementById('fu12SpintextTestInput');
+    const outputEl = document.getElementById('fu12SpintextTestOutput');
+    if (!inputEl || !outputEl) return;
+
+    const sample = inputEl.value.replace(/{pic_name}/g, 'Daniel');
+    outputEl.innerText = processFu12Spintext(sample);
+}
+
 function updateFu12LivePreview() {
     const box = document.getElementById('fu12LivePreviewBox');
     if (!box) return;
 
+    const spintextEnabled = document.getElementById('fu12SpintextEnabled')?.checked !== false;
     const singleTpl = document.getElementById('fu12TplSingleAlert')?.value || FU12_DEFAULTS.template_single_alert;
     const headerTpl = document.getElementById('fu12TplHeader')?.value || FU12_DEFAULTS.header;
     const itemTpl = document.getElementById('fu12TplItem')?.value || FU12_DEFAULTS.item;
@@ -1804,16 +1893,17 @@ function updateFu12LivePreview() {
 
     if (fu12PreviewMode === 'single') {
         const it = sampleItems[0];
-        const rawGreeting = greetingTpl
+        let rawGreeting = greetingTpl
             .replace(/{customer_name}/g, it.name)
             .replace(/{barang_keep}/g, it.barang)
             .replace(/{cabang}/g, it.cabang)
             .replace(/{kode_sosmed}/g, it.kode_sosmed)
             .replace(/{kode}/g, it.kode_sosmed);
+        if (spintextEnabled) rawGreeting = processFu12Spintext(rawGreeting);
         const encodedGreeting = encodeURIComponent(rawGreeting);
         const link = `https://wa.me/${it.normWA}?text=${encodedGreeting}`;
 
-        const renderedSingle = singleTpl
+        let renderedSingle = singleTpl
             .replace(/{pic_name}/g, 'Daniel')
             .replace(/{customer_name}/g, it.name)
             .replace(/{customer_phone}/g, it.phone)
@@ -1825,6 +1915,7 @@ function updateFu12LivePreview() {
             .replace(/{jam_masuk}/g, it.jam)
             .replace(/{chat_link}/g, link);
 
+        if (spintextEnabled) renderedSingle = processFu12Spintext(renderedSingle);
         box.innerText = renderedSingle.trim();
     } else {
         // Render header
@@ -1835,12 +1926,13 @@ function updateFu12LivePreview() {
 
         // Render items
         const renderedItemsList = sampleItems.map(it => {
-            const rawGreeting = greetingTpl
+            let rawGreeting = greetingTpl
                 .replace(/{customer_name}/g, it.name)
                 .replace(/{barang_keep}/g, it.barang)
                 .replace(/{cabang}/g, it.cabang)
                 .replace(/{kode_sosmed}/g, it.kode_sosmed)
                 .replace(/{kode}/g, it.kode_sosmed);
+            if (spintextEnabled) rawGreeting = processFu12Spintext(rawGreeting);
             const encodedGreeting = encodeURIComponent(rawGreeting);
             const link = `https://wa.me/${it.normWA}?text=${encodedGreeting}`;
 
@@ -1856,7 +1948,8 @@ function updateFu12LivePreview() {
                 .replace(/{chat_link}/g, link);
         });
 
-        const fullPreview = headerRendered.trim() + '\n\n' + renderedItemsList.join('\n\n') + '\n\n' + footerTpl.trim();
+        let fullPreview = headerRendered.trim() + '\n\n' + renderedItemsList.join('\n\n') + '\n\n' + footerTpl.trim();
+        if (spintextEnabled) fullPreview = processFu12Spintext(fullPreview);
         box.innerText = fullPreview;
     }
 }
@@ -1869,6 +1962,7 @@ async function saveFu12Settings(btn) {
     const delayMaxVal = parseInt(document.getElementById('fu12DelayMax')?.value, 10) || FU12_DEFAULTS.delay_max;
     const batchSizeVal = parseInt(document.getElementById('fu12BatchSize')?.value, 10) || FU12_DEFAULTS.batch_size;
     const batchCooldownVal = parseInt(document.getElementById('fu12BatchCooldown')?.value, 10) || FU12_DEFAULTS.batch_cooldown;
+    const isSpintextEnabled = document.getElementById('fu12SpintextEnabled')?.checked !== false;
     const singleAlertVal = document.getElementById('fu12TplSingleAlert')?.value || '';
     const headerVal = document.getElementById('fu12TplHeader')?.value || '';
     const itemVal = document.getElementById('fu12TplItem')?.value || '';
@@ -1897,6 +1991,7 @@ async function saveFu12Settings(btn) {
                 delay_max: delayMaxVal,
                 batch_size: batchSizeVal,
                 batch_cooldown: batchCooldownVal,
+                spintext_enabled: isSpintextEnabled ? '1' : '0',
                 template_single_alert: singleAlertVal,
                 template_header: headerVal,
                 template_item: itemVal,
@@ -2202,6 +2297,8 @@ window.toggleFu12ClearBtn = toggleFu12ClearBtn;
 window.sanitizeFu12Autofill = sanitizeFu12Autofill;
 window.confirmSendAllH1Reminders = confirmSendAllH1Reminders;
 window.insertFu12Tag = insertFu12Tag;
+window.processFu12Spintext = processFu12Spintext;
+window.testFu12SpintextPreview = testFu12SpintextPreview;
 window.updateFu12LivePreview = updateFu12LivePreview;
 window.setFu12PreviewMode = setFu12PreviewMode;
 window.resetFu12TemplateDefault = resetFu12TemplateDefault;

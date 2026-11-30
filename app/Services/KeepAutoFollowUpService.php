@@ -63,6 +63,7 @@ class KeepAutoFollowUpService
             'delay_max' => (int) Setting::get('keep_auto_fu_h1_delay_max', 8),
             'batch_size' => (int) Setting::get('keep_auto_fu_h1_batch_size', 10),
             'batch_cooldown' => (int) Setting::get('keep_auto_fu_h1_batch_cooldown', 30),
+            'spintext_enabled' => Setting::get('keep_auto_fu_h1_spintext_enabled', '1') === '1',
             'template_single_alert' => Setting::get('keep_auto_fu_h1_template_single_alert', self::DEFAULT_SINGLE_ALERT),
             'template_header' => Setting::get('keep_auto_fu_h1_template_header', self::DEFAULT_HEADER),
             'template_item' => Setting::get('keep_auto_fu_h1_template_item', self::DEFAULT_ITEM),
@@ -118,6 +119,9 @@ class KeepAutoFollowUpService
         }
         if (isset($data['batch_cooldown'])) {
             Setting::set('keep_auto_fu_h1_batch_cooldown', (string) max(0, (int) $data['batch_cooldown']));
+        }
+        if (isset($data['spintext_enabled'])) {
+            Setting::set('keep_auto_fu_h1_spintext_enabled', ! empty($data['spintext_enabled']) ? '1' : '0');
         }
         if (isset($data['template_single_alert'])) {
             Setting::set('keep_auto_fu_h1_template_single_alert', (string) $data['template_single_alert']);
@@ -323,6 +327,8 @@ class KeepAutoFollowUpService
         $count = count($activeKeeps);
         $nameDisplay = ! empty($picName) ? $picName : 'Tim Sales';
 
+        $spintextEnabled = ! empty($settings['spintext_enabled']);
+
         // 1. Header
         $headerTpl = $settings['template_header'] ?: self::DEFAULT_HEADER;
         $header = str_replace(
@@ -350,6 +356,9 @@ class KeepAutoFollowUpService
                 [$custName, $barang, $cabang, $item['kode_sosmed'] ?? '-', $item['kode_sosmed'] ?? '-'],
                 $greetingTpl
             );
+            if ($spintextEnabled) {
+                $rawGreeting = $this->processSpintext($rawGreeting);
+            }
             $encodedGreeting = rawurlencode($rawGreeting);
             $waLink = $normCust ? "https://wa.me/{$normCust}?text={$encodedGreeting}" : '-';
 
@@ -367,7 +376,9 @@ class KeepAutoFollowUpService
         // 3. Footer
         $footerTpl = $settings['template_footer'] ?: self::DEFAULT_FOOTER;
 
-        return trim($header) . "\n\n" . implode("\n\n", $itemsTextList) . "\n\n" . trim($footerTpl);
+        $finalMessage = trim($header) . "\n\n" . implode("\n\n", $itemsTextList) . "\n\n" . trim($footerTpl);
+
+        return $spintextEnabled ? $this->processSpintext($finalMessage) : $finalMessage;
     }
 
     /**
@@ -376,6 +387,7 @@ class KeepAutoFollowUpService
     public function buildSingleAlertMessage(string $picName, array $item): string
     {
         $settings = $this->getSettings();
+        $spintextEnabled = ! empty($settings['spintext_enabled']);
         $tpl = $settings['template_single_alert'] ?: self::DEFAULT_SINGLE_ALERT;
         $greetingTpl = $settings['greeting_customer'] ?: self::DEFAULT_GREETING;
 
@@ -394,14 +406,57 @@ class KeepAutoFollowUpService
             [$custName, $barang, $cabang, $kodeSosmed, $kodeSosmed],
             $greetingTpl
         );
+        if ($spintextEnabled) {
+            $rawGreeting = $this->processSpintext($rawGreeting);
+        }
         $encodedGreeting = rawurlencode($rawGreeting);
         $waLink = $normCust ? "https://wa.me/{$normCust}?text={$encodedGreeting}" : '-';
 
-        return str_replace(
+        $finalMessage = str_replace(
             ['{pic_name}', '{customer_name}', '{customer_phone}', '{barang_keep}', '{cabang}', '{kode_sosmed}', '{kode}', '{catatan}', '{jam_masuk}', '{chat_link}'],
             [$nameDisplay, $custName, $custPhone, $barang, $cabang, $kodeSosmed, $kodeSosmed, $catatan, $jamMasuk, $waLink],
             $tpl
         );
+
+        return $spintextEnabled ? $this->processSpintext($finalMessage) : $finalMessage;
+    }
+
+    /**
+     * Process Spintext formatting: {opsi1|opsi2|opsi3}
+     * Supports up to 5 nested levels and preserves system variables without pipes.
+     */
+    public function processSpintext(string $text): string
+    {
+        $systemVars = [
+            'pic_name', 'customer_name', 'customer_phone', 'barang_keep',
+            'cabang', 'kode_sosmed', 'kode', 'catatan', 'jam_masuk',
+            'chat_link', 'num', 'target_date', 'total_items',
+        ];
+
+        for ($pass = 0; $pass < 5; $pass++) {
+            $hasMatch = false;
+            $text = (string) preg_replace_callback('/\{([^{}]+)\}/', function ($matches) use ($systemVars, &$hasMatch) {
+                $content = $matches[1];
+                if (in_array(strtolower(trim($content)), $systemVars, true)) {
+                    return '{' . $content . '}';
+                }
+                if (str_contains($content, '|')) {
+                    $options = array_map('trim', explode('|', $content));
+                    $filtered = array_values(array_filter($options, fn ($opt) => $opt !== ''));
+                    if (! empty($filtered)) {
+                        $hasMatch = true;
+                        return $filtered[array_rand($filtered)];
+                    }
+                }
+                return $matches[0];
+            }, $text);
+
+            if (! $hasMatch) {
+                break;
+            }
+        }
+
+        return $text;
     }
 
     /**
