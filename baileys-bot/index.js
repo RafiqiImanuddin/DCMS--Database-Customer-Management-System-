@@ -20,6 +20,8 @@ const {
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
+  Browsers,
   delay,
   proto
 } = require('@whiskeysockets/baileys');
@@ -398,8 +400,20 @@ async function startBaileysSocket() {
   }
 
   const { state, saveCreds } = await useMultiFileAuthState(authDir);
-  const { version, isLatest } = await fetchLatestBaileysVersion();
+  let version, isLatest;
+  try {
+    const waWeb = await fetchLatestWaWebVersion({});
+    if (waWeb && Array.isArray(waWeb.version) && waWeb.version.length === 3) {
+      version = waWeb.version;
+      isLatest = waWeb.isLatest;
+    } else {
+      ({ version, isLatest } = await fetchLatestBaileysVersion());
+    }
+  } catch (e) {
+    ({ version, isLatest } = await fetchLatestBaileysVersion());
+  }
   logger.info(`Memulai Baileys v${version.join('.')} (Latest: ${isLatest})...`);
+  addRuntimeLog('AUTH', 'INFO', `Memulai socket Baileys WA Web v${version.join('.')} (Latest: ${isLatest})`);
 
   connectionState = 'CONNECTING';
 
@@ -417,7 +431,7 @@ async function startBaileysSocket() {
     auth: state,
     logger: pino({ level: 'silent' }), // Heningkan log verbose Baileys
     printQRInTerminal: true,
-    browser: ['DCMS Reaction Bot', 'Chrome', '1.0.0'],
+    browser: Browsers.ubuntu('Chrome'),
     generateHighQualityLinkPreview: false,
     syncFullHistory: false,
     msgRetryCounterCache,
