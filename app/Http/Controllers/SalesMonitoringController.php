@@ -38,6 +38,16 @@ class SalesMonitoringController extends Controller
         $todayDate = Carbon::now()->format('Y-m-d');
         $yesterdayDate = Carbon::now()->subDay()->format('Y-m-d');
 
+        $viewMode = $request->string('view_mode')->trim()->toString();
+        if (! in_array($viewMode, ['harian', 'bulanan'], true)) {
+            $viewMode = 'harian';
+        }
+
+        $selectedMonth = $request->string('month')->trim()->toString();
+        if (! preg_match('/^\d{4}-\d{2}$/', $selectedMonth)) {
+            $selectedMonth = substr($selectedPeriod, 0, 7);
+        }
+
         $selectedCabang = $request->string('cabang')->trim()->toString();
         $selectedGrade = $request->string('grade')->trim()->toString();
         $search = $request->string('search')->trim()->toString();
@@ -151,6 +161,43 @@ class SalesMonitoringController extends Controller
             ? Carbon::parse($selectedPeriod)->translatedFormat('l, d F Y')
             : Carbon::parse($selectedPeriod . '-01')->translatedFormat('F Y');
 
+        // Monthly Matrix Data (when view_mode === 'bulanan')
+        $monthStart = Carbon::parse($selectedMonth . '-01');
+        $daysInMonth = $monthStart->daysInMonth;
+        $selectedMonthLabel = $monthStart->translatedFormat('F Y');
+        $monthlyMatrix = [];
+        $monthlyEmpStats = [];
+        $monthlyDayCounts = array_fill(1, $daysInMonth, 0);
+
+        if ($viewMode === 'bulanan' && $allEmployees->isNotEmpty()) {
+            $empIds = $allEmployees->pluck('id')->all();
+            $monthAssessments = SalesAssessment::query()
+                ->whereIn('employee_id', $empIds)
+                ->where('period', 'like', $selectedMonth . '-%')
+                ->get();
+
+            foreach ($monthAssessments as $ma) {
+                $dayNum = (int) substr((string) $ma->period, 8, 2);
+                if ($dayNum >= 1 && $dayNum <= $daysInMonth) {
+                    $monthlyMatrix[$ma->employee_id][$dayNum] = $ma;
+                    $monthlyDayCounts[$dayNum]++;
+                }
+            }
+
+            foreach ($allEmployees as $emp) {
+                $empDays = $monthlyMatrix[$emp->id] ?? [];
+                $cnt = count($empDays);
+                $sum = 0.0;
+                foreach ($empDays as $ma) {
+                    $sum += (float) $ma->final_score;
+                }
+                $monthlyEmpStats[$emp->id] = [
+                    'count' => $cnt,
+                    'avg' => $cnt > 0 ? round($sum / $cnt, 1) : null,
+                ];
+            }
+        }
+
         return view('monitoring.sales', compact(
             'allEmployees',
             'kpiCriteria',
@@ -168,7 +215,14 @@ class SalesMonitoringController extends Controller
             'averageTeamScore',
             'topPerformer',
             'coachingNeededCount',
-            'gradeCounts'
+            'gradeCounts',
+            'viewMode',
+            'selectedMonth',
+            'selectedMonthLabel',
+            'daysInMonth',
+            'monthlyMatrix',
+            'monthlyEmpStats',
+            'monthlyDayCounts'
         ));
     }
 

@@ -21,6 +21,18 @@
 
         <!-- Quick Date Jump & Action Buttons -->
         <div class="flex flex-wrap items-center gap-2.5">
+            <!-- Mode Switcher: Harian vs Rekap Bulanan -->
+            <div class="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 shadow-2xs">
+                <a href="{{ route('monitoring.sales.index', ['view_mode' => 'harian', 'date' => $isDaily ? $selectedPeriod : $todayDate, 'cabang' => $selectedCabang]) }}"
+                   class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition {{ $viewMode === 'harian' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900' }}">
+                    <span>📋 Harian</span>
+                </a>
+                <a href="{{ route('monitoring.sales.index', ['view_mode' => 'bulanan', 'month' => $selectedMonth, 'cabang' => $selectedCabang]) }}"
+                   class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition {{ $viewMode === 'bulanan' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900' }}">
+                    <span>📅 Rekap Bulanan</span>
+                </a>
+            </div>
+
             <!-- Jump to Yesterday -->
             <a href="{{ route('monitoring.sales.index', ['date' => $yesterdayDate, 'cabang' => $selectedCabang]) }}" 
                class="inline-flex items-center gap-1 rounded-xl border {{ $selectedPeriod === $yesterdayDate ? 'border-indigo-600 bg-indigo-50 text-indigo-700 font-black' : 'border-slate-200 bg-white text-slate-700 font-semibold hover:bg-slate-50' }} px-3 py-2 text-xs transition shadow-2xs">
@@ -130,9 +142,24 @@
         </div>
     </div>
 
-    <!-- Filter & Toolbar Tanggal Harian -->
+    <!-- Filter & Toolbar Tanggal Harian / Bulanan -->
     <div class="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
         <form method="GET" action="{{ route('monitoring.sales.index') }}" class="flex flex-wrap items-center gap-3">
+            <input type="hidden" name="view_mode" value="{{ $viewMode }}">
+
+            @if ($viewMode === 'bulanan')
+            <!-- Monthly Picker -->
+            <div class="w-56">
+                <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Bulan Rekapitulasi</label>
+                <div class="relative mt-1">
+                    <input type="month"
+                           name="month"
+                           value="{{ $selectedMonth }}"
+                           onchange="this.form.submit()"
+                           class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-indigo-600 focus:outline-none">
+                </div>
+            </div>
+            @else
             <!-- Daily Date Picker -->
             <div class="w-56">
                 <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Tanggal Evaluasi Harian</label>
@@ -144,6 +171,7 @@
                            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-indigo-600 focus:outline-none">
                 </div>
             </div>
+            @endif
 
             <!-- Cabang Filter -->
             <div class="w-44">
@@ -156,6 +184,7 @@
                 </select>
             </div>
 
+            @if ($viewMode !== 'bulanan')
             <!-- Grade Filter -->
             <div class="w-40">
                 <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Predikat / Grade</label>
@@ -168,6 +197,7 @@
                     <option value="NONE" {{ $selectedGrade === 'NONE' ? 'selected' : '' }}>Belum Dinilai</option>
                 </select>
             </div>
+            @endif
 
             <!-- Search Input -->
             <div class="min-w-[180px] flex-1">
@@ -190,8 +220,8 @@
     <!-- Active Filter Badge Info -->
     <div class="flex items-center justify-between rounded-xl bg-indigo-50/70 border border-indigo-100 px-4 py-2 text-xs text-indigo-900 font-medium">
         <div class="flex items-center gap-2">
-            <span class="font-bold">📅 Menampilkan Evaluasi Harian:</span>
-            <span class="rounded-md bg-white px-2.5 py-0.5 font-black text-indigo-700 shadow-2xs border border-indigo-200">{{ $periodDisplayLabel }}</span>
+            <span class="font-bold">{{ $viewMode === 'bulanan' ? '📅 Rekap Matriks Bulanan:' : '📅 Menampilkan Evaluasi Harian:' }}</span>
+            <span class="rounded-md bg-white px-2.5 py-0.5 font-black text-indigo-700 shadow-2xs border border-indigo-200">{{ $viewMode === 'bulanan' ? $selectedMonthLabel : $periodDisplayLabel }}</span>
             @if (!auth()->check() || !auth()->user()->isSuperAdmin())
                 <span class="inline-flex items-center gap-1 rounded-md bg-amber-100/80 px-2 py-0.5 font-bold text-amber-800 border border-amber-300 text-[10px]">
                     <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z"/></svg>
@@ -200,10 +230,112 @@
             @endif
         </div>
         <div class="text-[11px] text-indigo-600 hidden sm:block">
-            4 Aspek Penilaian: <strong>Balas Chat</strong>, <strong>Respon Time</strong>, <strong>Etika</strong>, & <strong>Kepatuhan Promo</strong> (Masing-masing 25%)
+            @if ($viewMode === 'bulanan')
+                Klik angka nilai pada tanggal untuk membuka <strong>Rapor Detail</strong>.
+            @else
+                4 Aspek Penilaian: <strong>Balas Chat</strong>, <strong>Respon Time</strong>, <strong>Etika</strong>, & <strong>Kepatuhan Promo</strong> (Masing-masing 25%)
+            @endif
         </div>
     </div>
 
+    @if ($viewMode === 'bulanan')
+    <!-- MATRIKS REKAP BULANAN (TANGGAL 1 - 31 x ADMIN SALES) -->
+    <div class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-[11px]">
+                <thead>
+                    <tr class="border-b border-slate-200 bg-slate-50/90 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        <th class="sticky left-0 z-20 bg-slate-50 px-3 py-3 min-w-[170px] border-r border-slate-200">Admin Sales</th>
+                        @for ($d = 1; $d <= $daysInMonth; $d++)
+                            @php
+                                $dateStr = sprintf('%s-%02d', $selectedMonth, $d);
+                                $isTodayCell = ($dateStr === $todayDate);
+                            @endphp
+                            <th class="px-1.5 py-2.5 text-center min-w-[38px] border-r border-slate-100 {{ $isTodayCell ? 'bg-indigo-100/80 text-indigo-800 font-black' : '' }}" title="{{ $dateStr }}">
+                                <a href="{{ route('monitoring.sales.index', ['view_mode' => 'harian', 'date' => $dateStr, 'cabang' => $selectedCabang]) }}" class="hover:underline block">
+                                    {{ str_pad($d, 2, '0', STR_PAD_LEFT) }}
+                                </a>
+                            </th>
+                        @endfor
+                        <th class="sticky right-[68px] z-20 bg-slate-50 px-2.5 py-3 text-center min-w-[68px] border-l border-slate-200">Dinilai</th>
+                        <th class="sticky right-0 z-20 bg-slate-50 px-2.5 py-3 text-center min-w-[68px] border-l border-slate-200">Rata-rata</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    @forelse ($allEmployees as $emp)
+                        @php
+                            $empDays = $monthlyMatrix[$emp->id] ?? [];
+                            $empStat = $monthlyEmpStats[$emp->id] ?? ['count' => 0, 'avg' => null];
+                        @endphp
+                        <tr class="hover:bg-slate-50/70 transition">
+                            <td class="sticky left-0 z-10 bg-white px-3 py-2 border-r border-slate-200">
+                                <div class="font-bold text-slate-900 truncate max-w-[160px]">{{ $emp->name }}</div>
+                                <div class="text-[10px] text-slate-400">{{ $emp->nik }} &bull; {{ $emp->cabang }}</div>
+                            </td>
+                            @for ($d = 1; $d <= $daysInMonth; $d++)
+                                @php
+                                    $cellAss = $empDays[$d] ?? null;
+                                    $dateStr = sprintf('%s-%02d', $selectedMonth, $d);
+                                    $isTodayCell = ($dateStr === $todayDate);
+                                @endphp
+                                <td class="px-1 py-1.5 text-center border-r border-slate-100 {{ $isTodayCell ? 'bg-indigo-50/40' : '' }}">
+                                    @if ($cellAss)
+                                        @php
+                                            $g = strtoupper($cellAss->grade ?? 'C');
+                                            $pillClass = match($g) {
+                                                'A' => 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200',
+                                                'B' => 'bg-blue-100 text-blue-800 border-blue-300 hover:bg-blue-200',
+                                                'C' => 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200',
+                                                default => 'bg-red-100 text-red-800 border-red-300 hover:bg-red-200',
+                                            };
+                                        @endphp
+                                        <button type="button"
+                                                onclick="openReportModal({{ $cellAss->id }})"
+                                                title="{{ $emp->name }} ({{ $dateStr }}): Skor {{ number_format($cellAss->final_score, 0) }} (Grade {{ $g }}) - Klik untuk lihat rapor"
+                                                class="inline-flex items-center justify-center w-8 h-6 rounded-md border text-[10px] font-black transition cursor-pointer {{ $pillClass }}">
+                                            {{ number_format($cellAss->final_score, 0) }}
+                                        </button>
+                                    @else
+                                        <a href="{{ route('monitoring.sales.index', ['view_mode' => 'harian', 'date' => $dateStr, 'cabang' => $selectedCabang]) }}"
+                                           title="Belum dinilai ({{ $dateStr }}) - Klik untuk buka tanggal ini"
+                                           class="inline-flex items-center justify-center w-8 h-6 text-slate-300 hover:text-indigo-500 transition">-</a>
+                                    @endif
+                                </td>
+                            @endfor
+                            <td class="sticky right-[68px] z-10 bg-white px-2 py-2 text-center font-bold text-slate-700 border-l border-slate-200">
+                                {{ $empStat['count'] }}<span class="text-slate-400 font-normal">/{{ $daysInMonth }}</span>
+                            </td>
+                            <td class="sticky right-0 z-10 bg-white px-2 py-2 text-center font-black border-l border-slate-200 {{ $empStat['avg'] !== null ? ($empStat['avg'] >= 85 ? 'text-emerald-700' : ($empStat['avg'] >= 75 ? 'text-blue-700' : 'text-amber-700')) : 'text-slate-300' }}">
+                                {{ $empStat['avg'] !== null ? $empStat['avg'] : '-' }}
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="{{ $daysInMonth + 3 }}" class="px-4 py-10 text-center text-slate-400">
+                                Tidak ada data karyawan aktif yang sesuai filter.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+                <tfoot>
+                    <tr class="border-t-2 border-slate-200 bg-slate-50 font-bold text-[10px] text-slate-600">
+                        <td class="sticky left-0 z-10 bg-slate-50 px-3 py-2.5 border-r border-slate-200 uppercase tracking-wider">
+                            Total Dinilai / Tanggal
+                        </td>
+                        @for ($d = 1; $d <= $daysInMonth; $d++)
+                            @php $cnt = $monthlyDayCounts[$d] ?? 0; @endphp
+                            <td class="px-1 py-2 text-center border-r border-slate-100 {{ $cnt > 0 ? 'text-indigo-700 font-black bg-indigo-50/50' : 'text-slate-300' }}">
+                                {{ $cnt > 0 ? $cnt : '0' }}
+                            </td>
+                        @endfor
+                        <td class="sticky right-[68px] z-10 bg-slate-50 px-2 py-2 text-center border-l border-slate-200">-</td>
+                        <td class="sticky right-0 z-10 bg-slate-50 px-2 py-2 text-center border-l border-slate-200">-</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+    @else
     <!-- Monitoring Table -->
     <div class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
         <div class="overflow-x-auto">
@@ -372,6 +504,7 @@
             </table>
         </div>
     </div>
+    @endif
 </div>
 
 @if (auth()->check() && auth()->user()->isSuperAdmin())
