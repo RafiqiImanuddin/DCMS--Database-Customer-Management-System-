@@ -389,7 +389,7 @@ class SalesMonitoringController extends Controller
             return response()->json(['success' => false, 'message' => 'Gagal menyusun teks rapor WhatsApp.'], 500);
         }
 
-        $sendResult = $watzapService->sendMessage($rawPhone, $waText);
+        $sendResult = $watzapService->sendViaBaileys($rawPhone, $waText);
         if (! ($sendResult['success'] ?? false)) {
             return response()->json([
                 'success' => false,
