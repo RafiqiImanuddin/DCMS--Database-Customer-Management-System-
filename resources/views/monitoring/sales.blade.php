@@ -476,6 +476,14 @@
                                         <svg class="size-3.5 text-indigo-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></svg>
                                         <span>Rapor</span>
                                     </button>
+                                    @if (!\App\Support\DataMasker::isGuest())
+                                    <button type="button"
+                                            onclick="sendAssessmentWa({{ $assessment->id }}, @js($emp->name), this)"
+                                            class="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition shadow-2xs cursor-pointer"
+                                            title="Kirim Rapor ke WhatsApp {{ $emp->name }}">
+                                        <span>📱 Kirim WA</span>
+                                    </button>
+                                    @endif
                                 @endif
 
                                 @if (auth()->check() && auth()->user()->isSuperAdmin())
@@ -882,7 +890,12 @@
                 </div>
             </div>
             <div id="reportModalActions" class="flex items-center gap-2 no-print">
-                <button type="button" id="btnCopyWa" onclick="copyWhatsAppReport()" class="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 transition shadow-2xs">
+                @if (!\App\Support\DataMasker::isGuest())
+                <button type="button" id="btnSendReportWa" onclick="sendCurrentReportWa(this)" class="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 transition shadow-2xs cursor-pointer">
+                    📱 Kirim ke WA Sales
+                </button>
+                @endif
+                <button type="button" id="btnCopyWa" onclick="copyWhatsAppReport()" class="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition shadow-2xs">
                     📋 Salin Format WhatsApp
                 </button>
                 <button type="button" onclick="printReportScorecard()" class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition shadow-2xs inline-flex items-center gap-1.5">
@@ -1182,7 +1195,11 @@ function autoSyncMetrics() {
     });
 }
 
+let currentReportAssessmentId = null;
+let currentReportEmployeeName = '';
+
 function openReportModal(assessmentId) {
+    currentReportAssessmentId = assessmentId;
     document.getElementById('reportModal').classList.remove('hidden');
     document.getElementById('reportModal').classList.add('flex');
     document.getElementById('reportModalContent').innerHTML = `
@@ -1283,8 +1300,54 @@ function printReportScorecard() {
     window.print();
 }
 
+function sendCurrentReportWa(btn) {
+    if (!currentReportAssessmentId) {
+        alert('Data rapor belum siap.');
+        return;
+    }
+    sendAssessmentWa(currentReportAssessmentId, currentReportEmployeeName || 'Admin Sales', btn);
+}
+
+async function sendAssessmentWa(assessmentId, employeeName, btn) {
+    if (!confirm(`Kirim rapor kinerja harian ini ke WhatsApp ${employeeName}?`)) {
+        return;
+    }
+
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>Mengirim...</span>';
+    }
+
+    try {
+        const url = "{{ url('/monitoring/sales/assessments') }}/" + encodeURIComponent(assessmentId) + "/send-wa";
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+            }
+        });
+        const json = await res.json();
+        if (res.ok && json.success) {
+            alert('✅ ' + (json.message || 'Rapor berhasil dikirim ke WhatsApp!'));
+        } else {
+            alert('❌ ' + (json.message || 'Gagal mengirim ke WhatsApp.'));
+        }
+    } catch (err) {
+        alert('❌ Terjadi kesalahan jaringan: ' + err.message);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+        }
+    }
+}
+
 function renderReportCard(data) {
     const emp = data.employee || { name: 'Karyawan', nik: '-', role: '-', cabang: '-' };
+    currentReportEmployeeName = emp.name || 'Karyawan';
     const ass = data.assessment || {};
     const criteria = data.criteria || [];
     const diag = data.diagnostic || {};

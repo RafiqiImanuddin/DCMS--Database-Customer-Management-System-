@@ -120,6 +120,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/monitoring/sales', [SalesMonitoringController::class, 'index'])->name('monitoring.sales.index');
     Route::post('/monitoring/sales/assessments', [SalesMonitoringController::class, 'storeAssessment'])->name('monitoring.sales.assessment.store');
     Route::get('/monitoring/sales/assessments/{assessment}', [SalesMonitoringController::class, 'showAssessment'])->name('monitoring.sales.assessment.show');
+    Route::post('/monitoring/sales/assessments/{assessment}/send-wa', [SalesMonitoringController::class, 'sendAssessmentWhatsApp'])->name('monitoring.sales.assessment.send_wa');
     Route::get('/monitoring/sales/export', [SalesMonitoringController::class, 'export'])->name('monitoring.sales.export');
     Route::post('/monitoring/sales/auto-sync', [SalesMonitoringController::class, 'autoSyncMetrics'])->name('monitoring.sales.auto_sync');
 

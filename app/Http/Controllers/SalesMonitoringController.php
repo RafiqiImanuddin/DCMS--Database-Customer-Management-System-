@@ -8,6 +8,7 @@ use App\Models\KpiCriterion;
 use App\Models\LeadCustomer;
 use App\Models\RepeatOrderPrediction;
 use App\Models\SalesAssessment;
+use App\Services\WatzapService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -342,6 +343,64 @@ class SalesMonitoringController extends Controller
             'period' => $validated['period'],
             'cabang' => $employee->cabang,
         ])->with('success', "Penilaian harian untuk {$employee->name} (Skor: {$finalScore} / Grade {$grade}) berhasil disimpan.");
+    }
+
+    /**
+     * Send daily assessment report to the respective employee's WhatsApp via Baileys Bot.
+     */
+    public function sendAssessmentWhatsApp($assessment, Request $request, WatzapService $watzapService): JsonResponse
+    {
+        if (! $request->user()?->canAccessFeature('monitoring_sales')) {
+            return response()->json(['success' => false, 'message' => 'Akses ditolak.'], 403);
+        }
+
+        if ($request->user()?->isGuest()) {
+            return response()->json(['success' => false, 'message' => 'Mode Tamu (Guest) tidak diizinkan mengirim WhatsApp.'], 403);
+        }
+
+        $assessmentModel = SalesAssessment::with('employee')->find($assessment);
+        if (! $assessmentModel || ! $assessmentModel->employee) {
+            return response()->json(['success' => false, 'message' => 'Data penilaian atau karyawan tidak ditemukan.'], 404);
+        }
+
+        $employee = $assessmentModel->employee;
+        $rawPhone = trim((string) ($employee->phone ?? ''));
+        $digits = preg_replace('/\D+/', '', $rawPhone);
+        if (strlen($digits) < 9) {
+            return response()->json([
+                'success' => false,
+                'message' => "Nomor WhatsApp {$employee->name} belum valid ('{$rawPhone}'). Silakan lengkapi di menu Karyawan & Bobot KPI.",
+            ], 422);
+        }
+
+        $diagnostic = SalesAssessment::generateSmartDiagnostic(
+            $employee,
+            (string) $assessmentModel->period,
+            (float) $assessmentModel->final_score,
+            (string) ($assessmentModel->grade ?? 'C'),
+            is_array($assessmentModel->scores) ? $assessmentModel->scores : [],
+            $assessmentModel->notes,
+            $assessmentModel->recommendations,
+            $assessmentModel->evidence_link
+        );
+
+        $waText = $diagnostic['whatsapp_text'] ?? '';
+        if ($waText === '') {
+            return response()->json(['success' => false, 'message' => 'Gagal menyusun teks rapor WhatsApp.'], 500);
+        }
+
+        $sendResult = $watzapService->sendMessage($rawPhone, $waText);
+        if (! ($sendResult['success'] ?? false)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal mengirim ke WhatsApp ' . $employee->name . ': ' . ($sendResult['message'] ?? 'Unknown error'),
+            ], 500);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Rapor kinerja berhasil dikirim ke WhatsApp {$employee->name} ({$rawPhone})!",
+        ]);
     }
 
     /**
