@@ -399,19 +399,23 @@ async function startBaileysSocket() {
     reconnectTimer = null;
   }
 
-  try {
   const authDir = path.join(__dirname, 'auth_info');
-  if (!fs.existsSync(authDir)) {
-    fs.mkdirSync(authDir, { recursive: true });
-  }
+  let saveCreds;
 
-  // Jika folder auth_info lokal belum memiliki creds.json (misal setelah redeploy Render),
-  // coba ambil sesi cadangan dari database DCMS terlebih dahulu
-  if (!fs.existsSync(path.join(authDir, 'creds.json'))) {
-    await pullSessionFromDCMS(authDir);
-  }
+  try {
+    if (!fs.existsSync(authDir)) {
+      fs.mkdirSync(authDir, { recursive: true });
+    }
 
-  const { state, saveCreds } = await useMultiFileAuthState(authDir);
+    // Jika folder auth_info lokal belum memiliki creds.json (misal setelah redeploy Render),
+    // coba ambil sesi cadangan dari database DCMS terlebih dahulu
+    if (!fs.existsSync(path.join(authDir, 'creds.json'))) {
+      await pullSessionFromDCMS(authDir);
+    }
+
+    const authState = await useMultiFileAuthState(authDir);
+    const state = authState.state;
+    saveCreds = authState.saveCreds;
   let version = cachedWaWebVersion;
   let isLatest = true;
   try {
@@ -502,7 +506,9 @@ async function startBaileysSocket() {
         logger.error(`Akun telah Logout atau Disuspend WhatsApp (Status: ${statusCode}). Mereset sesi dan menyiapkan QR baru...`);
         await resetBaileysSession(`Akun terputus permanen / disuspend WhatsApp (Status: ${statusCode})`);
       } else {
-        const delayMs = statusCode === 405 ? 10000 : 5000;
+        const delayMs = statusCode === DisconnectReason.restartRequired || statusCode === 515
+          ? 1500
+          : (statusCode === 405 ? 10000 : 5000);
         logger.info(`Mencoba menghubungkan kembali dalam ${delayMs / 1000} detik...`);
         if (!reconnectTimer) {
           reconnectTimer = setTimeout(() => {
@@ -1442,11 +1448,11 @@ app.get('/', (req, res) => {
         ` : `
           <div class="qr-box">
             ${currentQR ? `
-              <img src="${currentQR}" alt="Scan QR Code WhatsApp" />
-              <p style="font-size: 12px; color: #475569; margin-top: 12px; font-weight: 600;">Scan QR ini dengan aplikasi WhatsApp di ponsel Anda</p>
-              <p style="font-size: 11px; color: #94a3b8; margin-top: 2px;">QR otomatis berganti tiap 20 detik</p>
+              <img id="whatsapp-qr" src="${currentQR}" alt="Scan QR Code WhatsApp" />
+              <p id="qr-guidance" style="font-size: 12px; color: #475569; margin-top: 12px; font-weight: 600;">Scan QR ini dengan aplikasi WhatsApp di ponsel Anda</p>
+              <p id="qr-expiry" style="font-size: 11px; color: #94a3b8; margin-top: 2px;">QR otomatis berganti tiap 20 detik</p>
             ` : `
-              <p style="font-size: 13px; color: #64748b;">Membuat sesi WhatsApp... Jika belum muncul, klik tombol Refresh di atas.</p>
+              <p id="qr-status-message" style="font-size: 13px; color: #64748b;">Membuat sesi WhatsApp... Jika belum muncul, klik tombol Refresh di atas.</p>
             `}
           </div>
 
@@ -1529,7 +1535,83 @@ app.get('/', (req, res) => {
   </div>
 
   <script>
-    ${connectionState !== 'CONNECTED' ? 'setTimeout(() => location.reload(), 15000);' : ''}
+    ${connectionState !== 'CONNECTED' ? `
+    let qrRefreshInProgress = false;
+
+    async function refreshQr() {
+      if (qrRefreshInProgress) return;
+      qrRefreshInProgress = true;
+
+      try {
+        const response = await fetch('/api/status', { cache: 'no-store' });
+        if (!response.ok) {
+          throw new Error('HTTP ' + response.status);
+        }
+
+        const status = await response.json();
+        if (status.connected) {
+          location.reload();
+          return;
+        }
+
+        const qrBox = document.querySelector('.qr-box');
+        let image = document.getElementById('whatsapp-qr');
+        const statusMessage = document.getElementById('qr-status-message');
+
+        if (status.qr) {
+          if (!image) {
+            image = document.createElement('img');
+            image.id = 'whatsapp-qr';
+            image.alt = 'Scan QR Code WhatsApp';
+            qrBox.prepend(image);
+          }
+
+          if (image.src !== status.qr) {
+            image.src = status.qr;
+          }
+
+          if (statusMessage) {
+            statusMessage.remove();
+          }
+
+          if (!document.getElementById('qr-guidance')) {
+            const guidance = document.createElement('p');
+            guidance.id = 'qr-guidance';
+            guidance.style.cssText = 'font-size: 12px; color: #475569; margin-top: 12px; font-weight: 600;';
+            guidance.textContent = 'Scan QR ini dengan aplikasi WhatsApp di ponsel Anda';
+            qrBox.append(guidance);
+
+            const expiry = document.createElement('p');
+            expiry.id = 'qr-expiry';
+            expiry.style.cssText = 'font-size: 11px; color: #94a3b8; margin-top: 2px;';
+            expiry.textContent = 'QR otomatis berganti tiap 20 detik';
+            qrBox.append(expiry);
+          }
+        } else {
+          if (image) {
+            image.remove();
+          }
+          document.getElementById('qr-guidance')?.remove();
+          document.getElementById('qr-expiry')?.remove();
+
+          if (!statusMessage) {
+            const message = document.createElement('p');
+            message.id = 'qr-status-message';
+            message.style.cssText = 'font-size: 13px; color: #64748b;';
+            message.textContent = 'Membuat sesi WhatsApp... Jika belum muncul, klik tombol Refresh di atas.';
+            qrBox.append(message);
+          }
+        }
+      } catch (error) {
+        console.warn('Gagal memperbarui QR WhatsApp:', error);
+      } finally {
+        qrRefreshInProgress = false;
+      }
+    }
+
+    refreshQr();
+    setInterval(refreshQr, 2500);
+    ` : ''}
 
     async function resetSession() {
       if (!confirm('Yakin ingin mereset sesi WhatsApp? File autentikasi lama akan dihapus dan QR Code baru akan dibuat untuk menghubungkan nomor baru.')) return;
