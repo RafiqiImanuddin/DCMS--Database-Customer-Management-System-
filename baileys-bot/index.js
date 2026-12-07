@@ -416,10 +416,10 @@ async function startBaileysSocket() {
   let isLatest = true;
   try {
     const waWeb = await fetchLatestWaWebVersion({});
-    if (waWeb && Array.isArray(waWeb.version) && waWeb.version.length === 3) {
+    if (waWeb && waWeb.isLatest && Array.isArray(waWeb.version) && waWeb.version.length === 3 && waWeb.version[2] >= 1050000000) {
       version = waWeb.version;
       cachedWaWebVersion = waWeb.version;
-      isLatest = waWeb.isLatest;
+      isLatest = true;
     }
   } catch (e) {
     logger.warn('Gagal fetchLatestWaWebVersion, menggunakan cachedWaWebVersion:', cachedWaWebVersion.join('.'));
