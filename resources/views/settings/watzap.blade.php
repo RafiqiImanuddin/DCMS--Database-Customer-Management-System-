@@ -487,10 +487,15 @@ async function resetBaileysSession() {
         const res = await fetch('{{ route('settings.watzap.reset_baileys') }}', {
             method: 'POST',
             headers: {
+                'Accept': 'application/json',
                 'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}'
             }
         });
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+            throw new Error(`Respons server bukan JSON (HTTP ${res.status}). Sesi login/CSRF mungkin kedaluwarsa — silakan refresh halaman lalu coba lagi.`);
+        }
         const data = await res.json();
 
         if (data.success) {
