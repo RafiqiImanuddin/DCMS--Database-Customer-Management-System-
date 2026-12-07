@@ -1,4 +1,4 @@
-/**
+vvvv/**
  * ==============================================================================
  * DCMS BAILEYS REACTION BOT - AUTO-CLAIM FORMAT KEEP (RENDER.COM / CLOUD PAAS)
  * ==============================================================================
@@ -387,7 +387,19 @@ async function resetBaileysSession(reason = 'Reset manual diminta oleh pengguna'
 // ==============================================================================
 // 4. INISIALISASI BAILEYS WHATSAPP CLIENT
 // ==============================================================================
+let cachedWaWebVersion = [2, 3000, 1057666814];
+let reconnectTimer = null;
+let isStartingSocket = false;
+
 async function startBaileysSocket() {
+  if (isStartingSocket) return;
+  isStartingSocket = true;
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+
+  try {
   const authDir = path.join(__dirname, 'auth_info');
   if (!fs.existsSync(authDir)) {
     fs.mkdirSync(authDir, { recursive: true });
@@ -400,17 +412,17 @@ async function startBaileysSocket() {
   }
 
   const { state, saveCreds } = await useMultiFileAuthState(authDir);
-  let version, isLatest;
+  let version = cachedWaWebVersion;
+  let isLatest = true;
   try {
     const waWeb = await fetchLatestWaWebVersion({});
     if (waWeb && Array.isArray(waWeb.version) && waWeb.version.length === 3) {
       version = waWeb.version;
+      cachedWaWebVersion = waWeb.version;
       isLatest = waWeb.isLatest;
-    } else {
-      ({ version, isLatest } = await fetchLatestBaileysVersion());
     }
   } catch (e) {
-    ({ version, isLatest } = await fetchLatestBaileysVersion());
+    logger.warn('Gagal fetchLatestWaWebVersion, menggunakan cachedWaWebVersion:', cachedWaWebVersion.join('.'));
   }
   logger.info(`Memulai Baileys v${version.join('.')} (Latest: ${isLatest})...`);
   addRuntimeLog('AUTH', 'INFO', `Memulai socket Baileys WA Web v${version.join('.')} (Latest: ${isLatest})`);
@@ -452,6 +464,9 @@ async function startBaileysSocket() {
       return undefined;
     }
   });
+  } finally {
+    isStartingSocket = false;
+  }
 
   // Simpan kredensial setiap kali diperbarui & cadangkan ke database DCMS
   sock.ev.on('creds.update', async () => {
@@ -487,10 +502,14 @@ async function startBaileysSocket() {
         logger.error(`Akun telah Logout atau Disuspend WhatsApp (Status: ${statusCode}). Mereset sesi dan menyiapkan QR baru...`);
         await resetBaileysSession(`Akun terputus permanen / disuspend WhatsApp (Status: ${statusCode})`);
       } else {
-        logger.info('Mencoba menghubungkan kembali dalam 5 detik...');
-        setTimeout(() => {
-          startBaileysSocket().catch(err => logger.error('Gagal restart socket:', err));
-        }, 5000);
+        const delayMs = statusCode === 405 ? 10000 : 5000;
+        logger.info(`Mencoba menghubungkan kembali dalam ${delayMs / 1000} detik...`);
+        if (!reconnectTimer) {
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
+            startBaileysSocket().catch(err => logger.error('Gagal restart socket:', err));
+          }, delayMs);
+        }
       }
     } else if (connection === 'open') {
       connectionState = 'CONNECTED';
