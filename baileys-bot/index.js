@@ -1184,7 +1184,22 @@ app.post('/api/send-message', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Nomor telepon tujuan tidak valid.' });
     }
 
-    const jid = cleanPhone.includes('@') ? cleanPhone : `${cleanPhone}@s.whatsapp.net`;
+    let jid = cleanPhone.includes('@') ? cleanPhone : `${cleanPhone}@s.whatsapp.net`;
+    if (!rawPhone.includes('@g.us') && !rawPhone.includes('@lid')) {
+      try {
+        const [waCheck] = await sock.onWhatsApp(cleanPhone);
+        if (!waCheck || !waCheck.exists) {
+          return res.status(400).json({
+            success: false,
+            message: `Nomor ${cleanPhone} tidak terdaftar di WhatsApp.`
+          });
+        }
+        jid = waCheck.jid;
+      } catch (lookupErr) {
+        logger.warn(`[onWhatsApp Check] Gagal cek ${cleanPhone}: ${lookupErr.message}`);
+      }
+    }
+
     const message = (req.body.message || req.body.text || '').trim();
     const mediaUrl = req.body.media_url || req.body.file_url || null;
     const fileBase64 = req.body.file_base64 || null;
@@ -1209,11 +1224,13 @@ app.post('/api/send-message', async (req, res) => {
     let sentResult = null;
 
     if (fileBase64) {
-      const buffer = Buffer.from(fileBase64, 'base64');
+      const cleanBase64 = String(fileBase64).replace(/^data:[^;]+;base64,/, '');
+      const buffer = Buffer.from(cleanBase64, 'base64');
       const mimetype = req.body.mimetype || 'application/octet-stream';
       const filename = req.body.filename || `file_${Date.now()}`;
       if (mediaType === 'image' || mimetype.startsWith('image/')) {
-        sentResult = await sock.sendMessage(jid, { image: buffer, caption: message }, quoteOptions);
+        const imgMime = mimetype.startsWith('image/') ? mimetype : 'image/jpeg';
+        sentResult = await sock.sendMessage(jid, { image: buffer, mimetype: imgMime, caption: message }, quoteOptions);
       } else {
         sentResult = await sock.sendMessage(jid, { document: buffer, mimetype, fileName: filename, caption: message }, quoteOptions);
       }
