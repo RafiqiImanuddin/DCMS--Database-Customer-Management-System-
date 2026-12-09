@@ -1174,7 +1174,9 @@ app.post('/api/send-message', async (req, res) => {
     });
   }
 
+  let step = 'init';
   try {
+    step = 'parse_phone';
     const rawPhone = req.body.phone || req.body.chatId || '';
     let cleanPhone = rawPhone.replace(/\D/g, '');
     if (cleanPhone.startsWith('0')) {
@@ -1186,6 +1188,7 @@ app.post('/api/send-message', async (req, res) => {
 
     let jid = cleanPhone.includes('@') ? cleanPhone : `${cleanPhone}@s.whatsapp.net`;
     if (!rawPhone.includes('@g.us') && !rawPhone.includes('@lid')) {
+      step = 'onWhatsApp';
       try {
         const [waCheck] = await sock.onWhatsApp(cleanPhone);
         if (!waCheck || !waCheck.exists) {
@@ -1224,17 +1227,21 @@ app.post('/api/send-message', async (req, res) => {
     let sentResult = null;
 
     if (fileBase64) {
+      step = 'send_file_base64';
       const cleanBase64 = String(fileBase64).replace(/^data:[^;]+;base64,/, '');
       const buffer = Buffer.from(cleanBase64, 'base64');
       const mimetype = req.body.mimetype || 'application/octet-stream';
       const filename = req.body.filename || `file_${Date.now()}`;
       if (mediaType === 'image' || mimetype.startsWith('image/')) {
+        step = 'send_image_buffer';
         const imgMime = mimetype.startsWith('image/') ? mimetype : 'image/jpeg';
         sentResult = await sock.sendMessage(jid, { image: buffer, mimetype: imgMime, caption: message }, quoteOptions);
       } else {
+        step = 'send_document_buffer';
         sentResult = await sock.sendMessage(jid, { document: buffer, mimetype, fileName: filename, caption: message }, quoteOptions);
       }
     } else if (mediaUrl) {
+      step = 'send_media_url';
       if (mediaType === 'image') {
         sentResult = await sock.sendMessage(jid, { image: { url: mediaUrl }, caption: message }, quoteOptions);
       } else {
@@ -1242,6 +1249,7 @@ app.post('/api/send-message', async (req, res) => {
         sentResult = await sock.sendMessage(jid, { document: { url: mediaUrl }, fileName: filename, caption: message }, quoteOptions);
       }
     } else {
+      step = 'send_text';
       sentResult = await sock.sendMessage(jid, { text: message }, quoteOptions);
     }
 
@@ -1271,10 +1279,14 @@ app.post('/api/send-message', async (req, res) => {
       message: 'Pesan berhasil dikirim via Baileys WhatsApp Gateway'
     });
   } catch (err) {
-    logger.error('[Outbound Gagal]', err);
+    const errDetail = err?.output?.payload ? JSON.stringify(err.output.payload) : (err?.data ? JSON.stringify(err.data) : '');
+    const errMsg = `[${step}] ${err.message || 'Gagal mengirim pesan via WhatsApp'}${errDetail ? ' | ' + errDetail : ''}`;
+    logger.error(`[Outbound Gagal] ${errMsg}`, err);
+    addRuntimeLog('SEND', 'ERROR', `Gagal kirim pesan (${step}): ${err.message}`, `Detail: ${errDetail || err.stack?.slice(0, 200) || '-'}`);
     return res.status(500).json({
       success: false,
-      message: err.message || 'Gagal mengirim pesan via WhatsApp'
+      step,
+      message: errMsg
     });
   }
 });
