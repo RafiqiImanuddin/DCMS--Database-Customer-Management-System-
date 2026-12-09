@@ -605,6 +605,7 @@ async function startLeadBroadcastWithProgress() {
     }
 
     const title = (document.getElementById('lead-broadcast-title')?.value || '').trim();
+    const gatewayTarget = document.getElementById('lead-gateway-target')?.value || 'broadcast';
     const imageInput = document.getElementById('lead-broadcast-image');
     const imageUrlInput = document.getElementById('lead-template-image-url');
 
@@ -692,7 +693,8 @@ async function startLeadBroadcastWithProgress() {
                     },
                     body: JSON.stringify({
                         batch_id: currentBatchId,
-                        prediction_id: target.id
+                        prediction_id: target.id,
+                        gateway_target: gatewayTarget
                     })
                 });
 

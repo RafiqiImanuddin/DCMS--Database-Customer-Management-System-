@@ -502,6 +502,7 @@ class BroadcastReportController extends Controller
         $validated = $request->validate([
             'batch_id' => ['required', 'integer', 'exists:broadcast_batches,id'],
             'prediction_id' => ['required', 'integer', 'exists:repeat_order_predictions,id'],
+            'gateway_target' => ['nullable', 'in:broadcast,default'],
         ]);
 
         $batch = BroadcastBatch::findOrFail($validated['batch_id']);
@@ -516,7 +517,8 @@ class BroadcastReportController extends Controller
             $batch->message,
             $request->user()->id,
             $batch->image_url,
-            $batch->id
+            $batch->id,
+            $validated['gateway_target'] ?? 'broadcast'
         );
 
         if ($report->status === 'sent') {
