@@ -413,7 +413,6 @@ class BroadcastReportController extends Controller
             'image_url' => ['nullable', 'url', 'max:500'],
             'gateway_target' => ['nullable', 'in:broadcast,default'],
         ]);
-        $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
 
         $predictions = RepeatOrderPrediction::whereIn('id', $validated['prediction_ids'])->get();
         $targetCount = count($predictions);

@@ -6,7 +6,6 @@ use App\Models\BroadcastReport;
 use App\Models\Employee;
 use App\Models\KpiCriterion;
 use App\Models\LeadCustomer;
-use App\Models\RepeatOrderPrediction;
 use App\Models\SalesAssessment;
 use App\Services\WatzapService;
 use Illuminate\Http\JsonResponse;

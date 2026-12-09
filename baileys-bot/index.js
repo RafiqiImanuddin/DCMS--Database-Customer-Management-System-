@@ -20,7 +20,6 @@ const pino = require('pino');
 let makeWASocket;
 let useMultiFileAuthState;
 let DisconnectReason;
-let fetchLatestBaileysVersion;
 let fetchLatestWaWebVersion;
 let Browsers;
 let delay;
@@ -32,7 +31,6 @@ async function loadBaileys() {
   makeWASocket = baileys.default || baileys.makeWASocket;
   useMultiFileAuthState = baileys.useMultiFileAuthState;
   DisconnectReason = baileys.DisconnectReason;
-  fetchLatestBaileysVersion = baileys.fetchLatestBaileysVersion;
   fetchLatestWaWebVersion = baileys.fetchLatestWaWebVersion;
   Browsers = baileys.Browsers;
   delay = baileys.delay;
@@ -80,7 +78,6 @@ let connectionState = 'DISCONNECTED'; // 'DISCONNECTED' | 'CONNECTING' | 'WAITIN
 let currentQR = null;
 let currentPairingCode = null;
 let connectedUser = null;
-let lastDisconnectReason = null;
 let isSessionRestoredFromDCMS = false;
 let lastSessionPushedAt = null;
 let pushSessionTimeout = null;
@@ -516,7 +513,6 @@ async function startBaileysSocket() {
       const isLoggedOut = statusCode === DisconnectReason.loggedOut;
       const isBannedOrForbidden = statusCode === 401 || statusCode === 403;
       const shouldResetAuth = isLoggedOut || isBannedOrForbidden;
-      lastDisconnectReason = statusCode;
       connectionState = 'DISCONNECTED';
 
       logger.warn(`Koneksi terputus (Status: ${statusCode}). Reset Auth: ${shouldResetAuth}`);

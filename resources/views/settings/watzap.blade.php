@@ -526,7 +526,24 @@
 
 <script>
 let pollingTimer = null;
-let isPollingActive = true;
+let primaryOnlineState = {{ !empty($baileysStatus['online']) ? 'true' : 'false' }};
+let broadcastOnlineState = {{ !empty($baileysBroadcastStatus['online']) ? 'true' : 'false' }};
+
+function scheduleNextPolling() {
+    if (pollingTimer) clearTimeout(pollingTimer);
+    const hasBroadcastCard = !!document.getElementById('broadcast-qr-image');
+    const allConnected = primaryOnlineState && (!hasBroadcastCard || broadcastOnlineState);
+    const intervalMs = allConnected ? 30000 : 5000;
+    pollingTimer = setTimeout(async () => {
+        if (document.visibilityState === 'visible') {
+            await checkStatusBaileys(false, 'default');
+            if (hasBroadcastCard) {
+                await checkStatusBaileys(false, 'broadcast');
+            }
+        }
+        scheduleNextPolling();
+    }, intervalMs);
+}
 
 async function checkStatusBaileys(isManual = false, target = 'default') {
     const isBroadcast = target === 'broadcast';
@@ -567,6 +584,12 @@ async function checkStatusBaileys(isManual = false, target = 'default') {
         if (infoPhone && data.phone) infoPhone.textContent = data.phone;
         if (infoName && data.name) infoName.textContent = data.name;
         if (infoState && data.status) infoState.textContent = data.status;
+
+        if (isBroadcast) {
+            broadcastOnlineState = Boolean(data.success);
+        } else {
+            primaryOnlineState = Boolean(data.success);
+        }
 
         if (data.success) {
             if (badgeStatusContainer) {
@@ -661,6 +684,12 @@ async function resetBaileysSession(target = 'default') {
         }
         const data = await res.json();
 
+        if (isBroadcast) {
+            broadcastOnlineState = Boolean(data.success);
+        } else {
+            primaryOnlineState = Boolean(data.success);
+        }
+
         if (data.success) {
             alert(data.message || 'Sesi WhatsApp berhasil direset! Tunggu beberapa detik, QR Code baru sedang dimuat.');
             let retries = 0;
@@ -686,16 +715,9 @@ async function resetBaileysSession(target = 'default') {
     }
 }
 
-// Auto-polling tiap 5 detik jika halaman aktif
+// Auto-polling adaptif (5 detik saat menunggu QR, 30 detik saat sudah terhubung)
 document.addEventListener('DOMContentLoaded', () => {
-    pollingTimer = setInterval(() => {
-        if (document.visibilityState === 'visible') {
-            checkStatusBaileys(false, 'default');
-            if (document.getElementById('broadcast-qr-image')) {
-                checkStatusBaileys(false, 'broadcast');
-            }
-        }
-    }, 5000);
+    scheduleNextPolling();
 });
 
 // Refresh saat tab browser kembali aktif

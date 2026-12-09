@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\BroadcastReport;
 use App\Models\LeadCustomer;
-use App\Models\RepeatOrderPrediction;
 use App\Models\User;
 use App\Models\WhatsAppChat;
 use App\Models\WhatsAppMessage;

@@ -378,9 +378,7 @@ class WatzapService
         }
 
         $trimmed = ltrim($rawBody);
-        $isHtml = str_starts_with($trimmed, '<!DOCTYPE') || str_starts_with($trimmed, '<html') || str_contains($trimmed, '<title>');
-
-        if (in_array($status, [502, 503, 504], true) || $isHtml) {
+        if (in_array($status, [502, 503, 504], true) || $this->isHtmlPayload($trimmed)) {
             return "Server Baileys sedang restart atau dalam mode sleep (HTTP {$status}). Tunggu 15-30 detik lalu coba lagi.";
         }
 
@@ -392,6 +390,44 @@ class WatzapService
         }
 
         return "Server Baileys merespon error (HTTP {$status}).";
+    }
+
+    /**
+     * Deteksi apakah body HTTP berupa dokumen HTML (seperti halaman error proxy).
+     */
+    protected function isHtmlPayload(string $body): bool
+    {
+        $trimmed = ltrim($body);
+
+        return str_starts_with($trimmed, '<!DOCTYPE')
+            || str_starts_with($trimmed, '<html')
+            || str_contains($trimmed, '<title>');
+    }
+
+    /**
+     * Format pesan error standar dari WatZap Cloud API.
+     */
+    protected function formatWatZapApiError(string $status, string $rawMsg, mixed $waNumber, string $default): string
+    {
+        if ($status === '1001') {
+            return 'Parameter pengiriman gambar tidak sesuai (Wrong Parameters).';
+        }
+        if ($status === '1005' || str_contains(strtolower($rawMsg), 'not started')) {
+            $numLabel = $waNumber ? " (Nomor: {$waNumber})" : '';
+
+            return "WhatsApp Instance Not Started{$numLabel}. Sesi WhatsApp pada nomor ini di WatZap belum berjalan (status Offline). Silakan buka Member Area WatZap (https://app.watzap.id) -> menu WhatsApp (tab API) -> klik Connect dan Scan QR Code dengan WhatsApp di HP Anda agar statusnya Online.";
+        }
+        if ($status === '1002') {
+            return 'API Key atau Number Key tidak valid / tidak cocok dengan akun WatZap.';
+        }
+        if ($status === '1003') {
+            return 'Nomor pengirim di WatZap sedang Offline. Silakan buka member area WatZap dan lakukan scan ulang QR code.';
+        }
+        if ($status === '1004') {
+            return 'Format nomor tujuan tidak valid.';
+        }
+
+        return $rawMsg !== '' ? $rawMsg : $default;
     }
 
     /**
@@ -470,65 +506,6 @@ class WatzapService
                 'message_id' => '',
                 'status' => '500',
                 'message' => 'Koneksi ke Baileys Bot gagal: ' . $e->getMessage(),
-            ];
-        }
-    }
-
-    /**
-     * Check status session WAHA VPS.
-     *
-     * @return array{online: bool, status: string, name: string, me: array|null, message: string}
-     */
-    public function getWahaStatus(?string $sessionName = null): array
-    {
-        $targetSession = $sessionName ?: $this->getWahaSession();
-        $wahaUrl = $this->getWahaUrl();
-        $apiKey = $this->getWahaApiKey();
-
-        try {
-            $res = Http::timeout(4)
-                ->withHeaders(['X-Api-Key' => $apiKey])
-                ->get("{$wahaUrl}/api/sessions");
-
-            if ($res->ok()) {
-                $sessions = $res->json();
-                if (is_array($sessions)) {
-                    foreach ($sessions as $s) {
-                        if (($s['name'] ?? '') === $targetSession) {
-                            return [
-                                'online' => true,
-                                'status' => $s['status'] ?? 'UNKNOWN',
-                                'name' => $targetSession,
-                                'me' => $s['me'] ?? null,
-                                'message' => 'Terhubung ke WAHA VPS ('.($s['status'] ?? 'UNKNOWN').')',
-                            ];
-                        }
-                    }
-
-                    return [
-                        'online' => true,
-                        'status' => 'NOT_FOUND',
-                        'name' => $targetSession,
-                        'me' => null,
-                        'message' => "Sesi '{$targetSession}' belum dibuat di WAHA VPS.",
-                    ];
-                }
-            }
-
-            return [
-                'online' => false,
-                'status' => 'ERROR',
-                'name' => $targetSession,
-                'me' => null,
-                'message' => 'Gagal membaca sesi WAHA: HTTP '.$res->status(),
-            ];
-        } catch (Throwable $e) {
-            return [
-                'online' => false,
-                'status' => 'OFFLINE',
-                'name' => $targetSession,
-                'me' => null,
-                'message' => 'Koneksi ke WAHA VPS gagal: '.$e->getMessage(),
             ];
         }
     }
@@ -884,9 +861,7 @@ class WatzapService
             $rawBody = $response->body();
             $jsonMsg = $response->json('message');
             $cleanError = $this->formatBaileysHttpError($response->status(), $jsonMsg, $rawBody);
-            $trimmedRaw = ltrim($rawBody);
-            $isHtmlRaw = str_starts_with($trimmedRaw, '<!DOCTYPE') || str_starts_with($trimmedRaw, '<html') || str_contains($trimmedRaw, '<title>');
-            $safeRaw = $isHtmlRaw ? '' : (mb_strlen($rawBody) > 500 ? mb_substr($rawBody, 0, 500).'...' : $rawBody);
+            $safeRaw = $this->isHtmlPayload($rawBody) ? '' : (mb_strlen($rawBody) > 500 ? mb_substr($rawBody, 0, 500).'...' : $rawBody);
 
             return [
                 'success' => false,
@@ -1145,25 +1120,9 @@ class WatzapService
             $isSuccess = ($status === '200' || $ack === 'successfully');
             $rawMsg = (string) ($json['message'] ?? '');
 
-            if ($isSuccess) {
-                $msg = $rawMsg ?: 'Pesan berhasil dikirim via WatZap.';
-            } else {
-                $waNumber = $json['wa_number'] ?? null;
-                if ($status === '1001') {
-                    $msg = 'Parameter pengiriman gambar tidak sesuai (Wrong Parameters).';
-                } elseif ($status === '1005' || str_contains(strtolower($rawMsg), 'not started')) {
-                    $numLabel = $waNumber ? " (Nomor: {$waNumber})" : '';
-                    $msg = "WhatsApp Instance Not Started{$numLabel}. Sesi WhatsApp pada nomor ini di WatZap belum berjalan (status Offline). Silakan buka Member Area WatZap (https://app.watzap.id) -> menu WhatsApp (tab API) -> klik Connect dan Scan QR Code dengan WhatsApp di HP Anda agar statusnya Online.";
-                } elseif ($status === '1002') {
-                    $msg = 'API Key atau Number Key tidak valid / tidak cocok dengan akun WatZap.';
-                } elseif ($status === '1003') {
-                    $msg = 'Nomor pengirim di WatZap sedang Offline. Silakan buka member area WatZap dan lakukan scan ulang QR code.';
-                } elseif ($status === '1004') {
-                    $msg = 'Format nomor tujuan tidak valid.';
-                } else {
-                    $msg = $rawMsg ?: 'Gagal mengirim pesan via WatZap.';
-                }
-            }
+            $msg = $isSuccess
+                ? ($rawMsg ?: 'Pesan berhasil dikirim via WatZap.')
+                : $this->formatWatZapApiError($status, $rawMsg, $json['wa_number'] ?? null, 'Gagal mengirim pesan via WatZap.');
 
             return [
                 'success' => $isSuccess,
@@ -1309,25 +1268,9 @@ class WatzapService
             $isSuccess = ($status === '200' || $ack === 'successfully');
             $rawMsg = (string) ($json['message'] ?? '');
 
-            if ($isSuccess) {
-                $msg = $rawMsg ?: 'Gambar berhasil dikirim via WatZap.';
-            } else {
-                $waNumber = $json['wa_number'] ?? null;
-                if ($status === '1001') {
-                    $msg = 'Parameter pengiriman gambar tidak sesuai (Wrong Parameters).';
-                } elseif ($status === '1005' || str_contains(strtolower($rawMsg), 'not started')) {
-                    $numLabel = $waNumber ? " (Nomor: {$waNumber})" : '';
-                    $msg = "WhatsApp Instance Not Started{$numLabel}. Sesi WhatsApp pada nomor ini di WatZap belum berjalan (status Offline). Silakan buka Member Area WatZap (https://app.watzap.id) -> menu WhatsApp (tab API) -> klik Connect dan Scan QR Code dengan WhatsApp di HP Anda agar statusnya Online.";
-                } elseif ($status === '1002') {
-                    $msg = 'API Key atau Number Key tidak valid / tidak cocok dengan akun WatZap.';
-                } elseif ($status === '1003') {
-                    $msg = 'Nomor pengirim di WatZap sedang Offline. Silakan buka member area WatZap dan lakukan scan ulang QR code.';
-                } elseif ($status === '1004') {
-                    $msg = 'Format nomor tujuan tidak valid.';
-                } else {
-                    $msg = $rawMsg ?: 'Gagal mengirim gambar via WatZap.';
-                }
-            }
+            $msg = $isSuccess
+                ? ($rawMsg ?: 'Gambar berhasil dikirim via WatZap.')
+                : $this->formatWatZapApiError($status, $rawMsg, $json['wa_number'] ?? null, 'Gagal mengirim gambar via WatZap.');
 
             return [
                 'success' => $isSuccess,

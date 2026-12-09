@@ -6,7 +6,6 @@ use App\Models\Employee;
 use App\Models\Setting;
 use App\Models\SosmedKeep;
 use App\Models\User;
-use App\Models\WhatsAppChat;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Throwable;
