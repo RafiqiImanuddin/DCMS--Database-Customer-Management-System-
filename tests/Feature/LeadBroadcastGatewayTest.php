@@ -156,4 +156,19 @@ class LeadBroadcastGatewayTest extends TestCase
         $this->assertStringContainsString('HTTP 502', $sendRes->json('provider_response'));
         $this->assertStringNotContainsString('<!DOCTYPE', $sendRes->json('provider_response'));
     }
+
+    public function test_master_customer_index_renders_clean_summary_and_gateway_selector(): void
+    {
+        $user = $this->createAdminUser();
+        $this->createPrediction('6281234567890');
+
+        $response = $this->followingRedirects()
+            ->actingAs($user)
+            ->get(route('predictions.index'));
+
+        $response->assertOk();
+        $response->assertSee('Tampilkan Analitik &amp; Filter Cepat', false);
+        $response->assertSee('QR 2 — Broadcast Outbound');
+        $response->assertSee('QR 1 — Gateway Utama');
+    }
 }

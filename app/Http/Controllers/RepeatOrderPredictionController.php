@@ -6,6 +6,7 @@ use App\Models\BroadcastTemplate;
 use App\Models\CrossSelling;
 use App\Models\RepeatOrderPrediction;
 use App\Services\FastXlsxWriter;
+use App\Services\WatzapService;
 use App\Support\BrandCategory;
 use App\Support\PhoneNumberSql;
 use Illuminate\Database\Eloquent\Builder;
@@ -17,7 +18,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class RepeatOrderPredictionController extends Controller
 {
-    public function __invoke(Request $request): View
+    public function __invoke(Request $request, WatzapService $watzap): View
     {
         abort_unless($request->user()?->canAccessFeature('predictions'), 403, 'Akses terbatas: Fitur Master Customer tidak diaktifkan untuk akun Anda.');
         $query = $this->buildFilteredQuery($request);
@@ -28,84 +29,79 @@ class RepeatOrderPredictionController extends Controller
         $thisMonthStart = now()->startOfMonth()->toDateString();
         $thisMonthEnd = now()->endOfMonth()->toDateString();
 
-        // 1. Executive Summary Statistics (Cached for 10 minutes to prevent high CPU / 500 timeout)
-        $summary = cache()->remember('repeat_order_executive_summary_stats_v2', now()->addMinutes(10), function () use ($today, $in30Days, $thisMonthStart, $thisMonthEnd) {
-            $totalRepeatCustomers = RepeatOrderPrediction::distinct('customer_vendor_code')->count('customer_vendor_code');
-            $totalRepeatOrders = RepeatOrderPrediction::count();
+        $validWaSql = PhoneNumberSql::validWhatsApp('no_hp_customer');
+        $invalidWaSql = PhoneNumberSql::invalidWhatsApp('no_hp_customer');
+
+        // 1. Executive Summary Statistics (Digabung menjadi 1 query agregat + 1 distinct CrossSelling, cached 10 menit)
+        $summary = cache()->remember('repeat_order_executive_summary_stats_v2', now()->addMinutes(10), function () use ($today, $in30Days, $thisMonthStart, $thisMonthEnd, $validWaSql) {
+            $agg = RepeatOrderPrediction::query()
+                ->selectRaw("
+                    COUNT(*) as total_repeat_orders,
+                    COUNT(DISTINCT customer_vendor_code) as total_repeat_customers,
+                    COALESCE(AVG(average_gap_days), 0) as avg_gap_days,
+                    COALESCE(SUM(total_value), 0) as total_estimated_value,
+                    SUM(CASE WHEN predicted_repeat_date IS NOT NULL AND predicted_repeat_date < ? THEN 1 ELSE 0 END) as overdue_count,
+                    SUM(CASE WHEN predicted_repeat_date IS NOT NULL AND predicted_repeat_date BETWEEN ? AND ? THEN 1 ELSE 0 END) as due_this_month_count,
+                    SUM(CASE WHEN predicted_repeat_date IS NOT NULL AND predicted_repeat_date BETWEEN ? AND ? THEN 1 ELSE 0 END) as due_next_30_days_count,
+                    SUM(CASE WHEN classification = ? THEN 1 ELSE 0 END) as high_potential_count,
+                    SUM(CASE WHEN no_hp_customer IS NOT NULL AND TRIM(no_hp_customer) <> '' AND {$validWaSql} THEN 1 ELSE 0 END) as valid_phone_count,
+                    SUM(CASE WHEN transaction_count = 2 THEN 1 ELSE 0 END) as freq_2,
+                    SUM(CASE WHEN transaction_count BETWEEN 3 AND 5 THEN 1 ELSE 0 END) as freq_3_to_5,
+                    SUM(CASE WHEN transaction_count > 5 THEN 1 ELSE 0 END) as freq_above_5,
+                    SUM(CASE WHEN average_gap_days < 30 THEN 1 ELSE 0 END) as gap_under_30,
+                    SUM(CASE WHEN average_gap_days BETWEEN 30 AND 60 THEN 1 ELSE 0 END) as gap_30_to_60,
+                    SUM(CASE WHEN average_gap_days > 60 AND average_gap_days <= 90 THEN 1 ELSE 0 END) as gap_60_to_90,
+                    SUM(CASE WHEN average_gap_days > 90 THEN 1 ELSE 0 END) as gap_above_90,
+                    SUM(CASE WHEN UPPER(item_code) LIKE ? THEN 1 ELSE 0 END) as acc_count,
+                    SUM(CASE WHEN UPPER(item_code) NOT LIKE ? AND (UPPER(item_code) LIKE ? OR UPPER(item_code) LIKE ?) THEN 1 ELSE 0 END) as smartphone_count
+                ", [
+                    $today,
+                    $thisMonthStart,
+                    $thisMonthEnd,
+                    $today,
+                    $in30Days,
+                    'tinggi',
+                    '%ACC%',
+                    '%ACC%',
+                    'GAD.%',
+                    'HP%',
+                ])
+                ->first();
+
+            $totalRepeatCustomers = (int) ($agg->total_repeat_customers ?? 0);
+            $totalRepeatOrders = (int) ($agg->total_repeat_orders ?? 0);
             $totalAllCustomers = CrossSelling::distinct('customer_vendor_code')->count('customer_vendor_code');
             $repeatOrderRate = $totalAllCustomers > 0 ? round(($totalRepeatCustomers / $totalAllCustomers) * 100, 1) : 0;
-            $avgGapDays = round((float) RepeatOrderPrediction::avg('average_gap_days'), 1);
+            $avgGapDays = round((float) ($agg->avg_gap_days ?? 0), 1);
 
-            $overdueCount = RepeatOrderPrediction::whereNotNull('predicted_repeat_date')
-                ->where('predicted_repeat_date', '<', $today)
-                ->count();
-
-            $dueThisMonthCount = RepeatOrderPrediction::whereNotNull('predicted_repeat_date')
-                ->whereBetween('predicted_repeat_date', [$thisMonthStart, $thisMonthEnd])
-                ->count();
-
-            $dueNext30DaysCount = RepeatOrderPrediction::whereNotNull('predicted_repeat_date')
-                ->whereBetween('predicted_repeat_date', [$today, $in30Days])
-                ->count();
-
-            $highPotentialCount = RepeatOrderPrediction::where('classification', 'tinggi')->count();
-
-            $validPhoneCount = RepeatOrderPrediction::whereNotNull('no_hp_customer')
-                ->whereRaw("TRIM(no_hp_customer) <> ''")
-                ->whereRaw("no_hp_customer LIKE '62%'")
-                ->whereRaw('LENGTH(no_hp_customer) BETWEEN 10 AND 15')
-                ->whereRaw(PhoneNumberSql::numericOnly())
-                ->count();
-
-            $totalEstimatedValue = (float) RepeatOrderPrediction::sum('total_value');
-
-            // 2. Loyalty Segmentation Breakdown
-            $freq2 = RepeatOrderPrediction::where('transaction_count', 2)->count();
-            $freq3to5 = RepeatOrderPrediction::whereBetween('transaction_count', [3, 5])->count();
-            $freqAbove5 = RepeatOrderPrediction::where('transaction_count', '>', 5)->count();
-
-            // 3. Purchase Cycle (Gap Days) Distribution
-            $gapUnder30 = RepeatOrderPrediction::where('average_gap_days', '<', 30)->count();
-            $gap30to60 = RepeatOrderPrediction::whereBetween('average_gap_days', [30, 60])->count();
-            $gap60to90 = RepeatOrderPrediction::whereBetween('average_gap_days', [60.01, 90])->count();
-            $gapAbove90 = RepeatOrderPrediction::where('average_gap_days', '>', 90)->count();
-
-            // 4. Product Category Breakdown (ACC is always LAINNYA)
-            $accCount = RepeatOrderPrediction::whereRaw("UPPER(item_code) LIKE '%ACC%'")->count();
-            $smartphoneCount = RepeatOrderPrediction::whereRaw("UPPER(item_code) NOT LIKE '%ACC%'")
-                ->where(function ($q) {
-                    $q->whereRaw("UPPER(item_code) LIKE 'GAD.%'")
-                        ->orWhereRaw("UPPER(item_code) LIKE 'HP%'");
-                })->count();
-
-            return compact(
-                'totalRepeatCustomers',
-                'totalRepeatOrders',
-                'totalAllCustomers',
-                'repeatOrderRate',
-                'avgGapDays',
-                'overdueCount',
-                'dueThisMonthCount',
-                'dueNext30DaysCount',
-                'highPotentialCount',
-                'validPhoneCount',
-                'totalEstimatedValue',
-                'freq2',
-                'freq3to5',
-                'freqAbove5',
-                'gapUnder30',
-                'gap30to60',
-                'gap60to90',
-                'gapAbove90',
-                'accCount',
-                'smartphoneCount'
-            );
+            return [
+                'totalRepeatCustomers' => $totalRepeatCustomers,
+                'totalRepeatOrders' => $totalRepeatOrders,
+                'totalAllCustomers' => $totalAllCustomers,
+                'repeatOrderRate' => $repeatOrderRate,
+                'avgGapDays' => $avgGapDays,
+                'overdueCount' => (int) ($agg->overdue_count ?? 0),
+                'dueThisMonthCount' => (int) ($agg->due_this_month_count ?? 0),
+                'dueNext30DaysCount' => (int) ($agg->due_next_30_days_count ?? 0),
+                'highPotentialCount' => (int) ($agg->high_potential_count ?? 0),
+                'validPhoneCount' => (int) ($agg->valid_phone_count ?? 0),
+                'totalEstimatedValue' => (float) ($agg->total_estimated_value ?? 0),
+                'freq2' => (int) ($agg->freq_2 ?? 0),
+                'freq3to5' => (int) ($agg->freq_3_to_5 ?? 0),
+                'freqAbove5' => (int) ($agg->freq_above_5 ?? 0),
+                'gapUnder30' => (int) ($agg->gap_under_30 ?? 0),
+                'gap30to60' => (int) ($agg->gap_30_to_60 ?? 0),
+                'gap60to90' => (int) ($agg->gap_60_to_90 ?? 0),
+                'gapAbove90' => (int) ($agg->gap_above_90 ?? 0),
+                'accCount' => (int) ($agg->acc_count ?? 0),
+                'smartphoneCount' => (int) ($agg->smartphone_count ?? 0),
+            ];
         });
 
         extract($summary);
         $otherCategoryCount = max(0, $totalRepeatOrders - $accCount - $smartphoneCount);
 
-        // 5. Filter Options & Charts
+        // 5. Filter Options & Charts (Digabung menjadi 1 query)
         $brandOptions = collect(BrandCategory::BRAND_OPTIONS);
         $selectedBrand = $request->string('brand')->trim()->toString();
         if (! $brandOptions->contains($selectedBrand)) {
@@ -117,23 +113,36 @@ class RepeatOrderPredictionController extends Controller
             $selectedPhoneStatus = '';
         }
 
-        $phoneChartBase = clone $chartQuery;
+        $phoneAgg = (clone $chartQuery)
+            ->selectRaw("
+                SUM(CASE WHEN no_hp_customer IS NOT NULL AND TRIM(no_hp_customer) <> '' AND {$validWaSql} THEN 1 ELSE 0 END) as valid_count,
+                SUM(CASE WHEN no_hp_customer IS NOT NULL AND TRIM(no_hp_customer) <> '' AND {$invalidWaSql} THEN 1 ELSE 0 END) as invalid_count,
+                SUM(CASE WHEN no_hp_customer IS NULL OR TRIM(no_hp_customer) = '' THEN 1 ELSE 0 END) as missing_count
+            ")
+            ->first();
         $phoneChart = [
-            'valid' => (clone $phoneChartBase)->where($this->validWhatsAppCondition())->count(),
-            'invalid' => (clone $phoneChartBase)->where($this->phonePresentCondition())
-                ->whereRaw(PhoneNumberSql::invalidWhatsApp())
-                ->count(),
-            'missing' => (clone $phoneChartBase)->where($this->missingPhoneCondition())->count(),
+            'valid' => (int) ($phoneAgg->valid_count ?? 0),
+            'invalid' => (int) ($phoneAgg->invalid_count ?? 0),
+            'missing' => (int) ($phoneAgg->missing_count ?? 0),
         ];
 
-        // 6. Broadcast Templates
+        // 6. Broadcast Templates & Cached Filter Options
         $templates = BroadcastTemplate::orderBy('id')->get();
 
-        $branches = RepeatOrderPrediction::whereNotNull('cabang')
-            ->whereRaw("TRIM(cabang) <> ''")
-            ->distinct()
-            ->orderBy('cabang')
-            ->pluck('cabang');
+        $branches = cache()->remember('repeat_order_branches_v1', now()->addMinutes(10), function () {
+            return RepeatOrderPrediction::whereNotNull('cabang')
+                ->whereRaw("TRIM(cabang) <> ''")
+                ->distinct()
+                ->orderBy('cabang')
+                ->pluck('cabang');
+        });
+
+        $periods = cache()->remember('repeat_order_periods_v1', now()->addMinutes(10), function () {
+            return RepeatOrderPrediction::whereNotNull('period_label')
+                ->distinct()
+                ->orderByDesc('period_label')
+                ->pluck('period_label');
+        });
 
         $selectedCabang = $request->string('cabang')->trim()->toString();
         if ($selectedCabang !== '' && ! $branches->contains($selectedCabang)) {
@@ -151,7 +160,7 @@ class RepeatOrderPredictionController extends Controller
 
         return view('predictions.index', [
             'predictions' => $query->with('crossSellingImport')->orderByRaw($orderClause)->orderByDesc('transaction_count')->paginate($perPage)->withQueryString(),
-            'periods' => RepeatOrderPrediction::whereNotNull('period_label')->distinct()->orderByDesc('period_label')->pluck('period_label'),
+            'periods' => $periods,
             'branches' => $branches,
             'selectedCabang' => $selectedCabang,
             'perPage' => $perPage,
@@ -163,6 +172,14 @@ class RepeatOrderPredictionController extends Controller
                 ->selectRaw('classification, COUNT(*) as total')
                 ->groupBy('classification')
                 ->pluck('total', 'classification'),
+            'primaryGateway' => [
+                'enabled' => $watzap->isBaileysEnabled(),
+                'phone' => cache()->get('baileys_bot_phone'),
+            ],
+            'broadcastGateway' => [
+                'enabled' => $watzap->isBaileysBroadcastEnabled(),
+                'phone' => cache()->get('baileys_broadcast_phone'),
+            ],
 
             // Executive Repeat Order Analytics
             'totalRepeatCustomers' => $totalRepeatCustomers,
@@ -425,6 +442,9 @@ class RepeatOrderPredictionController extends Controller
         abort_unless($request->user()->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat memperbarui prediksi AI.');
 
         $predictor->rebuild();
+        cache()->forget('repeat_order_executive_summary_stats_v2');
+        cache()->forget('repeat_order_branches_v1');
+        cache()->forget('repeat_order_periods_v1');
         $count = RepeatOrderPrediction::count();
         $msg = "Analisis Prediksi Repeat Order AI berhasil diperbarui! Total {$count} data pelanggan.";
 

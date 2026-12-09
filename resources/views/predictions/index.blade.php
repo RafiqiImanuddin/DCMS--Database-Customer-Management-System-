@@ -68,10 +68,24 @@
     </div>
 </div>
 
+<!-- Toggle Bar Analitik & Segmen (Clean & Minimal) -->
+<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <span class="font-bold text-slate-700">Ringkasan Data</span>
+        <span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">WA Valid: {{ number_format($phoneChart['valid'] ?? 0) }}</span>
+        <span class="rounded-full bg-purple-50 px-2.5 py-0.5 text-[11px] font-bold text-purple-700 border border-purple-200">Potensi Tinggi: {{ number_format($potentialChart['tinggi'] ?? 0) }}</span>
+    </div>
+    <button type="button" id="toggle-master-analytics-btn" onclick="toggleMasterAnalytics()" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-50">
+        <svg id="toggle-master-analytics-icon" class="size-3.5 text-slate-500 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        <span id="toggle-master-analytics-label">Tampilkan Analitik &amp; Filter Cepat</span>
+    </button>
+</div>
+
+<div id="master-analytics-drawer" class="hidden">
 <!-- ======================================================== -->
 <!-- RINGKASAN METRIK REPEAT ORDER (5 KPI CARDS)               -->
 <!-- ======================================================== -->
-<div class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+<div class="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
     <!-- Card 1: Total Konsumen Repeat Order -->
     <div class="dcms-card p-5 border-l-4 border-l-brand-600">
         <div class="flex items-center justify-between text-slate-500">
@@ -312,81 +326,10 @@
             </div>
         </div>
         <div class="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-400">
-            Sesuai aturan sistem: Seluruh kode item bertanda ACC dikategorikan sebagai Lainnya.
+            Distribusi produk berdasarkan kode item (Smartphone, Aksesoris ACC, dan produk lainnya).
         </div>
     </section>
 </div>
-
-<!-- ======================================================== -->
-<!-- FORM PENCARIAN & FILTER TERPADU                          -->
-<!-- ======================================================== -->
-<form method="GET" class="dcms-card mb-5 grid gap-2.5 p-4 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-[minmax(180px,1.2fr)_140px_140px_140px_130px_130px_140px_110px_auto_auto] items-center">
-    <input name="search" value="{{ request('search') }}" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="Cari pelanggan, HP, item, cabang" class="dcms-input py-2.5 text-xs">
-    
-    <!-- Filter Cabang -->
-    <select name="cabang" class="dcms-input py-2.5 text-xs font-medium">
-        <option value="">🏢 Semua Cabang</option>
-        @foreach($branches as $b)
-            <option value="{{ $b }}" @selected($selectedCabang === $b)>Cabang {{ $b }}</option>
-        @endforeach
-    </select>
-
-    <select name="classification" class="dcms-input py-2.5 text-xs">
-        <option value="">Semua klasifikasi</option>
-        @foreach(['tinggi', 'sedang', 'rendah', 'baru'] as $value)
-            <option value="{{ $value }}" @selected(request('classification') === $value)>{{ ucfirst($value) }}</option>
-        @endforeach
-    </select>
-
-    <select name="period" class="dcms-input py-2.5 text-xs">
-        <option value="">Semua jadwal / periode</option>
-        <option value="overdue" @selected(request('period') === 'overdue')>⚠️ Terlewat (Overdue)</option>
-        <option value="this_month" @selected(request('period') === 'this_month')>📅 Bulan Ini</option>
-        <option value="next_30_days" @selected(request('period') === 'next_30_days')>⏱️ 30 Hari ke Depan</option>
-        @php
-            $monthNames = [1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April', 5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'];
-        @endphp
-        @foreach($periods as $period)
-            @php
-                $monthNumber = (int) substr((string) $period, 5, 2);
-            @endphp
-            <option value="{{ $period }}" @selected(request('period') === $period)>{{ $monthNames[$monthNumber] ?? $period }}</option>
-        @endforeach
-    </select>
-
-    <select name="category" class="dcms-input py-2.5 text-xs">
-        <option value="">Semua kategori</option>
-        <option value="SMARTPHONE" @selected(request('category') === 'SMARTPHONE')>📱 Smartphone</option>
-        <option value="ACC" @selected(request('category') === 'ACC')>🎧 Aksesoris (ACC)</option>
-        <option value="LAINNYA" @selected(request('category') === 'LAINNYA')>📦 Lainnya</option>
-    </select>
-
-    <select name="brand" class="dcms-input py-2.5 text-xs">
-        <option value="">Semua brand</option>
-        @foreach($brandOptions as $brandOption)
-            <option value="{{ $brandOption }}" @selected($selectedBrand === $brandOption)>{{ $brandOption }}</option>
-        @endforeach
-    </select>
-
-    <select name="phone_status" class="dcms-input py-2.5 text-xs">
-        <option value="">Semua WhatsApp</option>
-        <option value="valid" @selected($selectedPhoneStatus === 'valid')>WhatsApp valid</option>
-        <option value="invalid" @selected($selectedPhoneStatus === 'invalid')>Nomor tidak valid</option>
-        <option value="missing" @selected($selectedPhoneStatus === 'missing')>Tanpa nomor</option>
-    </select>
-
-    <select name="per_page" class="dcms-input py-2.5 text-xs font-medium">
-        <option value="20" @selected($perPage == 20)>20 baris</option>
-        <option value="50" @selected($perPage == 50)>50 baris</option>
-        <option value="100" @selected($perPage == 100)>100 baris</option>
-        <option value="200" @selected($perPage == 200)>200 baris</option>
-    </select>
-
-    <button type="submit" class="dcms-primary-button px-4 py-2.5 text-xs font-bold whitespace-nowrap">Filter</button>
-    @if(request()->hasAny(['search', 'classification', 'period', 'category', 'brand', 'phone_status', 'cabang', 'per_page']))
-        <a href="{{ route('predictions.index') }}" class="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-center text-xs font-semibold text-slate-600 hover:bg-slate-50 transition whitespace-nowrap">Reset</a>
-    @endif
-</form>
 
 <!-- Visualisasi Filter Cepat: Potensi & WhatsApp -->
 <div class="mb-5 grid gap-4 lg:grid-cols-2">
@@ -462,6 +405,78 @@
         </div>
     </section>
 </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- FORM PENCARIAN & FILTER TERPADU                          -->
+<!-- ======================================================== -->
+<form method="GET" class="dcms-card mb-5 grid gap-2.5 p-4 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-[minmax(180px,1.2fr)_140px_140px_140px_130px_130px_140px_110px_auto_auto] items-center">
+    <input name="search" value="{{ request('search') }}" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="Cari pelanggan, HP, item, cabang" class="dcms-input py-2.5 text-xs">
+    
+    <!-- Filter Cabang -->
+    <select name="cabang" class="dcms-input py-2.5 text-xs font-medium">
+        <option value="">🏢 Semua Cabang</option>
+        @foreach($branches as $b)
+            <option value="{{ $b }}" @selected($selectedCabang === $b)>Cabang {{ $b }}</option>
+        @endforeach
+    </select>
+
+    <select name="classification" class="dcms-input py-2.5 text-xs">
+        <option value="">Semua klasifikasi</option>
+        @foreach(['tinggi', 'sedang', 'rendah', 'baru'] as $value)
+            <option value="{{ $value }}" @selected(request('classification') === $value)>{{ ucfirst($value) }}</option>
+        @endforeach
+    </select>
+
+    <select name="period" class="dcms-input py-2.5 text-xs">
+        <option value="">Semua jadwal / periode</option>
+        <option value="overdue" @selected(request('period') === 'overdue')>⚠️ Terlewat (Overdue)</option>
+        <option value="this_month" @selected(request('period') === 'this_month')>📅 Bulan Ini</option>
+        <option value="next_30_days" @selected(request('period') === 'next_30_days')>⏱️ 30 Hari ke Depan</option>
+        @php
+            $monthNames = [1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April', 5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'];
+        @endphp
+        @foreach($periods as $period)
+            @php
+                $monthNumber = (int) substr((string) $period, 5, 2);
+            @endphp
+            <option value="{{ $period }}" @selected(request('period') === $period)>{{ $monthNames[$monthNumber] ?? $period }}</option>
+        @endforeach
+    </select>
+
+    <select name="category" class="dcms-input py-2.5 text-xs">
+        <option value="">Semua kategori</option>
+        <option value="SMARTPHONE" @selected(request('category') === 'SMARTPHONE')>📱 Smartphone</option>
+        <option value="ACC" @selected(request('category') === 'ACC')>🎧 Aksesoris (ACC)</option>
+        <option value="LAINNYA" @selected(request('category') === 'LAINNYA')>📦 Lainnya</option>
+    </select>
+
+    <select name="brand" class="dcms-input py-2.5 text-xs">
+        <option value="">Semua brand</option>
+        @foreach($brandOptions as $brandOption)
+            <option value="{{ $brandOption }}" @selected($selectedBrand === $brandOption)>{{ $brandOption }}</option>
+        @endforeach
+    </select>
+
+    <select name="phone_status" class="dcms-input py-2.5 text-xs">
+        <option value="">Semua WhatsApp</option>
+        <option value="valid" @selected($selectedPhoneStatus === 'valid')>WhatsApp valid</option>
+        <option value="invalid" @selected($selectedPhoneStatus === 'invalid')>Nomor tidak valid</option>
+        <option value="missing" @selected($selectedPhoneStatus === 'missing')>Tanpa nomor</option>
+    </select>
+
+    <select name="per_page" class="dcms-input py-2.5 text-xs font-medium">
+        <option value="20" @selected($perPage == 20)>20 baris</option>
+        <option value="50" @selected($perPage == 50)>50 baris</option>
+        <option value="100" @selected($perPage == 100)>100 baris</option>
+        <option value="200" @selected($perPage == 200)>200 baris</option>
+    </select>
+
+    <button type="submit" class="dcms-primary-button px-4 py-2.5 text-xs font-bold whitespace-nowrap">Filter</button>
+    @if(request()->hasAny(['search', 'classification', 'period', 'category', 'brand', 'phone_status', 'cabang', 'per_page']))
+        <a href="{{ route('predictions.index') }}" class="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-center text-xs font-semibold text-slate-600 hover:bg-slate-50 transition whitespace-nowrap">Reset</a>
+    @endif
+</form>
 
 <!-- ======================================================== -->
 <!-- FORM AKSI FOLLOW UP (ASSIGN KE LEADS / QUICK BROADCAST)   -->
@@ -664,10 +679,24 @@
             <input type="hidden" name="redirect_to" value="predictions.index">
             <div id="modal-prediction-ids-container"></div>
 
-            <!-- Judul Batch Broadcast -->
-            <div>
-                <label for="modal-broadcast-title" class="block text-xs font-bold text-slate-700 mb-1">Judul Broadcast / Batch <span class="text-slate-400 font-normal lowercase">(opsional)</span></label>
-                <input type="text" id="modal-broadcast-title" name="title" maxlength="150" class="dcms-input text-xs font-medium" placeholder="Contoh: PROMO 10.10 / REMINDER H-1">
+            <!-- Judul Batch & Nomor Pengirim Broadcast -->
+            <div class="grid gap-3 sm:grid-cols-2">
+                <div>
+                    <label for="modal-broadcast-title" class="block text-xs font-bold text-slate-700 mb-1">Judul Broadcast / Batch <span class="text-slate-400 font-normal lowercase">(opsional)</span></label>
+                    <input type="text" id="modal-broadcast-title" name="title" maxlength="150" class="dcms-input text-xs font-medium" placeholder="Contoh: PROMO 10.10 / REMINDER H-1">
+                </div>
+                @php
+                    $predDefaultGw = ! empty($broadcastGateway['enabled']) ? 'broadcast' : (! empty($primaryGateway['enabled']) ? 'default' : 'broadcast');
+                    $predBroadcastPhone = ! empty($broadcastGateway['phone']) ? '+'.$broadcastGateway['phone'] : 'QR ke-2';
+                    $predPrimaryPhone = ! empty($primaryGateway['phone']) ? '+'.$primaryGateway['phone'] : 'QR ke-1';
+                @endphp
+                <div>
+                    <label for="modal-gateway-target" class="block text-xs font-bold text-slate-700 mb-1">Nomor Pengirim Broadcast</label>
+                    <select id="modal-gateway-target" name="gateway_target" class="dcms-input text-xs font-semibold">
+                        <option value="broadcast" {{ $predDefaultGw === 'broadcast' ? 'selected' : '' }}>QR 2 — Broadcast Outbound ({{ $predBroadcastPhone }})</option>
+                        <option value="default" {{ $predDefaultGw === 'default' ? 'selected' : '' }}>QR 1 — Gateway Utama ({{ $predPrimaryPhone }})</option>
+                    </select>
+                </div>
             </div>
 
             <!-- Pilih Template -->
@@ -719,7 +748,7 @@
                     Batal
                 </button>
                 <button type="submit" class="dcms-primary-button px-5 py-2.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-500">
-                    🚀 Kirim Sekarang via WatZap
+                    🚀 Kirim Broadcast Sekarang
                 </button>
             </div>
         </form>
@@ -896,6 +925,7 @@ async function startPredictionBroadcastWithProgress() {
     }
 
     const title = (document.getElementById('modal-broadcast-title')?.value || '').trim();
+    const gatewayTarget = document.getElementById('modal-gateway-target')?.value || 'broadcast';
     const imageInput = document.getElementById('modal-image-file');
     const imageUrlInput = document.getElementById('modal-template-image-url');
 
@@ -915,6 +945,7 @@ async function startPredictionBroadcastWithProgress() {
         const formData = new FormData();
         formData.append('_token', '{{ csrf_token() }}');
         if (title) formData.append('title', title);
+        formData.append('gateway_target', gatewayTarget);
         formData.append('message', message);
         predictionIds.forEach(id => formData.append('prediction_ids[]', id));
 
@@ -981,17 +1012,29 @@ async function startPredictionBroadcastWithProgress() {
                     },
                     body: JSON.stringify({
                         batch_id: currentBatchId,
-                        prediction_id: target.id
+                        prediction_id: target.id,
+                        gateway_target: gatewayTarget
                     })
                 });
 
-                const itemData = await itemRes.json();
-                if (itemData.success && itemData.status === 'sent') {
+                const rawText = await itemRes.text();
+                let itemData = {};
+                try {
+                    itemData = rawText ? JSON.parse(rawText) : {};
+                } catch (parseErr) {
+                    itemData = { message: `HTTP ${itemRes.status}: Respons server bukan JSON` };
+                }
+
+                if (itemRes.ok && itemData.success && itemData.status === 'sent') {
                     sentSuccessCount++;
                     appendBpLog(`  ✅ Berhasil terkirim ke ${target.phone}`);
                 } else {
                     sentFailedCount++;
-                    const reason = itemData.provider_response || (itemData.status === 'logged' ? 'Tersimpan tanpa nomor HP' : 'Gagal terkirim');
+                    const errErrors = itemData.errors ? Object.values(itemData.errors).flat().join(', ') : '';
+                    const reason = itemData.provider_response
+                        || itemData.message
+                        || errErrors
+                        || (itemData.status === 'logged' ? 'Tersimpan tanpa nomor HP' : `Gagal terkirim (HTTP ${itemRes.status})`);
                     appendBpLog(`  ❌ Gagal: ${reason}`);
                 }
             } catch (itemErr) {
@@ -1068,7 +1111,29 @@ async function startPredictionBroadcastWithProgress() {
     }
 }
 
+function applyMasterAnalyticsState(isOpen) {
+    const drawer = document.getElementById('master-analytics-drawer');
+    const label = document.getElementById('toggle-master-analytics-label');
+    const icon = document.getElementById('toggle-master-analytics-icon');
+    if (!drawer) return;
+    drawer.classList.toggle('hidden', !isOpen);
+    if (label) label.textContent = isOpen ? 'Sembunyikan Analitik & Filter Cepat' : 'Tampilkan Analitik & Filter Cepat';
+    if (icon) icon.style.transform = isOpen ? 'rotate(180deg)' : 'rotate(0deg)';
+}
+
+function toggleMasterAnalytics() {
+    const drawer = document.getElementById('master-analytics-drawer');
+    if (!drawer) return;
+    const nextOpen = drawer.classList.contains('hidden');
+    applyMasterAnalyticsState(nextOpen);
+    try { localStorage.setItem('dcms_master_analytics_open', nextOpen ? '1' : '0'); } catch (e) {}
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    try {
+        const saved = localStorage.getItem('dcms_master_analytics_open');
+        if (saved === '1') applyMasterAnalyticsState(true);
+    } catch (e) {}
     const modalBroadcastForm = document.getElementById('modal-broadcast-form');
     if (modalBroadcastForm) {
         modalBroadcastForm.addEventListener('submit', function(e) {
