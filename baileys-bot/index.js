@@ -15,16 +15,29 @@ const qrcode = require('qrcode');
 const path = require('path');
 const fs = require('fs');
 const pino = require('pino');
-const {
-  default: makeWASocket,
-  useMultiFileAuthState,
-  DisconnectReason,
-  fetchLatestBaileysVersion,
-  fetchLatestWaWebVersion,
-  Browsers,
-  delay,
-  proto
-} = require('@whiskeysockets/baileys');
+
+// Baileys v7+ menggunakan ESM, dimuat secara dinamis via import() saat startup
+let makeWASocket;
+let useMultiFileAuthState;
+let DisconnectReason;
+let fetchLatestBaileysVersion;
+let fetchLatestWaWebVersion;
+let Browsers;
+let delay;
+let proto;
+
+async function loadBaileys() {
+  if (makeWASocket) return;
+  const baileys = await import('@whiskeysockets/baileys');
+  makeWASocket = baileys.default || baileys.makeWASocket;
+  useMultiFileAuthState = baileys.useMultiFileAuthState;
+  DisconnectReason = baileys.DisconnectReason;
+  fetchLatestBaileysVersion = baileys.fetchLatestBaileysVersion;
+  fetchLatestWaWebVersion = baileys.fetchLatestWaWebVersion;
+  Browsers = baileys.Browsers;
+  delay = baileys.delay;
+  proto = baileys.proto;
+}
 
 // ==============================================================================
 // 1. KONFIGURASI APLIKASI
@@ -398,6 +411,7 @@ let reconnectTimer = null;
 let isStartingSocket = false;
 
 async function startBaileysSocket() {
+  await loadBaileys();
   if (isStartingSocket) return;
   isStartingSocket = true;
   if (reconnectTimer) {
@@ -1299,10 +1313,12 @@ app.post('/api/send-message', async (req, res) => {
       message: 'Pesan berhasil dikirim via Baileys WhatsApp Gateway'
     });
   } catch (err) {
-    const errDetail = err?.output?.payload ? JSON.stringify(err.output.payload) : (err?.data ? JSON.stringify(err.data) : '');
-    const errMsg = `[${step}] ${err.message || 'Gagal mengirim pesan via WhatsApp'}${errDetail ? ' | ' + errDetail : ''}`;
-    logger.error(`[Outbound Gagal] ${errMsg}`, err);
-    addRuntimeLog('SEND', 'ERROR', `Gagal kirim pesan (${step}): ${err.message}`, `Detail: ${errDetail || err.stack?.slice(0, 200) || '-'}`);
+    const boomPayload = err?.output?.payload ? JSON.stringify(err.output.payload) : '';
+    const errData = err?.data !== undefined ? JSON.stringify(err.data) : '';
+    const stackLine = (err?.stack || '').split('\n').slice(0, 3).join(' <- ');
+    const errMsg = `[${step}] ${err.message || 'Gagal mengirim pesan via WhatsApp'}${errData ? ' | data=' + errData : ''}${boomPayload ? ' | ' + boomPayload : ''}`;
+    logger.error(`[Outbound Gagal] ${errMsg} | ${stackLine}`, err);
+    addRuntimeLog('SEND', 'ERROR', `Gagal kirim pesan (${step}): ${err.message}`, `data=${errData || '-'} | ${stackLine}`);
     return res.status(500).json({
       success: false,
       step,
