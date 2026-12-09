@@ -90,20 +90,85 @@ class WatzapService
         return (string) Setting::get('baileys_bot_enabled', (string) env('BAILEYS_BOT_ENABLED', '1')) === '1';
     }
 
+    public function getBaileysBroadcastUrl(): string
+    {
+        return rtrim((string) Setting::get('baileys_broadcast_url', (string) env('BAILEYS_BROADCAST_URL', '')), '/');
+    }
+
+    public function getBaileysBroadcastApiKey(): string
+    {
+        return trim((string) Setting::get('baileys_broadcast_api_key', (string) env('BAILEYS_BROADCAST_API_KEY', $this->getBaileysApiKey())));
+    }
+
+    public function isBaileysBroadcastEnabled(): bool
+    {
+        return (string) Setting::get('baileys_broadcast_enabled', (string) env('BAILEYS_BROADCAST_ENABLED', '0')) === '1'
+            && $this->getBaileysBroadcastUrl() !== '';
+    }
+
     /**
-     * Check status bot Baileys Gateway.
+     * Check status bot Baileys Gateway (Utama).
      *
-     * @return array{online: bool, status: string, phone: string|null, name: string|null, message: string}
+     * @return array{online: bool, status: string, phone: string|null, name: string|null, message: string, hasQR?: bool, qr?: string|null}
      */
     public function getBaileysStatus(bool $forceFresh = false): array
     {
-        $cacheKey = 'baileys_status_cache_v2';
+        return $this->fetchBaileysStatus(
+            $this->getBaileysUrl(),
+            $this->getBaileysApiKey(),
+            'baileys_status_cache_v2',
+            'baileys_bot_phone',
+            'Bot DCMS',
+            $forceFresh
+        );
+    }
+
+    /**
+     * Check status bot Baileys Broadcast (Outbound).
+     *
+     * @return array{online: bool, status: string, phone: string|null, name: string|null, message: string, hasQR?: bool, qr?: string|null}
+     */
+    public function getBaileysBroadcastStatus(bool $forceFresh = false): array
+    {
+        $url = $this->getBaileysBroadcastUrl();
+        if ($url === '') {
+            return [
+                'online' => false,
+                'status' => 'NOT_CONFIGURED',
+                'phone' => null,
+                'name' => 'Bot Broadcast DCMS',
+                'message' => 'URL Server Baileys Broadcast belum dikonfigurasi.',
+                'hasQR' => false,
+                'qr' => null,
+            ];
+        }
+
+        return $this->fetchBaileysStatus(
+            $url,
+            $this->getBaileysBroadcastApiKey(),
+            'baileys_broadcast_status_cache_v2',
+            'baileys_broadcast_phone',
+            'Bot Broadcast DCMS',
+            $forceFresh
+        );
+    }
+
+    /**
+     * Helper terpadu untuk mengambil status socket & QR dari server Baileys.
+     *
+     * @return array{online: bool, status: string, phone: string|null, name: string|null, message: string, hasQR?: bool, qr?: string|null}
+     */
+    protected function fetchBaileysStatus(
+        string $baileysUrl,
+        string $apiKey,
+        string $cacheKey,
+        string $phoneCacheKey,
+        string $defaultName,
+        bool $forceFresh = false
+    ): array {
         if (! $forceFresh && cache()->has($cacheKey)) {
             return (array) cache()->get($cacheKey);
         }
-
-        $baileysUrl = $this->getBaileysUrl();
-        $apiKey = $this->getBaileysApiKey();
 
         try {
             $res = Http::timeout(2)
@@ -116,7 +181,7 @@ class WatzapService
                     'online' => ! empty($data['connected']),
                     'status' => (string) ($data['state'] ?? 'UNKNOWN'),
                     'phone' => ! empty($data['phone']) ? (string) $data['phone'] : null,
-                    'name' => ! empty($data['name']) ? (string) $data['name'] : 'Bot DCMS',
+                    'name' => ! empty($data['name']) ? (string) $data['name'] : $defaultName,
                     'message' => ! empty($data['connected']) ? 'Baileys Bot Terhubung' : 'Baileys Bot Belum Terhubung (Scan QR)',
                     'hasQR' => ! empty($data['hasQR']),
                     'qr' => ! empty($data['qr']) ? (string) $data['qr'] : null,
@@ -128,7 +193,7 @@ class WatzapService
                     cache()->put($cacheKey, $result, now()->addSeconds(4));
                 }
                 if (! empty($result['phone'])) {
-                    cache()->put('baileys_bot_phone', preg_replace('/\D/', '', (string) $result['phone']), now()->addHours(1));
+                    cache()->put($phoneCacheKey, preg_replace('/\D/', '', (string) $result['phone']), now()->addHours(1));
                 }
 
                 return $result;
@@ -142,6 +207,7 @@ class WatzapService
                 'message' => 'Tidak dapat terhubung ke server Baileys: '.$e->getMessage(),
             ];
             cache()->put($cacheKey, $result, now()->addSeconds(10));
+
             return $result;
         }
 
@@ -153,6 +219,7 @@ class WatzapService
             'message' => 'Status Baileys tidak aktif',
         ];
         cache()->put($cacheKey, $result, now()->addSeconds(10));
+
         return $result;
     }
 
@@ -216,25 +283,59 @@ class WatzapService
     }
 
     /**
-     * Mereset sesi Baileys: membersihkan auth cadangan di database DCMS & memicu
+     * Mereset sesi Baileys Utama: membersihkan auth cadangan di database DCMS & memicu
      * endpoint reset di server Baileys (Render) agar generate QR code baru untuk nomor baru.
      */
     public function resetBaileysSession(): array
     {
-        // 1. Bersihkan sesi cadangan di database DCMS & cache lokal
+        return $this->performResetBaileysSession(
+            $this->getBaileysUrl(),
+            $this->getBaileysApiKey(),
+            ['baileys_auth_session', 'baileys_auth_saved_at', 'baileys_bot_phone'],
+            ['baileys_status_cache_v2', 'baileys_bot_phone']
+        );
+    }
+
+    /**
+     * Mereset sesi Baileys Broadcast (Outbound).
+     */
+    public function resetBaileysBroadcastSession(): array
+    {
+        $url = $this->getBaileysBroadcastUrl();
+        if ($url === '') {
+            return [
+                'success' => false,
+                'message' => 'URL Server Baileys Broadcast belum dikonfigurasi.',
+            ];
+        }
+
+        return $this->performResetBaileysSession(
+            $url,
+            $this->getBaileysBroadcastApiKey(),
+            ['baileys_broadcast_auth_session', 'baileys_broadcast_auth_saved_at', 'baileys_broadcast_phone'],
+            ['baileys_broadcast_status_cache_v2', 'baileys_broadcast_phone']
+        );
+    }
+
+    /**
+     * Helper terpadu untuk mereset sesi pada server Baileys tertentu.
+     *
+     * @param  array<int, string>  $settingKeys
+     * @param  array<int, string>  $cacheKeys
+     * @return array{success: bool, message: string}
+     */
+    protected function performResetBaileysSession(string $baileysUrl, string $apiKey, array $settingKeys, array $cacheKeys): array
+    {
         try {
-            Setting::forget('baileys_auth_session');
-            Setting::forget('baileys_auth_saved_at');
-            Setting::forget('baileys_bot_phone');
-            cache()->forget('baileys_status_cache_v2');
-            cache()->forget('baileys_bot_phone');
+            foreach ($settingKeys as $settingKey) {
+                Setting::forget($settingKey);
+            }
+            foreach ($cacheKeys as $cacheKey) {
+                cache()->forget($cacheKey);
+            }
         } catch (Throwable $e) {
             Log::warning('Gagal membersihkan cache setting Baileys: '.$e->getMessage());
         }
-
-        // 2. Hubungi server Baileys bot untuk menghapus folder auth_info dan membuat fresh socket
-        $baileysUrl = $this->getBaileysUrl();
-        $apiKey = $this->getBaileysApiKey();
 
         try {
             $res = Http::timeout(12)
@@ -248,6 +349,7 @@ class WatzapService
 
             if ($res->ok()) {
                 $data = $res->json();
+
                 return [
                     'success' => true,
                     'message' => $data['message'] ?? 'Sesi WhatsApp berhasil direset. Silakan tunggu beberapa detik hingga QR Code baru muncul.',
@@ -256,12 +358,12 @@ class WatzapService
 
             return [
                 'success' => false,
-                'message' => 'Server Baileys merespon error: ' . ($res->json('message') ?? $res->body()),
+                'message' => 'Server Baileys merespon error: '.($res->json('message') ?? $res->body()),
             ];
         } catch (Throwable $e) {
             return [
                 'success' => false,
-                'message' => 'Tidak dapat terhubung ke server Baileys di ' . $baileysUrl . ': ' . $e->getMessage(),
+                'message' => 'Tidak dapat terhubung ke server Baileys di '.$baileysUrl.': '.$e->getMessage(),
             ];
         }
     }
@@ -692,13 +794,97 @@ class WatzapService
     }
 
     /**
+     * Kirim pesan beserta media/reply ke server Baileys tertentu.
+     *
+     * @param  array{id?: string, messageId?: string, senderName?: string, text?: string}|null  $replyTo
+     * @param  array{base64?: string, mimetype?: string, filename?: string}|null  $fileData
+     * @return array{success: bool, message: string, status: string, source: string, message_id: string, data: array, raw: string}
+     */
+    protected function dispatchToBaileysBot(
+        string $baileysUrl,
+        string $apiKey,
+        string $cleanPhone,
+        string $message,
+        ?string $mediaUrl = null,
+        ?string $mediaType = null,
+        ?array $replyTo = null,
+        ?array $fileData = null,
+        string $source = 'BAILEYS_GATEWAY'
+    ): array {
+        try {
+            $payload = [
+                'phone' => $cleanPhone,
+                'message' => $message,
+            ];
+
+            if ($fileData && ! empty($fileData['base64'])) {
+                $payload['file_base64'] = (string) $fileData['base64'];
+                $payload['mimetype'] = $fileData['mimetype'] ?? ($mediaType === 'image' ? 'image/jpeg' : 'application/octet-stream');
+                $payload['filename'] = $fileData['filename'] ?? ('file_'.time());
+                $payload['media_type'] = $mediaType ?: 'document';
+            } elseif ($mediaUrl) {
+                $payload['media_url'] = $mediaUrl;
+                $payload['media_type'] = $mediaType ?: 'image';
+            }
+
+            $replyId = $replyTo['id'] ?? $replyTo['messageId'] ?? null;
+            if ($replyId) {
+                $payload['reply_to'] = (string) $replyId;
+                $payload['reply_text'] = (string) ($replyTo['text'] ?? $replyTo['body'] ?? '');
+            }
+
+            $response = Http::timeout(10)
+                ->withHeaders([
+                    'Content-Type' => 'application/json',
+                    'X-Api-Key' => $apiKey,
+                ])
+                ->post("{$baileysUrl}/api/send-message", $payload);
+
+            if ($response->successful()) {
+                $json = $response->json();
+                $msgId = (string) ($json['message_id'] ?? $json['messageId'] ?? ('baileys_'.time()));
+
+                return [
+                    'success' => true,
+                    'source' => $source,
+                    'message_id' => $msgId,
+                    'status' => '200',
+                    'message' => 'Pesan berhasil dikirim via '.$source.'.',
+                    'data' => is_array($json) ? $json : [],
+                    'raw' => $response->body(),
+                ];
+            }
+
+            return [
+                'success' => false,
+                'source' => $source,
+                'message_id' => 'err_'.uniqid(),
+                'status' => (string) $response->status(),
+                'message' => 'Server Baileys merespon error (HTTP '.$response->status().'): '.($response->json('message') ?? $response->body()),
+                'data' => [],
+                'raw' => $response->body(),
+            ];
+        } catch (Throwable $e) {
+            return [
+                'success' => false,
+                'source' => $source,
+                'message_id' => 'err_'.uniqid(),
+                'status' => '500',
+                'message' => 'Gagal menghubungi server Baileys: '.$e->getMessage(),
+                'data' => [],
+                'raw' => '',
+            ];
+        }
+    }
+
+    /**
      * Send Omnichannel message with Dual-Gateway (WAHA VPS primary + WatZap fallback)
      * and native quoted reply support.
      *
      * @param  array{id?: string, messageId?: string, senderName?: string, text?: string}|null  $replyTo
      * @return array{success: bool, message: string, status: string, source: string, message_id: string, data: array, raw: string}
      */
-    public function sendOmnichannel(string $rawPhone, string $message, ?string $mediaUrl = null, ?string $mediaType = null, ?array $replyTo = null, ?array $fileData = null): array
+    public function sendOmnichannel(string $rawPhone, string $message, ?string $mediaUrl = null, ?string $mediaType = null, ?array $replyTo = null, ?array $fileData = null, bool $useBroadcastBot = false): array
     {
         $cleanPhone = $this->resolvePhoneOrLid($rawPhone);
         if (! $cleanPhone) {
@@ -713,55 +899,51 @@ class WatzapService
             ];
         }
 
+        // 0. Jika ditujukan khusus untuk WA Broadcast Outbound, gunakan Baileys Broadcast Bot secara eksklusif
+        if ($useBroadcastBot) {
+            if (! $this->isBaileysBroadcastEnabled()) {
+                return [
+                    'success' => false,
+                    'message' => 'Gateway Baileys Broadcast belum aktif atau URL server belum dikonfigurasi.',
+                    'status' => 'broadcast_gateway_disabled',
+                    'source' => 'BAILEYS_BROADCAST',
+                    'message_id' => 'err_'.uniqid(),
+                    'data' => [],
+                    'raw' => '',
+                ];
+            }
+
+            return $this->dispatchToBaileysBot(
+                $this->getBaileysBroadcastUrl(),
+                $this->getBaileysBroadcastApiKey(),
+                $cleanPhone,
+                $message,
+                $mediaUrl,
+                $mediaType,
+                $replyTo,
+                $fileData,
+                'BAILEYS_BROADCAST'
+            );
+        }
+
         // 1. Prioritaskan Baileys Bot Gateway jika aktif (Single Gateway Nomor Khusus)
         if ($this->isBaileysEnabled()) {
-            try {
-                $baileysUrl = $this->getBaileysUrl();
-                $payload = [
-                    'phone' => $cleanPhone,
-                    'message' => $message,
-                ];
+            $baileysResult = $this->dispatchToBaileysBot(
+                $this->getBaileysUrl(),
+                $this->getBaileysApiKey(),
+                $cleanPhone,
+                $message,
+                $mediaUrl,
+                $mediaType,
+                $replyTo,
+                $fileData,
+                'BAILEYS_GATEWAY'
+            );
 
-                if ($fileData && ! empty($fileData['base64'])) {
-                    $payload['file_base64'] = (string) $fileData['base64'];
-                    $payload['mimetype'] = $fileData['mimetype'] ?? ($mediaType === 'image' ? 'image/jpeg' : 'application/octet-stream');
-                    $payload['filename'] = $fileData['filename'] ?? ('file_'.time());
-                    $payload['media_type'] = $mediaType ?: 'document';
-                } elseif ($mediaUrl) {
-                    $payload['media_url'] = $mediaUrl;
-                    $payload['media_type'] = $mediaType ?: 'image';
-                }
-
-                $replyId = $replyTo['id'] ?? $replyTo['messageId'] ?? null;
-                if ($replyId) {
-                    $payload['reply_to'] = (string) $replyId;
-                    $payload['reply_text'] = (string) ($replyTo['text'] ?? $replyTo['body'] ?? '');
-                }
-
-                $response = Http::timeout(6)
-                    ->withHeaders([
-                        'Content-Type' => 'application/json',
-                        'X-Api-Key' => $this->getBaileysApiKey(),
-                    ])
-                    ->post("{$baileysUrl}/api/send-message", $payload);
-
-                if ($response->successful()) {
-                    $json = $response->json();
-                    $msgId = (string) ($json['message_id'] ?? $json['messageId'] ?? ('baileys_'.time()));
-
-                    return [
-                        'success' => true,
-                        'source' => 'BAILEYS_GATEWAY',
-                        'message_id' => $msgId,
-                        'status' => '200',
-                        'message' => 'Pesan berhasil dikirim via Baileys Bot Gateway.',
-                        'data' => is_array($json) ? $json : [],
-                        'raw' => $response->body(),
-                    ];
-                }
-            } catch (Throwable) {
-                // Fallback lanjut ke WAHA VPS atau WatZap Cloud jika Baileys offline
+            if ($baileysResult['success']) {
+                return $baileysResult;
             }
+            // Fallback lanjut ke WAHA VPS atau WatZap Cloud jika Baileys offline
         }
 
         // 2. Prioritaskan Pengiriman via WAHA VPS (Super Cepat & Native Quoted Reply)

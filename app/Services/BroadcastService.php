@@ -57,10 +57,10 @@ class BroadcastService
             return $report;
         }
 
-        if (! $this->watzap->isBaileysEnabled()) {
+        if (! $this->watzap->isBaileysBroadcastEnabled()) {
             $report->update([
                 'status' => 'logged',
-                'provider_response' => 'Gateway Baileys belum diaktifkan. Silakan hubungkan WhatsApp di menu Pengaturan WhatsApp.',
+                'provider_response' => 'Gateway Baileys Broadcast belum diaktifkan atau URL server belum diisi. Silakan hubungkan QR Broadcast di menu Pengaturan WhatsApp.',
             ]);
 
             return $report;
@@ -88,7 +88,8 @@ class BroadcastService
                 $imageUrl,
                 $imageUrl ? 'image' : null,
                 null,
-                $fileData
+                $fileData,
+                true
             );
 
             $msgId = $res['message_id'] ?? ('broadcast_'.uniqid());

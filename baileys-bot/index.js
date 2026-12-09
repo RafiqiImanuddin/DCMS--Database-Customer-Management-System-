@@ -40,6 +40,12 @@ const DCMS_SESSION_URL = process.env.DCMS_SESSION_URL ||
     ? DCMS_WEBHOOK_URL.replace('fonnte-webhook', 'baileys-session') 
     : 'https://dcms-sosmed.my.id/api/baileys-session');
 const DCMS_API_KEY = process.env.DCMS_API_KEY || 'dcms2026';
+const SESSION_KEY = (process.env.SESSION_KEY || 'default').trim() || 'default';
+const ENABLE_KEEP_LISTENER = process.env.ENABLE_KEEP_LISTENER !== 'false';
+const ENABLE_CRON = process.env.ENABLE_CRON !== 'false';
+const DCMS_SESSION_ENDPOINT = SESSION_KEY === 'default'
+  ? DCMS_SESSION_URL
+  : `${DCMS_SESSION_URL}${DCMS_SESSION_URL.includes('?') ? '&' : '?'}session=${encodeURIComponent(SESSION_KEY)}`;
 const DCMS_BASE_URL = process.env.DCMS_BASE_URL || (
   DCMS_WEBHOOK_URL.includes('/api/') 
     ? DCMS_WEBHOOK_URL.split('/api/')[0] 
@@ -224,8 +230,8 @@ function getMessageText(message) {
  */
 async function pullSessionFromDCMS(authDir) {
   try {
-    logger.info(`[Auto-Save] Memeriksa cadangan sesi di database DCMS (${DCMS_SESSION_URL})...`);
-    const res = await axios.get(DCMS_SESSION_URL, {
+    logger.info(`[Auto-Save] Memeriksa cadangan sesi (${SESSION_KEY}) di database DCMS (${DCMS_SESSION_ENDPOINT})...`);
+    const res = await axios.get(DCMS_SESSION_ENDPOINT, {
       headers: {
         'X-Api-Key': DCMS_API_KEY
       },
@@ -290,7 +296,7 @@ function schedulePushSessionToDCMS(authDir) {
 
       if (!sessionPayload['creds.json']) return;
 
-      const res = await axios.post(DCMS_SESSION_URL, {
+      const res = await axios.post(DCMS_SESSION_ENDPOINT, {
         session: sessionPayload
       }, {
         headers: {
@@ -319,7 +325,7 @@ function schedulePushSessionToDCMS(authDir) {
 async function clearSessionInDCMS() {
   try {
     logger.warn('[Auto-Save] Menghapus sesi auth di database DCMS karena perangkat logout/reset...');
-    await axios.delete(DCMS_SESSION_URL, {
+    await axios.delete(DCMS_SESSION_ENDPOINT, {
       headers: {
         'X-Api-Key': DCMS_API_KEY
       },
@@ -846,6 +852,7 @@ async function startBaileysSocket() {
   });
 
   sock.ev.on('messages.reaction', async (reactions) => {
+    if (!ENABLE_KEEP_LISTENER) return;
     if (!Array.isArray(reactions)) return;
 
     for (const r of reactions) {
@@ -1761,9 +1768,14 @@ async function triggerDcmsAutoFuCron() {
   }
 }
 
-// Jalankan pertama kali 30 detik setelah bot start, lalu berkala setiap 5 menit
-setTimeout(triggerDcmsAutoFuCron, 30 * 1000);
-setInterval(triggerDcmsAutoFuCron, 5 * 60 * 1000);
+// Jalankan pertama kali 30 detik setelah bot start, lalu berkala setiap 5 menit (jika ENABLE_CRON=true)
+if (ENABLE_CRON) {
+  setTimeout(triggerDcmsAutoFuCron, 30 * 1000);
+  setInterval(triggerDcmsAutoFuCron, 5 * 60 * 1000);
+} else {
+  cronStats.last_status = 'DISABLED';
+  cronStats.last_message = `Cron dinonaktifkan (SESSION_KEY=${SESSION_KEY})`;
+}
 
 // Start Server
 app.listen(PORT, () => {

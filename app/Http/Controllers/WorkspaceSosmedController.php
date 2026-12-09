@@ -876,8 +876,11 @@ class WorkspaceSosmedController extends Controller
      */
     public function baileysSession(Request $request, WatzapService $watzapService): JsonResponse
     {
+        $sessionScope = strtolower(trim((string) $request->query('session', $request->input('session', 'default'))));
+        $isBroadcastSession = $sessionScope === 'broadcast';
+
         $providedKey = (string) ($request->header('X-Api-Key') ?? $request->header('X-API-KEY') ?? $request->query('key') ?? $request->input('key'));
-        $expectedKey = $watzapService->getBaileysApiKey();
+        $expectedKey = $isBroadcastSession ? $watzapService->getBaileysBroadcastApiKey() : $watzapService->getBaileysApiKey();
 
         if (empty($providedKey) || ! hash_equals($expectedKey, $providedKey)) {
             return response()->json([
@@ -886,9 +889,12 @@ class WorkspaceSosmedController extends Controller
             ], 401);
         }
 
+        $sessionSettingKey = $isBroadcastSession ? 'baileys_broadcast_auth_session' : 'baileys_auth_session';
+        $savedAtSettingKey = $isBroadcastSession ? 'baileys_broadcast_auth_saved_at' : 'baileys_auth_saved_at';
+
         // 1. GET: Ambil snapshot sesi auth yang tersimpan di database DCMS
         if ($request->isMethod('get')) {
-            $rawSession = (string) Setting::get('baileys_auth_session', '');
+            $rawSession = (string) Setting::get($sessionSettingKey, '');
             $session = ! empty($rawSession) ? json_decode($rawSession, true) : null;
 
             if (empty($session) || ! is_array($session) || empty($session['creds.json'])) {
@@ -904,7 +910,7 @@ class WorkspaceSosmedController extends Controller
                 'success' => true,
                 'exists' => true,
                 'count' => count($session),
-                'saved_at' => Setting::get('baileys_auth_saved_at'),
+                'saved_at' => Setting::get($savedAtSettingKey),
                 'session' => $session,
                 'message' => 'Sesi auth Baileys berhasil dimuat dari database.',
             ]);
@@ -937,8 +943,8 @@ class WorkspaceSosmedController extends Controller
                 ], 422);
             }
 
-            Setting::set('baileys_auth_session', json_encode($cleanSession));
-            Setting::set('baileys_auth_saved_at', now()->toIso8601String());
+            Setting::set($sessionSettingKey, json_encode($cleanSession));
+            Setting::set($savedAtSettingKey, now()->toIso8601String());
 
             return response()->json([
                 'success' => true,
@@ -950,8 +956,8 @@ class WorkspaceSosmedController extends Controller
 
         // 3. DELETE: Hapus sesi auth tersimpan (misal saat logout dari WhatsApp)
         if ($request->isMethod('delete')) {
-            Setting::forget('baileys_auth_session');
-            Setting::forget('baileys_auth_saved_at');
+            Setting::forget($sessionSettingKey);
+            Setting::forget($savedAtSettingKey);
 
             return response()->json([
                 'success' => true,

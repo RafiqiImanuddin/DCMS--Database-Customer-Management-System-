@@ -20,7 +20,7 @@ class WatzapSettingController extends Controller
 
         $isSuperAdmin = $request->user()->isSuperAdmin();
 
-        // Kredensial Baileys Gateway (One Gateway WhatsApp DCMS)
+        // Kredensial Baileys Gateway Utama (Internal, Format Keep, Auto-FU H+1, Inbox)
         $baileysBotEnabled = $watzap->isBaileysEnabled();
         $baileysBotUrl = $watzap->getBaileysUrl();
         $baileysBotApiKey = $watzap->getBaileysApiKey();
@@ -28,8 +28,17 @@ class WatzapSettingController extends Controller
         $baileysAuthSavedAt = Setting::get('baileys_auth_saved_at');
         $baileysHasSavedSession = ! empty(Setting::get('baileys_auth_session'));
 
+        // Kredensial Baileys Broadcast Bot (Khusus WA Broadcast Activity Outbound)
+        $baileysBroadcastEnabled = $watzap->isBaileysBroadcastEnabled();
+        $baileysBroadcastUrl = $watzap->getBaileysBroadcastUrl();
+        $baileysBroadcastApiKey = $watzap->getBaileysBroadcastApiKey();
+        $baileysBroadcastStatus = $watzap->getBaileysBroadcastStatus(forceFresh: true);
+        $baileysBroadcastAuthSavedAt = Setting::get('baileys_broadcast_auth_saved_at');
+        $baileysBroadcastHasSavedSession = ! empty(Setting::get('baileys_broadcast_auth_session'));
+
         if ($request->user()->isGuest()) {
             $baileysBotApiKey = $baileysBotApiKey ? '********' : '';
+            $baileysBroadcastApiKey = $baileysBroadcastApiKey ? '********' : '';
         }
 
         return view('settings.watzap', [
@@ -39,6 +48,12 @@ class WatzapSettingController extends Controller
             'baileysStatus' => $baileysStatus,
             'baileysAuthSavedAt' => $baileysAuthSavedAt,
             'baileysHasSavedSession' => $baileysHasSavedSession,
+            'baileysBroadcastEnabled' => $baileysBroadcastEnabled,
+            'baileysBroadcastUrl' => $baileysBroadcastUrl,
+            'baileysBroadcastApiKey' => $baileysBroadcastApiKey,
+            'baileysBroadcastStatus' => $baileysBroadcastStatus,
+            'baileysBroadcastAuthSavedAt' => $baileysBroadcastAuthSavedAt,
+            'baileysBroadcastHasSavedSession' => $baileysBroadcastHasSavedSession,
             'isSuperAdmin' => $isSuperAdmin,
         ]);
     }
@@ -54,10 +69,14 @@ class WatzapSettingController extends Controller
             'baileys_bot_enabled' => ['nullable', 'in:0,1'],
             'baileys_bot_url' => ['nullable', 'string', 'max:255'],
             'baileys_bot_api_key' => ['nullable', 'string', 'max:255'],
+            'baileys_broadcast_enabled' => ['nullable', 'in:0,1'],
+            'baileys_broadcast_url' => ['nullable', 'string', 'max:255'],
+            'baileys_broadcast_api_key' => ['nullable', 'string', 'max:255'],
         ]);
 
-        Setting::set('baileys_bot_enabled', $validated['baileys_bot_enabled'] ?? '1');
-
+        if ($request->has('baileys_bot_enabled')) {
+            Setting::set('baileys_bot_enabled', $validated['baileys_bot_enabled'] ?? '1');
+        }
         if ($request->has('baileys_bot_url')) {
             Setting::set('baileys_bot_url', trim($validated['baileys_bot_url'] ?? 'http://127.0.0.1:3000'));
         }
@@ -65,8 +84,19 @@ class WatzapSettingController extends Controller
             Setting::set('baileys_bot_api_key', trim($validated['baileys_bot_api_key'] ?? ''));
         }
 
+        if ($request->has('baileys_broadcast_enabled')) {
+            Setting::set('baileys_broadcast_enabled', $validated['baileys_broadcast_enabled'] ?? '0');
+        }
+        if ($request->has('baileys_broadcast_url')) {
+            Setting::set('baileys_broadcast_url', trim($validated['baileys_broadcast_url'] ?? ''));
+        }
+        if ($request->has('baileys_broadcast_api_key')) {
+            Setting::set('baileys_broadcast_api_key', trim($validated['baileys_broadcast_api_key'] ?? ''));
+        }
+
         // Hapus cache status agar ter-refresh
         cache()->forget('baileys_status_cache_v2');
+        cache()->forget('baileys_broadcast_status_cache_v2');
 
         return redirect()->route('settings.watzap.index')->with(
             'success',
@@ -84,9 +114,11 @@ class WatzapSettingController extends Controller
         $validated = $request->validate([
             'phone' => ['required', 'string', 'min:9', 'max:25'],
             'message' => ['required', 'string', 'max:1000'],
+            'target' => ['nullable', 'in:default,broadcast'],
         ]);
 
-        $res = $watzap->sendOmnichannel($validated['phone'], $validated['message']);
+        $useBroadcastBot = ($validated['target'] ?? 'default') === 'broadcast';
+        $res = $watzap->sendOmnichannel($validated['phone'], $validated['message'], null, null, null, null, $useBroadcastBot);
 
         if (! empty($res['success'])) {
             return redirect()->route('settings.watzap.index')->with(
@@ -106,7 +138,10 @@ class WatzapSettingController extends Controller
      */
     public function checkBaileys(Request $request, WatzapService $watzap): JsonResponse
     {
-        $res = $watzap->getBaileysStatus(forceFresh: true);
+        $isBroadcast = $request->query('target', $request->input('target', 'default')) === 'broadcast';
+        $res = $isBroadcast
+            ? $watzap->getBaileysBroadcastStatus(forceFresh: true)
+            : $watzap->getBaileysStatus(forceFresh: true);
 
         return response()->json([
             'success' => $res['online'],
@@ -127,7 +162,10 @@ class WatzapSettingController extends Controller
     {
         abort_unless($request->user()->isSuperAdmin(), 403, 'Akses terbatas: Hanya Superadmin yang dapat mereset sesi WhatsApp.');
 
-        $result = $watzap->resetBaileysSession();
+        $isBroadcast = $request->query('target', $request->input('target', 'default')) === 'broadcast';
+        $result = $isBroadcast
+            ? $watzap->resetBaileysBroadcastSession()
+            : $watzap->resetBaileysSession();
 
         return response()->json($result, $result['success'] ? 200 : 500);
     }

@@ -215,6 +215,111 @@
                 </div>
             </div>
         </section>
+
+        <!-- CARD 2B: GATEWAY KHUSUS WA BROADCAST ACTIVITY OUTBOUND -->
+        <section id="broadcast-qr-section" class="dcms-card p-6 border-2 border-indigo-100">
+            <div class="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="flex size-11 items-center justify-center rounded-2xl bg-indigo-500/10 text-indigo-600">
+                        <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>
+                    </div>
+                    <div>
+                        <h2 class="font-black text-slate-900">WhatsApp Broadcast Outbound (QR ke-2)</h2>
+                        <p class="text-xs text-slate-500">Bot Baileys terpisah khusus pengiriman WA Broadcast Activity Outbound</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="broadcast-badge-status-container">
+                        @if(!empty($baileysBroadcastStatus['online']))
+                            <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
+                                <span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                                Terhubung (Online)
+                            </span>
+                        @else
+                            <span class="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-xs font-bold text-rose-700 border border-rose-200">
+                                <span class="size-2 rounded-full bg-rose-500"></span>
+                                Belum Terhubung
+                            </span>
+                        @endif
+                    </span>
+                    <button type="button" onclick="checkStatusBaileys(true, 'broadcast')" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50">
+                        <span id="broadcast-refresh-text">Cek</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="mt-4 grid gap-3 sm:grid-cols-3">
+                <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Nomor Broadcast</p>
+                    <p id="broadcast-info-phone" class="mt-1 font-mono text-xs font-extrabold text-slate-900">
+                        {{ $baileysBroadcastStatus['phone'] ?? '(Belum Terhubung)' }}
+                    </p>
+                </div>
+                <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Socket State</p>
+                    <p id="broadcast-info-state" class="mt-1 font-mono text-xs font-bold text-slate-700">
+                        {{ $baileysBroadcastStatus['status'] ?? 'NOT_CONFIGURED' }}
+                    </p>
+                </div>
+                <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Sesi SQL Broadcast</p>
+                    <p class="mt-1 text-xs font-bold {{ $baileysBroadcastHasSavedSession ? 'text-emerald-700' : 'text-amber-700' }}">
+                        {{ $baileysBroadcastHasSavedSession ? 'Tersimpan' : 'Belum Tersimpan' }}
+                    </p>
+                </div>
+            </div>
+
+            @if(empty($baileysBroadcastUrl))
+                <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                    <strong>URL Server Baileys Broadcast belum diisi.</strong> Deploy service Baileys ke-2 di Render dengan env <code class="font-mono font-bold">SESSION_KEY=broadcast</code>, <code class="font-mono font-bold">ENABLE_KEEP_LISTENER=false</code>, dan <code class="font-mono font-bold">ENABLE_CRON=false</code>, lalu masukkan URL-nya di panel <em>Konfigurasi Server Gateway</em> sebelah kanan.
+                </div>
+            @else
+                <!-- TAMPILAN JIKA BROADCAST CONNECTED -->
+                <div id="broadcast-view-connected" class="{{ !empty($baileysBroadcastStatus['online']) ? '' : 'hidden' }} py-6 text-center">
+                    <div class="mx-auto flex size-16 items-center justify-center rounded-full bg-indigo-100 text-indigo-600 shadow-inner">
+                        <svg class="size-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                    </div>
+                    <h3 class="mt-3 text-sm font-black text-slate-900">WhatsApp Broadcast Outbound Aktif</h3>
+                    <p class="mx-auto mt-1 max-w-md text-xs text-slate-500">
+                        Nomor <strong class="text-slate-700">{{ $baileysBroadcastStatus['phone'] ?? '-' }}</strong> siap mengirim seluruh aktivitas WA Broadcast Outbound secara terpisah dari bot Format Keep.
+                    </p>
+                    @if($isSuperAdmin)
+                    <div class="mt-4">
+                        <button type="button" onclick="resetBaileysSession('broadcast')" class="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100">
+                            <span>Reset Sesi / Ganti Nomor Broadcast</span>
+                        </button>
+                    </div>
+                    @endif
+                </div>
+
+                <!-- TAMPILAN JIKA BROADCAST MENUNGGU QR -->
+                <div id="broadcast-view-waiting-qr" class="{{ !empty($baileysBroadcastStatus['online']) ? 'hidden' : '' }} py-4">
+                    <div class="flex flex-col items-center justify-center">
+                        <span id="broadcast-qr-badge-text" class="mb-3 inline-flex items-center rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700">
+                            {{ !empty($baileysBroadcastStatus['qr']) ? 'Silakan Scan QR Broadcast' : 'Menyiapkan QR Broadcast...' }}
+                        </span>
+                        <div class="relative flex items-center justify-center rounded-2xl border-2 border-indigo-200 bg-white p-4 shadow-sm">
+                            <div id="broadcast-qr-loading-spinner" class="absolute inset-0 flex flex-col items-center justify-center bg-white/90 backdrop-blur-xs rounded-2xl z-10 {{ !empty($baileysBroadcastStatus['qr']) ? 'hidden' : '' }}">
+                                <div class="size-8 animate-spin rounded-full border-3 border-indigo-600 border-t-transparent"></div>
+                                <p class="mt-2 text-xs font-semibold text-slate-600">Memuat QR Broadcast...</p>
+                            </div>
+
+                            <img id="broadcast-qr-image"
+                                 src="{{ $baileysBroadcastStatus['qr'] ?? '' }}"
+                                 alt="QR Code WhatsApp Broadcast"
+                                 class="size-56 rounded-lg object-contain {{ empty($baileysBroadcastStatus['qr']) ? 'invisible' : '' }}" />
+                        </div>
+                        @if($isSuperAdmin)
+                        <div class="mt-4">
+                            <button type="button" id="broadcast-btn-reset-session" onclick="resetBaileysSession('broadcast')" class="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-amber-700">
+                                <span id="broadcast-reset-text">Reset Sesi & Generate QR Broadcast</span>
+                            </button>
+                        </div>
+                        @endif
+                    </div>
+                </div>
+            @endif
+        </section>
     </div>
 
     <!-- ========================================================================= -->
@@ -235,6 +340,16 @@
 
             <form action="{{ route('settings.watzap.test_send') }}" method="POST" class="mt-4 space-y-4">
                 @csrf
+                <div>
+                    <label for="test_target" class="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-700">
+                        Kirim Melalui Gateway
+                    </label>
+                    <select id="test_target" name="target" @disabled(! $isSuperAdmin) class="dcms-input text-xs">
+                        <option value="default" {{ old('target', 'default') === 'default' ? 'selected' : '' }}>QR 1 — Gateway Utama (Internal & Keep)</option>
+                        <option value="broadcast" {{ old('target') === 'broadcast' ? 'selected' : '' }}>QR 2 — Gateway Broadcast Outbound</option>
+                    </select>
+                </div>
+
                 <div>
                     <label for="test_phone" class="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-700">
                         Nomor WhatsApp Tujuan <span class="text-rose-500">*</span>
@@ -328,6 +443,48 @@
                     <p class="mt-1 text-[11px] text-slate-400">Kunci otentikasi header X-Api-Key bot.</p>
                 </div>
 
+                <hr class="border-slate-200 my-2">
+
+                <div class="flex items-center justify-between rounded-xl bg-indigo-50/70 border border-indigo-200 p-3">
+                    <div>
+                        <p class="text-xs font-bold text-indigo-950">Gateway Baileys Broadcast (QR ke-2)</p>
+                        <p class="text-[11px] text-indigo-700">Aktifkan bot terpisah untuk WA Broadcast Outbound</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="hidden" name="baileys_broadcast_enabled" value="0">
+                        <input type="checkbox" name="baileys_broadcast_enabled" value="1" {{ old('baileys_broadcast_enabled', $baileysBroadcastEnabled) ? 'checked' : '' }} @disabled(! $isSuperAdmin) class="sr-only peer">
+                        <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                    </label>
+                </div>
+
+                <div>
+                    <label for="baileys_broadcast_url" class="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-700">
+                        URL Server Baileys Broadcast
+                    </label>
+                    <input id="baileys_broadcast_url"
+                           name="baileys_broadcast_url"
+                           type="text"
+                           value="{{ old('baileys_broadcast_url', $baileysBroadcastUrl) }}"
+                           @disabled(! $isSuperAdmin)
+                           placeholder="https://dcms-baileys-broadcast.onrender.com"
+                           class="dcms-input font-mono text-xs">
+                    <p class="mt-1 text-[11px] text-slate-400">URL service Render ke-2 khusus broadcast outbound.</p>
+                </div>
+
+                <div>
+                    <label for="baileys_broadcast_api_key" class="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-700">
+                        X-Api-Key Baileys Broadcast
+                    </label>
+                    <input id="baileys_broadcast_api_key"
+                           name="baileys_broadcast_api_key"
+                           type="text"
+                           value="{{ old('baileys_broadcast_api_key', $baileysBroadcastApiKey) }}"
+                           @disabled(! $isSuperAdmin)
+                           placeholder="dcms2026"
+                           class="dcms-input font-mono text-xs">
+                    <p class="mt-1 text-[11px] text-slate-400">Harus sama dengan DCMS_API_KEY di service Render ke-2.</p>
+                </div>
+
                 @if($isSuperAdmin)
                 <div class="pt-2">
                     <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-500">
@@ -371,17 +528,21 @@
 let pollingTimer = null;
 let isPollingActive = true;
 
-async function checkStatusBaileys(isManual = false) {
-    const refreshIcon = document.getElementById('refresh-icon');
-    const refreshText = document.getElementById('refresh-text');
-    
+async function checkStatusBaileys(isManual = false, target = 'default') {
+    const isBroadcast = target === 'broadcast';
+    const prefix = isBroadcast ? 'broadcast-' : '';
+    const refreshIcon = !isBroadcast ? document.getElementById('refresh-icon') : null;
+    const refreshText = document.getElementById(prefix + 'refresh-text');
+
     if (isManual && refreshIcon) {
         refreshIcon.classList.add('animate-spin');
-        if (refreshText) refreshText.textContent = 'Memeriksa...';
+    }
+    if (isManual && refreshText) {
+        refreshText.textContent = 'Memeriksa...';
     }
 
     try {
-        const res = await fetch('{{ route('settings.watzap.check_baileys') }}', {
+        const res = await fetch(`{{ route('settings.watzap.check_baileys') }}?target=${encodeURIComponent(target)}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -392,24 +553,22 @@ async function checkStatusBaileys(isManual = false) {
         if (!res.ok) throw new Error('Network response not ok');
         const data = await res.json();
 
-        // Update Phone & Name & State
-        const infoPhone = document.getElementById('info-phone');
-        const infoName = document.getElementById('info-name');
-        const infoState = document.getElementById('info-state');
-        const badgeStatusContainer = document.getElementById('badge-status-container');
-        const viewConnected = document.getElementById('view-connected');
-        const viewWaitingQr = document.getElementById('view-waiting-qr');
-        const qrImage = document.getElementById('qr-image');
-        const qrLoadingSpinner = document.getElementById('qr-loading-spinner');
-        const qrBadgeIndicator = document.getElementById('qr-badge-indicator');
-        const qrBadgeText = document.getElementById('qr-badge-text');
+        const infoPhone = document.getElementById(prefix + 'info-phone');
+        const infoName = document.getElementById(prefix + 'info-name');
+        const infoState = document.getElementById(prefix + 'info-state');
+        const badgeStatusContainer = document.getElementById(prefix + 'badge-status-container');
+        const viewConnected = document.getElementById(prefix + 'view-connected');
+        const viewWaitingQr = document.getElementById(prefix + 'view-waiting-qr');
+        const qrImage = document.getElementById(prefix + 'qr-image');
+        const qrLoadingSpinner = document.getElementById(prefix + 'qr-loading-spinner');
+        const qrBadgeIndicator = document.getElementById(prefix + 'qr-badge-indicator');
+        const qrBadgeText = document.getElementById(prefix + 'qr-badge-text');
 
         if (infoPhone && data.phone) infoPhone.textContent = data.phone;
         if (infoName && data.name) infoName.textContent = data.name;
         if (infoState && data.status) infoState.textContent = data.status;
 
         if (data.success) {
-            // STATE: CONNECTED
             if (badgeStatusContainer) {
                 badgeStatusContainer.innerHTML = `
                     <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
@@ -425,7 +584,6 @@ async function checkStatusBaileys(isManual = false) {
             }
             if (qrBadgeText) qrBadgeText.textContent = 'Sesi Terhubung';
         } else {
-            // STATE: DISCONNECTED / WAITING_QR
             if (badgeStatusContainer) {
                 badgeStatusContainer.innerHTML = `
                     <span class="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-xs font-bold text-rose-700 border border-rose-200">
@@ -443,10 +601,10 @@ async function checkStatusBaileys(isManual = false) {
                     qrImage.classList.remove('invisible');
                 }
                 if (qrLoadingSpinner) qrLoadingSpinner.classList.add('hidden');
-                if (qrBadgeText) qrBadgeText.textContent = 'Silakan Scan QR';
+                if (qrBadgeText) qrBadgeText.textContent = isBroadcast ? 'Silakan Scan QR Broadcast' : 'Silakan Scan QR';
             } else {
                 if (qrLoadingSpinner) qrLoadingSpinner.classList.remove('hidden');
-                if (qrBadgeText) qrBadgeText.textContent = 'Menyiapkan QR...';
+                if (qrBadgeText) qrBadgeText.textContent = isBroadcast ? 'Menyiapkan QR Broadcast...' : 'Menyiapkan QR...';
             }
         }
     } catch (e) {
@@ -454,28 +612,33 @@ async function checkStatusBaileys(isManual = false) {
     } finally {
         if (isManual && refreshIcon) {
             refreshIcon.classList.remove('animate-spin');
-            if (refreshText) refreshText.textContent = 'Periksa Status';
+        }
+        if (isManual && refreshText) {
+            refreshText.textContent = isBroadcast ? 'Cek' : 'Periksa Status';
         }
     }
 }
 
 let isResetting = false;
-async function resetBaileysSession() {
+async function resetBaileysSession(target = 'default') {
     if (isResetting) return;
+    const isBroadcast = target === 'broadcast';
+    const prefix = isBroadcast ? 'broadcast-' : '';
+    const label = isBroadcast ? 'WhatsApp Broadcast Outbound' : 'WhatsApp Gateway Utama';
 
     const konfirmasi = confirm(
-        "Apakah Anda yakin ingin mereset sesi WhatsApp Gateway?\n\n" +
+        `Apakah Anda yakin ingin mereset sesi ${label}?\n\n` +
         "Gunakan fitur ini jika nomor WhatsApp sebelumnya terkena suspend/banned atau Anda ingin menghubungkan nomor ponsel baru.\n\n" +
         "Folder autentikasi lama di server Baileys akan dihapus dan server akan segera membuat QR Code baru."
     );
     if (!konfirmasi) return;
 
     isResetting = true;
-    const btnReset = document.getElementById('btn-reset-session');
-    const resetText = document.getElementById('reset-text');
-    const resetIcon = document.getElementById('reset-icon');
-    const qrLoadingSpinner = document.getElementById('qr-loading-spinner');
-    const qrBadgeText = document.getElementById('qr-badge-text');
+    const btnReset = document.getElementById(prefix + 'btn-reset-session');
+    const resetText = document.getElementById(prefix + 'reset-text');
+    const resetIcon = !isBroadcast ? document.getElementById('reset-icon') : null;
+    const qrLoadingSpinner = document.getElementById(prefix + 'qr-loading-spinner');
+    const qrBadgeText = document.getElementById(prefix + 'qr-badge-text');
 
     if (btnReset) btnReset.disabled = true;
     if (resetText) resetText.textContent = 'Mereset Sesi...';
@@ -484,7 +647,7 @@ async function resetBaileysSession() {
     if (qrBadgeText) qrBadgeText.textContent = 'Mereset Sesi...';
 
     try {
-        const res = await fetch('{{ route('settings.watzap.reset_baileys') }}', {
+        const res = await fetch(`{{ route('settings.watzap.reset_baileys') }}?target=${encodeURIComponent(target)}`, {
             method: 'POST',
             headers: {
                 'Accept': 'application/json',
@@ -500,12 +663,11 @@ async function resetBaileysSession() {
 
         if (data.success) {
             alert(data.message || 'Sesi WhatsApp berhasil direset! Tunggu beberapa detik, QR Code baru sedang dimuat.');
-            // Polling cepat tiap 2 detik untuk menangkap QR baru
             let retries = 0;
             const fastInterval = setInterval(async () => {
                 retries++;
-                await checkStatusBaileys(true);
-                const qrImage = document.getElementById('qr-image');
+                await checkStatusBaileys(true, target);
+                const qrImage = document.getElementById(prefix + 'qr-image');
                 if ((qrImage && !qrImage.classList.contains('invisible')) || retries >= 15) {
                     clearInterval(fastInterval);
                 }
@@ -518,9 +680,9 @@ async function resetBaileysSession() {
     } finally {
         isResetting = false;
         if (btnReset) btnReset.disabled = false;
-        if (resetText) resetText.textContent = 'Reset Sesi / Scan Nomor Baru';
+        if (resetText) resetText.textContent = isBroadcast ? 'Reset Sesi & Generate QR Broadcast' : 'Reset Sesi / Scan Nomor Baru';
         if (resetIcon) resetIcon.classList.remove('animate-spin');
-        checkStatusBaileys(true);
+        checkStatusBaileys(true, target);
     }
 }
 
@@ -528,7 +690,10 @@ async function resetBaileysSession() {
 document.addEventListener('DOMContentLoaded', () => {
     pollingTimer = setInterval(() => {
         if (document.visibilityState === 'visible') {
-            checkStatusBaileys(false);
+            checkStatusBaileys(false, 'default');
+            if (document.getElementById('broadcast-qr-image')) {
+                checkStatusBaileys(false, 'broadcast');
+            }
         }
     }, 5000);
 });
@@ -536,7 +701,10 @@ document.addEventListener('DOMContentLoaded', () => {
 // Refresh saat tab browser kembali aktif
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-        checkStatusBaileys(true);
+        checkStatusBaileys(true, 'default');
+        if (document.getElementById('broadcast-qr-image')) {
+            checkStatusBaileys(true, 'broadcast');
+        }
     }
 });
 </script>
