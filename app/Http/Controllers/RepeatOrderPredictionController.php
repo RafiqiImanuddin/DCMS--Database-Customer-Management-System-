@@ -445,6 +445,7 @@ class RepeatOrderPredictionController extends Controller
         cache()->forget('repeat_order_executive_summary_stats_v2');
         cache()->forget('repeat_order_branches_v1');
         cache()->forget('repeat_order_periods_v1');
+        cache()->forget('dashboard_default_payload_v2');
         $count = RepeatOrderPrediction::count();
         $msg = "Analisis Prediksi Repeat Order AI berhasil diperbarui! Total {$count} data pelanggan.";
 

@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\BroadcastReport;
 use App\Models\CrossSelling;
-use App\Models\CrossSellingImport;
 use App\Models\RepeatOrderPrediction;
 use App\Support\BrandCategory;
 use App\Support\PhoneNumberSql;
@@ -23,6 +22,12 @@ class DashboardController extends Controller
         $selectedPhoneStatus = $request->string('phone_status')->trim()->toString();
         if (! in_array($selectedPhoneStatus, ['valid', 'invalid', 'missing'], true)) {
             $selectedPhoneStatus = '';
+        }
+
+        $isDefaultView = ($selectedBrand === '' && $selectedPhoneStatus === '') && ! app()->runningUnitTests();
+
+        if ($isDefaultView && cache()->has('dashboard_default_payload_v2')) {
+            return view('dashboard.index', cache()->get('dashboard_default_payload_v2'));
         }
 
         $crossSellingQuery = CrossSelling::query();
@@ -53,9 +58,9 @@ class DashboardController extends Controller
             ")
             ->where(function ($q) {
                 $q->whereRaw("UPPER(item_code) LIKE '%ACC%'")
-                  ->orWhere(function ($q2) {
-                      $q2->whereNotNull('brand')->whereRaw("TRIM(brand) <> ''");
-                  });
+                    ->orWhere(function ($q2) {
+                        $q2->whereNotNull('brand')->whereRaw("TRIM(brand) <> ''");
+                    });
             })
             ->groupByRaw("
                 CASE 
@@ -170,46 +175,34 @@ class DashboardController extends Controller
             ->groupBy('classification')
             ->pluck('total', 'classification');
 
-        // Cache summary counters when no filters are active to prevent high CPU / 500 timeout
-        $isDefaultView = ($selectedBrand === '' && $selectedPhoneStatus === '');
-        if ($isDefaultView) {
-            $stats = cache()->remember('dashboard_default_stats_v1', now()->addMinutes(10), function () use ($crossSellingQuery, $predictionQuery) {
-                return [
-                    'totalTransactions' => (clone $crossSellingQuery)->count(),
-                    'totalCustomers' => (clone $predictionQuery)->distinct('customer_vendor_code')->count('customer_vendor_code'),
-                    'totalPredictions' => (clone $predictionQuery)->count(),
-                    'highPotentials' => (clone $predictionQuery)->where('classification', 'tinggi')->count(),
-                    'broadcastSent' => BroadcastReport::where('status', 'sent')->count(),
-                ];
-            });
-            $totalTransactions = $stats['totalTransactions'];
-            $totalCustomers = $stats['totalCustomers'];
-            $totalPredictions = $stats['totalPredictions'];
-            $highPotentials = $stats['highPotentials'];
-            $broadcastSent = $stats['broadcastSent'];
-        } else {
-            $totalTransactions = (clone $crossSellingQuery)->count();
-            $totalCustomers = (clone $predictionQuery)->distinct('customer_vendor_code')->count('customer_vendor_code');
-            $totalPredictions = (clone $predictionQuery)->count();
-            $highPotentials = (clone $predictionQuery)->where('classification', 'tinggi')->count();
-            $broadcastSent = BroadcastReport::where('status', 'sent')->count();
-        }
+        $predictionAgg = (clone $predictionQuery)
+            ->selectRaw("
+                COUNT(*) as total_predictions,
+                COUNT(DISTINCT customer_vendor_code) as total_customers,
+                SUM(CASE WHEN classification = 'tinggi' THEN 1 ELSE 0 END) as high_potentials
+            ")
+            ->first();
 
-        return view('dashboard.index', [
-            'totalTransactions' => $totalTransactions,
-            'totalCustomers' => $totalCustomers,
-            'totalPredictions' => $totalPredictions,
-            'highPotentials' => $highPotentials,
-            'broadcastSent' => $broadcastSent,
-            'latestImports' => CrossSellingImport::latest()->take(5)->get(),
-            'topPredictions' => (clone $predictionQuery)->whereNotNull('predicted_repeat_date')->orderBy('predicted_repeat_date')->take(10)->get(),
+        $payload = [
+            'totalTransactions' => (clone $crossSellingQuery)->count(),
+            'totalCustomers' => (int) ($predictionAgg->total_customers ?? 0),
+            'totalPredictions' => (int) ($predictionAgg->total_predictions ?? 0),
+            'highPotentials' => (int) ($predictionAgg->high_potentials ?? 0),
+            'broadcastSent' => BroadcastReport::where('status', 'sent')->count(),
+            'topPredictions' => (clone $predictionQuery)->whereNotNull('predicted_repeat_date')->orderBy('predicted_repeat_date')->take(5)->get(),
             'periods' => $periods,
             'brandSales' => $filteredBrandSales,
             'potentialChart' => $potentialChart,
             'brandOptions' => $brandOptions,
             'selectedBrand' => $selectedBrand,
             'selectedPhoneStatus' => $selectedPhoneStatus,
-        ]);
+        ];
+
+        if ($isDefaultView) {
+            cache()->put('dashboard_default_payload_v2', $payload, now()->addMinutes(10));
+        }
+
+        return view('dashboard.index', $payload);
     }
 
     private function validWhatsAppCondition(): callable

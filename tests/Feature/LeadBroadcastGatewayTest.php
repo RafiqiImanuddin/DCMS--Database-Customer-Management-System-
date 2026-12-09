@@ -171,4 +171,20 @@ class LeadBroadcastGatewayTest extends TestCase
         $response->assertSee('QR 2 — Broadcast Outbound');
         $response->assertSee('QR 1 — Gateway Utama');
     }
+
+    public function test_dashboard_renders_clean_cards_and_brand_sales(): void
+    {
+        $user = $this->createAdminUser();
+        $this->createPrediction('6281234567890');
+
+        $response = $this->followingRedirects()
+            ->actingAs($user)
+            ->get(route('dashboard'));
+
+        $response->assertOk();
+        $response->assertSee('Pelanggan Potensial');
+        $response->assertSee('Periode Cross-selling');
+        $response->assertSee('Brand Terlaris');
+        $response->assertSee('Prediksi Terdekat');
+    }
 }
