@@ -6,6 +6,7 @@ use App\Models\BroadcastTemplate;
 use App\Models\LeadCustomer;
 use App\Models\RepeatOrderPrediction;
 use App\Services\FastXlsxWriter;
+use App\Services\WatzapService;
 use App\Support\PhoneNumberSql;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -15,14 +16,27 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class LeadCustomerController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, WatzapService $watzap): View
     {
         abort_unless($request->user()?->canAccessFeature('leads'), 403, 'Akses terbatas: Fitur Leads Customer tidak diaktifkan untuk akun Anda.');
         $query = $this->buildFilteredQuery($request);
 
+        $primaryStatus = $watzap->getBaileysStatus();
+        $broadcastStatus = $watzap->getBaileysBroadcastStatus();
+
         return view('leads.index', [
             'leads' => $query->latest('assigned_at')->paginate(20)->withQueryString(),
             'templates' => BroadcastTemplate::orderBy('id')->get(),
+            'primaryGateway' => [
+                'enabled' => $watzap->isBaileysEnabled(),
+                'online' => ! empty($primaryStatus['online']),
+                'phone' => $primaryStatus['phone'] ?? null,
+            ],
+            'broadcastGateway' => [
+                'enabled' => $watzap->isBaileysBroadcastEnabled(),
+                'online' => ! empty($broadcastStatus['online']),
+                'phone' => $broadcastStatus['phone'] ?? null,
+            ],
         ]);
     }
 

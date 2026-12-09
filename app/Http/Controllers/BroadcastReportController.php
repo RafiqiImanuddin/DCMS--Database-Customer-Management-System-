@@ -226,6 +226,7 @@ class BroadcastReportController extends Controller
             'message' => ['required', 'string', 'max:2500'],
             'image' => ['nullable', 'file', 'image', 'max:5120'],
             'image_url' => ['nullable', 'url', 'max:500'],
+            'gateway_target' => ['nullable', 'in:broadcast,default'],
         ]);
 
         $cycleInfo = $service->getCycleInfo();
@@ -256,7 +257,8 @@ class BroadcastReportController extends Controller
             'sent_at' => now(),
         ]);
 
-        $report = $service->send($prediction, $validated['message'], $request->user()->id, $imageUrl, $batch->id);
+        $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
+        $report = $service->send($prediction, $validated['message'], $request->user()->id, $imageUrl, $batch->id, $gatewayTarget);
         $isSent = $report->status === 'sent';
 
         $batch->update([
@@ -283,7 +285,9 @@ class BroadcastReportController extends Controller
             'message' => ['required', 'string', 'max:2500'],
             'image' => ['nullable', 'file', 'image', 'max:5120'],
             'image_url' => ['nullable', 'url', 'max:500'],
+            'gateway_target' => ['nullable', 'in:broadcast,default'],
         ]);
+        $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
 
         $imageUrl = $this->resolveImageUrl($request, $validated['image_url'] ?? null);
         $title = trim((string) ($request->input('title') ?: '')) ?: ('Broadcast - '.now()->format('d M Y H:i'));
@@ -344,7 +348,7 @@ class BroadcastReportController extends Controller
         $totalItems = count($predictions);
 
         foreach ($predictions as $index => $prediction) {
-            $report = $service->send($prediction, $validated['message'], $request->user()->id, $imageUrl, $batch->id);
+            $report = $service->send($prediction, $validated['message'], $request->user()->id, $imageUrl, $batch->id, $gatewayTarget);
             if ($report->status === 'sent') {
                 $sentCount++;
             } else {
@@ -407,7 +411,9 @@ class BroadcastReportController extends Controller
             'message' => ['required', 'string', 'max:2500'],
             'image' => ['nullable', 'file', 'image', 'max:5120'],
             'image_url' => ['nullable', 'url', 'max:500'],
+            'gateway_target' => ['nullable', 'in:broadcast,default'],
         ]);
+        $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
 
         $predictions = RepeatOrderPrediction::whereIn('id', $validated['prediction_ids'])->get();
         $targetCount = count($predictions);

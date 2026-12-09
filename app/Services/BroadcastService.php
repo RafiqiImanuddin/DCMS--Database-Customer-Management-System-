@@ -18,7 +18,7 @@ class BroadcastService
         protected WatzapService $watzap
     ) {}
 
-    public function send(RepeatOrderPrediction $prediction, string $message, int $userId, ?string $imageUrl = null, ?int $batchId = null): BroadcastReport
+    public function send(RepeatOrderPrediction $prediction, string $message, int $userId, ?string $imageUrl = null, ?int $batchId = null, string $gatewayTarget = 'broadcast'): BroadcastReport
     {
         // Spintax processing: {opsi1|opsi2|opsi3} jika diaktifkan
         $spintaxEnabled = Setting::get('broadcast_spintax_enabled', '1') === '1';
@@ -57,10 +57,21 @@ class BroadcastService
             return $report;
         }
 
-        if (! $this->watzap->isBaileysBroadcastEnabled()) {
+        $useBroadcastBot = $gatewayTarget !== 'default';
+
+        if ($useBroadcastBot && ! $this->watzap->isBaileysBroadcastEnabled()) {
             $report->update([
                 'status' => 'logged',
                 'provider_response' => 'Gateway Baileys Broadcast belum diaktifkan atau URL server belum diisi. Silakan hubungkan QR Broadcast di menu Pengaturan WhatsApp.',
+            ]);
+
+            return $report;
+        }
+
+        if (! $useBroadcastBot && ! $this->watzap->isBaileysEnabled()) {
+            $report->update([
+                'status' => 'logged',
+                'provider_response' => 'Gateway Baileys Utama belum diaktifkan. Silakan hubungkan WhatsApp di menu Pengaturan WhatsApp.',
             ]);
 
             return $report;
@@ -89,7 +100,7 @@ class BroadcastService
                 $imageUrl ? 'image' : null,
                 null,
                 $fileData,
-                true
+                $useBroadcastBot
             );
 
             $msgId = $res['message_id'] ?? ('broadcast_'.uniqid());

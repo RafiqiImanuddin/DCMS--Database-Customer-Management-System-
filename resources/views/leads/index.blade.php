@@ -102,9 +102,29 @@
         <div class="mt-4 grid gap-5 lg:grid-cols-12">
             <!-- Kolom Editor Pesan & Lampiran (7 Kolom) -->
             <div class="lg:col-span-7 flex flex-col justify-between space-y-4">
-                <div>
-                    <label for="lead-broadcast-title" class="text-xs font-bold uppercase tracking-wide text-slate-700">Judul Broadcast / Batch <span class="text-slate-400 font-normal lowercase">(opsional)</span></label>
-                    <input type="text" id="lead-broadcast-title" name="title" maxlength="150" class="dcms-input text-xs font-medium mt-1" placeholder="Contoh: PROMO 10.10 / REMINDER H-1">
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <label for="lead-broadcast-title" class="text-xs font-bold uppercase tracking-wide text-slate-700">Judul Broadcast / Batch <span class="text-slate-400 font-normal lowercase">(opsional)</span></label>
+                        <input type="text" id="lead-broadcast-title" name="title" maxlength="150" class="dcms-input text-xs font-medium mt-1" placeholder="Contoh: PROMO 10.10 / REMINDER H-1">
+                    </div>
+
+                    @php
+                        $defaultGateway = ! empty($broadcastGateway['enabled']) ? 'broadcast' : (! empty($primaryGateway['enabled']) ? 'default' : 'broadcast');
+                        $selectedGateway = old('gateway_target', $defaultGateway);
+                        $broadcastPhoneLabel = ! empty($broadcastGateway['phone']) ? '+'.$broadcastGateway['phone'] : 'Belum terhubung';
+                        $primaryPhoneLabel = ! empty($primaryGateway['phone']) ? '+'.$primaryGateway['phone'] : 'Belum terhubung';
+                    @endphp
+                    <div>
+                        <label for="lead-gateway-target" class="text-xs font-bold uppercase tracking-wide text-slate-700">Nomor Pengirim Broadcast</label>
+                        <select id="lead-gateway-target" name="gateway_target" class="dcms-input text-xs font-semibold mt-1">
+                            <option value="broadcast" {{ $selectedGateway === 'broadcast' ? 'selected' : '' }}>
+                                QR 2 — Broadcast Outbound ({{ $broadcastPhoneLabel }}) {{ ! empty($broadcastGateway['online']) ? '• Online' : '• Offline' }}
+                            </option>
+                            <option value="default" {{ $selectedGateway === 'default' ? 'selected' : '' }}>
+                                QR 1 — Gateway Utama ({{ $primaryPhoneLabel }}) {{ ! empty($primaryGateway['online']) ? '• Online' : '• Offline' }}
+                            </option>
+                        </select>
+                    </div>
                 </div>
 
                 <div class="space-y-2">
