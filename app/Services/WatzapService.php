@@ -358,7 +358,7 @@ class WatzapService
 
             return [
                 'success' => false,
-                'message' => 'Server Baileys merespon error: '.($res->json('message') ?? $res->body()),
+                'message' => $this->formatBaileysHttpError($res->status(), $res->json('message'), $res->body()),
             ];
         } catch (Throwable $e) {
             return [
@@ -366,6 +366,32 @@ class WatzapService
                 'message' => 'Tidak dapat terhubung ke server Baileys di '.$baileysUrl.': '.$e->getMessage(),
             ];
         }
+    }
+
+    /**
+     * Format pesan error HTTP dari server Baileys agar tidak menampilkan HTML mentah (seperti halaman 502 Render).
+     */
+    protected function formatBaileysHttpError(int $status, mixed $jsonMessage, string $rawBody): string
+    {
+        if (is_string($jsonMessage) && trim($jsonMessage) !== '') {
+            return 'Server Baileys merespon error (HTTP '.$status.'): '.trim($jsonMessage);
+        }
+
+        $trimmed = ltrim($rawBody);
+        $isHtml = str_starts_with($trimmed, '<!DOCTYPE') || str_starts_with($trimmed, '<html') || str_contains($trimmed, '<title>');
+
+        if (in_array($status, [502, 503, 504], true) || $isHtml) {
+            return "Server Baileys sedang restart atau dalam mode sleep (HTTP {$status}). Tunggu 15-30 detik lalu coba lagi.";
+        }
+
+        $plain = trim(strip_tags($rawBody));
+        if ($plain !== '') {
+            $short = mb_strlen($plain) > 200 ? mb_substr($plain, 0, 200).'...' : $plain;
+
+            return "Server Baileys merespon error (HTTP {$status}): {$short}";
+        }
+
+        return "Server Baileys merespon error (HTTP {$status}).";
     }
 
     /**
@@ -855,14 +881,18 @@ class WatzapService
                 ];
             }
 
+            $rawBody = $response->body();
+            $jsonMsg = $response->json('message');
+            $cleanError = $this->formatBaileysHttpError($response->status(), $jsonMsg, $rawBody);
+
             return [
                 'success' => false,
                 'source' => $source,
                 'message_id' => 'err_'.uniqid(),
                 'status' => (string) $response->status(),
-                'message' => 'Server Baileys merespon error (HTTP '.$response->status().'): '.($response->json('message') ?? $response->body()),
+                'message' => $cleanError,
                 'data' => [],
-                'raw' => $response->body(),
+                'raw' => $rawBody,
             ];
         } catch (Throwable $e) {
             return [
