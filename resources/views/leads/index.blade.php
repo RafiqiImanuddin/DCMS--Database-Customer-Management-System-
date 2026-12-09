@@ -627,6 +627,7 @@ async function startLeadBroadcastWithProgress() {
         const formData = new FormData();
         formData.append('_token', '{{ csrf_token() }}');
         if (title) formData.append('title', title);
+        formData.append('gateway_target', gatewayTarget);
         formData.append('message', message);
         predictionIds.forEach(id => formData.append('prediction_ids[]', id));
 
@@ -698,13 +699,24 @@ async function startLeadBroadcastWithProgress() {
                     })
                 });
 
-                const itemData = await itemRes.json();
-                if (itemData.success && itemData.status === 'sent') {
+                const rawText = await itemRes.text();
+                let itemData = {};
+                try {
+                    itemData = rawText ? JSON.parse(rawText) : {};
+                } catch (parseErr) {
+                    itemData = { message: `HTTP ${itemRes.status}: Respons server bukan JSON (${rawText.slice(0, 120)})` };
+                }
+
+                if (itemRes.ok && itemData.success && itemData.status === 'sent') {
                     sentSuccessCount++;
                     appendBpLog(`  ✅ Berhasil terkirim ke ${target.phone}`);
                 } else {
                     sentFailedCount++;
-                    const reason = itemData.provider_response || (itemData.status === 'logged' ? 'Tersimpan tanpa nomor HP' : 'Gagal terkirim');
+                    const errErrors = itemData.errors ? Object.values(itemData.errors).flat().join(', ') : '';
+                    const reason = itemData.provider_response
+                        || itemData.message
+                        || errErrors
+                        || (itemData.status === 'logged' ? 'Tersimpan tanpa nomor HP' : `Gagal terkirim (HTTP ${itemRes.status})`);
                     appendBpLog(`  ❌ Gagal: ${reason}`);
                 }
             } catch (itemErr) {

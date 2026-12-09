@@ -100,14 +100,21 @@ class BroadcastService
                 $imageUrl ? 'image' : null,
                 null,
                 $fileData,
-                $useBroadcastBot
+                $useBroadcastBot,
+                true
             );
 
             $msgId = $res['message_id'] ?? ('broadcast_'.uniqid());
 
+            $rawText = ! empty($res['raw']) ? (is_string($res['raw']) ? $res['raw'] : json_encode($res['raw'])) : '';
+            $fullResponse = (string) $res['message'].($rawText !== '' ? ' | '.$rawText : '');
+            if (mb_strlen($fullResponse) > 2000) {
+                $fullResponse = mb_substr($fullResponse, 0, 2000).'...';
+            }
+
             $report->update([
                 'status' => $res['success'] ? 'sent' : 'failed',
-                'provider_response' => $res['message'].(! empty($res['raw']) ? ' | '.(is_string($res['raw']) ? $res['raw'] : json_encode($res['raw'])) : ''),
+                'provider_response' => $fullResponse,
                 'sent_at' => $res['success'] ? now() : null,
             ]);
 
@@ -129,9 +136,13 @@ class BroadcastService
                 );
             }
         } catch (Throwable $exception) {
+            $errMsg = 'Terjadi kesalahan: '.$exception->getMessage();
+            if (mb_strlen($errMsg) > 2000) {
+                $errMsg = mb_substr($errMsg, 0, 2000).'...';
+            }
             $report->update([
                 'status' => 'failed',
-                'provider_response' => 'Terjadi kesalahan: '.$exception->getMessage(),
+                'provider_response' => $errMsg,
             ]);
         }
 

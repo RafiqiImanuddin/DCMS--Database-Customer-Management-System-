@@ -859,7 +859,7 @@ class WatzapService
                 $payload['reply_text'] = (string) ($replyTo['text'] ?? $replyTo['body'] ?? '');
             }
 
-            $response = Http::timeout(10)
+            $response = Http::timeout(25)
                 ->withHeaders([
                     'Content-Type' => 'application/json',
                     'X-Api-Key' => $apiKey,
@@ -884,6 +884,9 @@ class WatzapService
             $rawBody = $response->body();
             $jsonMsg = $response->json('message');
             $cleanError = $this->formatBaileysHttpError($response->status(), $jsonMsg, $rawBody);
+            $trimmedRaw = ltrim($rawBody);
+            $isHtmlRaw = str_starts_with($trimmedRaw, '<!DOCTYPE') || str_starts_with($trimmedRaw, '<html') || str_contains($trimmedRaw, '<title>');
+            $safeRaw = $isHtmlRaw ? '' : (mb_strlen($rawBody) > 500 ? mb_substr($rawBody, 0, 500).'...' : $rawBody);
 
             return [
                 'success' => false,
@@ -892,7 +895,7 @@ class WatzapService
                 'status' => (string) $response->status(),
                 'message' => $cleanError,
                 'data' => [],
-                'raw' => $rawBody,
+                'raw' => $safeRaw,
             ];
         } catch (Throwable $e) {
             return [
@@ -914,7 +917,7 @@ class WatzapService
      * @param  array{id?: string, messageId?: string, senderName?: string, text?: string}|null  $replyTo
      * @return array{success: bool, message: string, status: string, source: string, message_id: string, data: array, raw: string}
      */
-    public function sendOmnichannel(string $rawPhone, string $message, ?string $mediaUrl = null, ?string $mediaType = null, ?array $replyTo = null, ?array $fileData = null, bool $useBroadcastBot = false): array
+    public function sendOmnichannel(string $rawPhone, string $message, ?string $mediaUrl = null, ?string $mediaType = null, ?array $replyTo = null, ?array $fileData = null, bool $useBroadcastBot = false, bool $exclusiveBaileys = false): array
     {
         $cleanPhone = $this->resolvePhoneOrLid($rawPhone);
         if (! $cleanPhone) {
@@ -970,10 +973,10 @@ class WatzapService
                 'BAILEYS_GATEWAY'
             );
 
-            if ($baileysResult['success']) {
+            if ($baileysResult['success'] || $exclusiveBaileys) {
                 return $baileysResult;
             }
-            // Fallback lanjut ke WAHA VPS atau WatZap Cloud jika Baileys offline
+            // Fallback lanjut ke WAHA VPS atau WatZap Cloud jika Baileys offline (khusus mode non-exclusive)
         }
 
         // 2. Prioritaskan Pengiriman via WAHA VPS (Super Cepat & Native Quoted Reply)

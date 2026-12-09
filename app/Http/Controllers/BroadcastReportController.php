@@ -510,40 +510,47 @@ class BroadcastReportController extends Controller
             return response()->json(['success' => false, 'message' => 'Anda tidak memiliki hak akses ke batch ini.'], 403);
         }
 
-        $prediction = RepeatOrderPrediction::findOrFail($validated['prediction_id']);
+        try {
+            $prediction = RepeatOrderPrediction::findOrFail($validated['prediction_id']);
 
-        $report = $service->send(
-            $prediction,
-            $batch->message,
-            $request->user()->id,
-            $batch->image_url,
-            $batch->id,
-            $validated['gateway_target'] ?? 'broadcast'
-        );
+            $report = $service->send(
+                $prediction,
+                $batch->message,
+                $request->user()->id,
+                $batch->image_url,
+                $batch->id,
+                $validated['gateway_target'] ?? 'broadcast'
+            );
 
-        if ($report->status === 'sent') {
-            $batch->increment('total_sent');
-        } else {
-            $batch->increment('total_failed');
+            if ($report->status === 'sent') {
+                $batch->increment('total_sent');
+            } else {
+                $batch->increment('total_failed');
+            }
+
+            $batch->refresh();
+            $deliveryRate = $batch->total_recipients > 0
+                ? round(($batch->total_sent / $batch->total_recipients) * 100, 1)
+                : 0;
+            $batch->update(['delivery_rate' => $deliveryRate]);
+
+            return response()->json([
+                'success' => true,
+                'status' => $report->status,
+                'customer_name' => $prediction->customer_vendor_name ?: ($prediction->customer_vendor_code ?: 'Pelanggan'),
+                'phone' => $prediction->no_hp_customer ?: '-',
+                'provider_response' => $report->provider_response,
+                'batch_sent' => $batch->total_sent,
+                'batch_failed' => $batch->total_failed,
+                'delivery_rate' => $deliveryRate,
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'status' => 'failed',
+                'provider_response' => 'Backend Error: '.$e->getMessage(),
+            ], 500);
         }
-
-        $batch->refresh();
-        $processed = $batch->total_sent + $batch->total_failed;
-        $deliveryRate = $batch->total_recipients > 0
-            ? round(($batch->total_sent / $batch->total_recipients) * 100, 1)
-            : 0;
-        $batch->update(['delivery_rate' => $deliveryRate]);
-
-        return response()->json([
-            'success' => true,
-            'status' => $report->status,
-            'customer_name' => $prediction->customer_vendor_name ?: ($prediction->customer_vendor_code ?: 'Pelanggan'),
-            'phone' => $prediction->no_hp_customer ?: '-',
-            'provider_response' => $report->provider_response,
-            'batch_sent' => $batch->total_sent,
-            'batch_failed' => $batch->total_failed,
-            'delivery_rate' => $deliveryRate,
-        ]);
     }
 
     /**
