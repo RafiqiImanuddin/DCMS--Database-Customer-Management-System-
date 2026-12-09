@@ -445,15 +445,15 @@
 
                 <hr class="border-slate-200 my-2">
 
-                <div class="flex items-center justify-between rounded-xl bg-indigo-50/70 border border-indigo-200 p-3">
+                <div class="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200 p-3">
                     <div>
-                        <p class="text-xs font-bold text-indigo-950">Gateway Baileys Broadcast (QR ke-2)</p>
-                        <p class="text-[11px] text-indigo-700">Aktifkan bot terpisah untuk WA Broadcast Outbound</p>
+                        <p class="text-xs font-bold text-slate-800">Gateway Baileys Broadcast (QR ke-2)</p>
+                        <p class="text-[11px] text-slate-500">Aktifkan bot terpisah untuk WA Broadcast Outbound</p>
                     </div>
+                    <input type="hidden" name="baileys_broadcast_enabled" value="0">
                     <label class="relative inline-flex items-center cursor-pointer">
-                        <input type="hidden" name="baileys_broadcast_enabled" value="0">
                         <input type="checkbox" name="baileys_broadcast_enabled" value="1" {{ old('baileys_broadcast_enabled', $baileysBroadcastEnabled) ? 'checked' : '' }} @disabled(! $isSuperAdmin) class="sr-only peer">
-                        <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                        <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
                     </label>
                 </div>
 
