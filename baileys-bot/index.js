@@ -665,6 +665,10 @@ async function startBaileysSocket() {
       // ========================================================================
       // CABANG B: JALUR GRUP (REAKSI EMOJI AUTO-CLAIM & FORMAT KEEP CACHING)
       // ========================================================================
+      if (!ENABLE_KEEP_LISTENER) {
+        continue;
+      }
+
       // 1A. Deteksi reaksi emoji via messages.upsert (lengkap dengan pushName WhatsApp)
       const reactionMsg = msg.message?.reactionMessage || msg.message?.ephemeralMessage?.message?.reactionMessage;
       if (reactionMsg && reactionMsg.key) {
@@ -1230,15 +1234,31 @@ app.post('/api/send-message', async (req, res) => {
       step = 'send_file_base64';
       const cleanBase64 = String(fileBase64).replace(/^data:[^;]+;base64,/, '');
       const buffer = Buffer.from(cleanBase64, 'base64');
+      if (!buffer || buffer.length === 0) {
+        return res.status(400).json({ success: false, message: 'Payload lampiran file_base64 kosong atau tidak valid.' });
+      }
       const mimetype = req.body.mimetype || 'application/octet-stream';
       const filename = req.body.filename || `file_${Date.now()}`;
-      if (mediaType === 'image' || mimetype.startsWith('image/')) {
-        step = 'send_image_buffer';
-        const imgMime = mimetype.startsWith('image/') ? mimetype : 'image/jpeg';
-        sentResult = await sock.sendMessage(jid, { image: buffer, mimetype: imgMime, caption: message }, quoteOptions);
-      } else {
+      const sendMediaPayload = async () => {
+        if (mediaType === 'image' || mimetype.startsWith('image/')) {
+          step = 'send_image_buffer';
+          const imgMime = mimetype.startsWith('image/') ? mimetype : 'image/jpeg';
+          return await sock.sendMessage(jid, { image: buffer, mimetype: imgMime, caption: message }, quoteOptions);
+        }
         step = 'send_document_buffer';
-        sentResult = await sock.sendMessage(jid, { document: buffer, mimetype, fileName: filename, caption: message }, quoteOptions);
+        return await sock.sendMessage(jid, { document: buffer, mimetype, fileName: filename, caption: message }, quoteOptions);
+      };
+
+      try {
+        sentResult = await sendMediaPayload();
+      } catch (mediaErr) {
+        if (String(mediaErr?.message || '').includes('bad-request') && typeof sock.refreshMediaConn === 'function') {
+          logger.warn(`[Media Upload] Mendapat bad-request, mencoba refreshMediaConn dan kirim ulang ke ${jid}...`);
+          await sock.refreshMediaConn(true);
+          sentResult = await sendMediaPayload();
+        } else {
+          throw mediaErr;
+        }
       }
     } else if (mediaUrl) {
       step = 'send_media_url';
