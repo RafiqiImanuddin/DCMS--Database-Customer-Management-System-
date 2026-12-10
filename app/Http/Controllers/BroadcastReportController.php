@@ -479,7 +479,7 @@ class BroadcastReportController extends Controller
     }
 
     /**
-     * Ambil Sisa Target & Status Batch yang Dijeda untuk Dilanjutkan.
+     * Ambil Sisa Target & Status Batch yang Belum Selesai / Dijeda untuk Dilanjutkan.
      */
     public function resumeBatchData(Request $request, BroadcastBatch $batch, BroadcastService $service): JsonResponse
     {
@@ -487,22 +487,78 @@ class BroadcastReportController extends Controller
             return $forbidden;
         }
 
-        if (!in_array($batch->status, ['paused', 'processing'], true)) {
+        if (! $batch->isResumable()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Batch ini sudah berstatus "' . $batch->status . '" dan tidak dapat dilanjutkan.',
+                'message' => 'Batch ini sudah selesai diproses dan tidak memiliki sisa penerima.',
             ], 422);
         }
 
-        $remainingIds = $batch->getRemainingPredictionIds();
-        if (empty($remainingIds)) {
-            $finalStatus = ($batch->total_sent === 0 && $batch->total_failed > 0) ? 'failed' : 'completed';
-            $batch->update(['status' => $finalStatus]);
+        $processedIds = $batch->reports()
+            ->whereNotNull('repeat_order_prediction_id')
+            ->pluck('repeat_order_prediction_id')
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
 
-            return response()->json([
-                'success' => false,
-                'message' => 'Semua target pada batch ini sudah diproses sebelumnya atau data target tidak tersimpan.',
-            ], 422);
+        $remainingIds = $batch->getRemainingPredictionIds();
+
+        // Fallback untuk batch lama sebelum kolom target_prediction_ids tersedia
+        if (empty($remainingIds)) {
+            if ($request->filled('prediction_ids')) {
+                $validated = $request->validate([
+                    'prediction_ids' => ['required', 'array', 'min:1'],
+                    'prediction_ids.*' => ['integer', 'distinct', 'exists:repeat_order_predictions,id'],
+                ]);
+                $selectedIds = array_values(array_diff(array_map('intval', $validated['prediction_ids']), $processedIds));
+                if (empty($selectedIds)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Semua kontak yang dipilih sudah pernah diproses pada batch ini.',
+                    ], 422);
+                }
+                $combinedIds = array_values(array_unique(array_merge($processedIds, $selectedIds)));
+                $newTotal = max((int) $batch->total_recipients, count($processedIds) + count($selectedIds));
+                $batch->update([
+                    'target_prediction_ids' => $combinedIds,
+                    'total_recipients' => $newTotal,
+                    'redirect_to' => $batch->redirect_to ?: 'leads.index',
+                ]);
+                $remainingIds = $selectedIds;
+            } else {
+                $candidates = LeadCustomer::query()
+                    ->with('prediction')
+                    ->whereNotNull('repeat_order_prediction_id')
+                    ->when(! empty($processedIds), fn ($q) => $q->whereNotIn('repeat_order_prediction_id', $processedIds))
+                    ->latest('assigned_at')
+                    ->limit(150)
+                    ->get()
+                    ->filter(fn ($lead): bool => $lead->prediction !== null && trim((string) $lead->no_hp_customer) !== '')
+                    ->map(fn ($lead): array => [
+                        'id' => (int) $lead->repeat_order_prediction_id,
+                        'customer_name' => $lead->customer_vendor_name ?: ($lead->customer_vendor_code ?: 'Pelanggan'),
+                        'customer_code' => $lead->customer_vendor_code ?: '-',
+                        'phone' => $lead->no_hp_customer ?: '-',
+                        'item' => $lead->dscription ?: ($lead->item_code ?: 'produk'),
+                    ])
+                    ->values()
+                    ->all();
+
+                return response()->json([
+                    'success' => true,
+                    'needs_target_selection' => true,
+                    'batch_id' => $batch->id,
+                    'batch_title' => $batch->title,
+                    'remaining_needed' => $batch->remainingTargetCount(),
+                    'total_recipients' => (int) $batch->total_recipients,
+                    'already_sent' => (int) $batch->total_sent,
+                    'already_failed' => (int) $batch->total_failed,
+                    'candidates' => $candidates,
+                    'leads_url' => route('leads.index'),
+                    'predictions_url' => route('predictions.index'),
+                ]);
+            }
         }
 
         $predictionsById = RepeatOrderPrediction::whereIn('id', $remainingIds)->get()->keyBy('id');

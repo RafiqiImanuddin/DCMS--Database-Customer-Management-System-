@@ -27,10 +27,13 @@ class LeadCustomerController extends Controller
 
         $pausedBatches = BroadcastBatch::query()
             ->when(! $request->user()?->isSuperAdmin(), fn (Builder $q) => $q->where('user_id', $request->user()?->id))
-            ->where('status', 'paused')
+            ->whereIn('status', ['paused', 'processing', 'partially_failed'])
             ->latest('sent_at')
-            ->limit(5)
-            ->get();
+            ->limit(15)
+            ->get()
+            ->filter(fn (BroadcastBatch $batch): bool => $batch->isResumable())
+            ->take(5)
+            ->values();
 
         return view('leads.index', [
             'leads' => $query->latest('assigned_at')->paginate(20)->withQueryString(),

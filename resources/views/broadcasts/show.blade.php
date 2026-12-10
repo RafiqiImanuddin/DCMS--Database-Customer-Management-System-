@@ -15,12 +15,16 @@
                 <span class="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700">
                     Completed
                 </span>
+            @elseif($batch->status === 'paused')
+                <span class="inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
+                    Dijeda (Paused)
+                </span>
             @elseif($batch->status === 'failed')
                 <span class="inline-flex rounded-full bg-red-100 px-3 py-1 text-xs font-bold text-red-700">
                     Failed
                 </span>
             @else
-                <span class="inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-700">
+                <span class="inline-flex rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-700">
                     {{ ucfirst($batch->status) }}
                 </span>
             @endif
@@ -30,7 +34,13 @@
         </p>
     </div>
 
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+        @if(!\App\Support\DataMasker::isGuest() && $batch->isResumable())
+            <button type="button" onclick="resumeBroadcastBatch({{ $batch->id }})" class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-500">
+                <svg class="size-4" viewBox="0 0 24 24" fill="currentColor"><path d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z"/></svg>
+                Lanjutkan ({{ $batch->remainingTargetCount() }} Sisa)
+            </button>
+        @endif
         @if(!\App\Support\DataMasker::isGuest())
         <a href="{{ route('broadcasts.batches.download', $batch) }}" class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-100">
             <svg class="size-4 text-emerald-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0 5-5m-5 5-5-5M4 21h16"/></svg>
@@ -185,5 +195,6 @@
 </section>
 <div class="mt-4">{{ $reports->links() }}</div>
 
+@include('broadcasts.partials.progress-modal')
 @endsection
 

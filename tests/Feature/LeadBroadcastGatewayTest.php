@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BroadcastBatch;
+use App\Models\BroadcastReport;
 use App\Models\LeadCustomer;
 use App\Models\RepeatOrderPrediction;
 use App\Models\Setting;
@@ -466,5 +467,84 @@ class LeadBroadcastGatewayTest extends TestCase
             ->assertSee('Konten B')
             ->assertSee('Konten C')
             ->assertSee('Acak Spintext');
+    }
+
+    public function test_unfinished_legacy_processing_batch_shows_resume_action_and_supports_picker(): void
+    {
+        $user = $this->createAdminUser();
+        $sentPred = $this->createPrediction('081500000001');
+        $unsentPred = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'C009',
+            'customer_vendor_name' => 'Dina',
+            'no_hp_customer' => '081500000002',
+            'item_code' => 'REALME13',
+            'dscription' => 'Realme 13 Pro',
+            'classification' => 'tinggi',
+        ]);
+
+        LeadCustomer::create([
+            'user_id' => $user->id,
+            'repeat_order_prediction_id' => $unsentPred->id,
+            'customer_vendor_code' => $unsentPred->customer_vendor_code,
+            'customer_vendor_name' => $unsentPred->customer_vendor_name,
+            'no_hp_customer' => $unsentPred->no_hp_customer,
+            'classification' => 'tinggi',
+            'item_code' => $unsentPred->item_code,
+            'dscription' => $unsentPred->dscription,
+            'status' => 'pending',
+            'assigned_at' => now(),
+        ]);
+
+        // Legacy interrupted batch: status processing, total_recipients = 2, total_sent = 1, target_prediction_ids = null
+        $batch = BroadcastBatch::create([
+            'user_id' => $user->id,
+            'title' => 'REALME LEGACY',
+            'message' => 'Halo Kak {nama}',
+            'target_prediction_ids' => null,
+            'total_recipients' => 2,
+            'total_sent' => 1,
+            'total_failed' => 0,
+            'delivery_rate' => 50.0,
+            'status' => 'processing',
+            'sent_at' => now(),
+        ]);
+
+        BroadcastReport::create([
+            'user_id' => $user->id,
+            'repeat_order_prediction_id' => $sentPred->id,
+            'broadcast_batch_id' => $batch->id,
+            'customer_vendor_code' => $sentPred->customer_vendor_code,
+            'phone_number' => $sentPred->no_hp_customer,
+            'channel' => 'whatsapp',
+            'message' => 'Halo Kak Syahrul',
+            'status' => 'sent',
+            'sent_at' => now(),
+        ]);
+
+        $this->followingRedirects()->actingAs($user)->get(route('broadcasts.index', ['tab' => 'batches']))
+            ->assertOk()
+            ->assertSee('Lanjutkan (1)');
+
+        $this->followingRedirects()->actingAs($user)->get(route('broadcasts.batches.show', $batch))
+            ->assertOk()
+            ->assertSee('Lanjutkan (1 Sisa)');
+
+        $pickerRes = $this->actingAs($user)->getJson(route('broadcasts.batches.resume_data', $batch->id));
+        $pickerRes->assertOk()->assertJson([
+            'success' => true,
+            'needs_target_selection' => true,
+            'remaining_needed' => 1,
+        ]);
+        $this->assertSame([$unsentPred->id], array_column($pickerRes->json('candidates'), 'id'));
+
+        $confirmRes = $this->actingAs($user)->postJson(route('broadcasts.batches.resume_data', $batch->id), [
+            'prediction_ids' => [$unsentPred->id],
+        ]);
+        $confirmRes->assertOk()->assertJson([
+            'success' => true,
+            'already_sent' => 1,
+            'remaining_count' => 1,
+        ]);
+        $this->assertSame([$unsentPred->id], array_column($confirmRes->json('targets'), 'id'));
     }
 }

@@ -479,13 +479,13 @@ async function startBroadcastBatchFromFormData(formData, opts = {}) {
     }
 }
 
-async function resumeBroadcastBatch(batchId) {
+async function resumeBroadcastBatch(batchId, selectedPredictionIds = null) {
     if (isBroadcastRunning) {
         alert('Ada proses broadcast lain yang sedang berjalan.');
         return;
     }
 
-    openBroadcastProgressModal(0, 'Memuat Batch Dijeda...');
+    openBroadcastProgressModal(0, 'Memuat Antrean Tersimpan...');
     isBroadcastRunning = true;
     shouldStopBroadcast = false;
     shouldPauseBroadcast = false;
@@ -496,17 +496,30 @@ async function resumeBroadcastBatch(batchId) {
         updateBpStatus('Memuat antrean tersimpan...', 'Memeriksa sisa penerima dan validasi kuota broadcast...', 'loading');
 
         const resumeUrl = "{{ url('/broadcasts/batches') }}/" + encodeURIComponent(batchId) + "/resume-data";
+        const usePost = Array.isArray(selectedPredictionIds) && selectedPredictionIds.length > 0;
         const res = await fetch(resumeUrl, {
-            method: 'GET',
+            method: usePost ? 'POST' : 'GET',
             headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
                 'X-Requested-With': 'XMLHttpRequest',
                 'Accept': 'application/json'
-            }
+            },
+            ...(usePost ? { body: JSON.stringify({ prediction_ids: selectedPredictionIds }) } : {})
         });
 
         const data = await res.json();
         if (!res.ok || !data.success) {
-            throw new Error(data.message || 'Gagal memuat batch yang dijeda.');
+            throw new Error(data.message || 'Gagal memuat batch yang belum selesai.');
+        }
+
+        if (data.needs_target_selection) {
+            isBroadcastRunning = false;
+            activeSleepAbort = null;
+            window.removeEventListener('beforeunload', handleBeforeUnload);
+            closeBroadcastProgressModal();
+            openLegacyResumePickerModal(data);
+            return;
         }
 
         await executeBroadcastTargetsLoop({
@@ -719,4 +732,135 @@ function handleBroadcastRunError(err) {
         cancelBtn.onclick = closeBroadcastProgressModal;
     }
 }
+
+let legacyResumeBatchId = null;
+
+function openLegacyResumePickerModal(data) {
+    legacyResumeBatchId = data.batch_id;
+    const modal = document.getElementById('legacy-resume-picker-modal');
+    if (!modal) return;
+
+    const candidates = data.candidates || [];
+    const remainingNeeded = data.remaining_needed || 0;
+
+    document.getElementById('lrp-title').textContent = `Lanjutkan: ${data.batch_title || 'Broadcast'}`;
+    document.getElementById('lrp-subtitle').textContent = `Sudah diproses ${data.already_sent || 0} dari ${data.total_recipients || 0} target (Sisa ${remainingNeeded} belum terkirim).`;
+
+    const emptyBox = document.getElementById('lrp-empty-box');
+    const listWrap = document.getElementById('lrp-list-wrap');
+    const tbody = document.getElementById('lrp-tbody');
+    const submitBtn = document.getElementById('lrp-submit-btn');
+
+    if (candidates.length === 0) {
+        if (emptyBox) emptyBox.classList.remove('hidden');
+        if (listWrap) listWrap.classList.add('hidden');
+        if (submitBtn) submitBtn.disabled = true;
+    } else {
+        if (emptyBox) emptyBox.classList.add('hidden');
+        if (listWrap) listWrap.classList.remove('hidden');
+        if (tbody) {
+            tbody.innerHTML = candidates.map((c, idx) => {
+                const autoCheck = idx < remainingNeeded ? 'checked' : '';
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="px-3 py-2 text-center">
+                            <input type="checkbox" class="lrp-checkbox rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" value="${c.id}" ${autoCheck} onchange="syncLegacyPickerCount()">
+                        </td>
+                        <td class="px-3 py-2 font-semibold text-slate-800">${escapeHtmlBp(c.customer_name)} <span class="text-[10px] font-mono text-slate-400">(${escapeHtmlBp(c.customer_code)})</span></td>
+                        <td class="px-3 py-2 font-mono text-slate-600">${escapeHtmlBp(c.phone)}</td>
+                        <td class="px-3 py-2 text-slate-500 truncate max-w-[180px]">${escapeHtmlBp(c.item)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+        syncLegacyPickerCount();
+    }
+
+    modal.style.display = 'flex';
+    modal.classList.remove('hidden');
+}
+
+function closeLegacyResumePickerModal() {
+    const modal = document.getElementById('legacy-resume-picker-modal');
+    if (modal) {
+        modal.style.display = 'none';
+        modal.classList.add('hidden');
+    }
+}
+
+function syncLegacyPickerCount() {
+    const count = document.querySelectorAll('.lrp-checkbox:checked').length;
+    const countEl = document.getElementById('lrp-selected-count');
+    const submitBtn = document.getElementById('lrp-submit-btn');
+    if (countEl) countEl.textContent = count;
+    if (submitBtn) submitBtn.disabled = count === 0;
+}
+
+function submitLegacyResumePicker() {
+    if (!legacyResumeBatchId) return;
+    const ids = [...document.querySelectorAll('.lrp-checkbox:checked')].map(cb => parseInt(cb.value, 10)).filter(Boolean);
+    if (ids.length === 0) {
+        alert('Pilih minimal 1 kontak target untuk melanjutkan.');
+        return;
+    }
+    const targetBatchId = legacyResumeBatchId;
+    closeLegacyResumePickerModal();
+    resumeBroadcastBatch(targetBatchId, ids);
+}
+
+function escapeHtmlBp(str) {
+    return String(str || '').replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+}
 </script>
+
+<!-- Modal Picker Sisa Target untuk Batch Lama / Terputus Tanpa Daftar Target Tersimpan -->
+<div id="legacy-resume-picker-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-5" style="display: none;">
+    <div class="fixed inset-0 bg-slate-950/70 backdrop-blur-xs" onclick="closeLegacyResumePickerModal()"></div>
+    <div class="relative w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh] z-10">
+        <div class="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-5 py-4">
+            <div>
+                <h3 id="lrp-title" class="text-base font-black text-slate-900">Lanjutkan Batch Broadcast</h3>
+                <p id="lrp-subtitle" class="text-xs text-slate-500 mt-0.5">Pilih sisa kontak dari Leads Customer untuk melanjutkan pengiriman pada batch ini.</p>
+            </div>
+            <button type="button" onclick="closeLegacyResumePickerModal()" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700">&times;</button>
+        </div>
+
+        <div class="p-5 overflow-y-auto flex-1 space-y-3">
+            <div id="lrp-empty-box" class="hidden rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 space-y-2">
+                <p class="font-bold">Daftar Leads Customer yang belum menerima batch ini sedang kosong.</p>
+                <p>Batch ini dibuat sebelum pembaruan penyimpanan target otomatis. Silakan <strong>Assign ke Leads</strong> dari Master Customer terlebih dahulu, atau buat broadcast baru untuk sisa target.</p>
+                <div class="pt-1 flex gap-2">
+                    <a href="{{ route('leads.index') }}" class="rounded-lg bg-white border border-amber-300 px-3 py-1.5 font-bold text-amber-900 hover:bg-amber-100">Buka Leads Customer</a>
+                    <a href="{{ route('predictions.index') }}" class="rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white hover:bg-amber-500">Buka Master Customer</a>
+                </div>
+            </div>
+
+            <div id="lrp-list-wrap" class="overflow-hidden rounded-xl border border-slate-200">
+                <div class="bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-600 border-b border-slate-200">
+                    Kontak Leads Customer berikut belum masuk laporan batch ini (tercentang otomatis sesuai sisa target):
+                </div>
+                <div class="max-h-72 overflow-y-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200 sticky top-0">
+                            <tr>
+                                <th class="px-3 py-2 text-center w-10">Pilih</th>
+                                <th class="px-3 py-2">Pelanggan</th>
+                                <th class="px-3 py-2">No WhatsApp</th>
+                                <th class="px-3 py-2">Item</th>
+                            </tr>
+                        </thead>
+                        <tbody id="lrp-tbody" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-5 py-3">
+            <span class="text-xs text-slate-500">Terpilih: <strong id="lrp-selected-count">0</strong> kontak</span>
+            <div class="flex items-center gap-2">
+                <button type="button" onclick="closeLegacyResumePickerModal()" class="rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100">Batal</button>
+                <button type="button" id="lrp-submit-btn" onclick="submitLegacyResumePicker()" class="rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50">▶ Lanjutkan Broadcast</button>
+            </div>
+        </div>
+    </div>
+</div>

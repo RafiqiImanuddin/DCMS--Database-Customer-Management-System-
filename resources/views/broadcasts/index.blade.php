@@ -243,13 +243,13 @@
                         </td>
                         <td class="px-4 py-4 text-right whitespace-nowrap">
                             <div class="inline-flex items-center gap-1.5">
-                                @if(!\App\Support\DataMasker::isGuest() && $batch->status === 'paused' && !empty($batch->target_prediction_ids) && ($batch->total_sent + $batch->total_failed) < $batch->total_recipients)
+                                @if(!\App\Support\DataMasker::isGuest() && $batch->isResumable())
                                     <button type="button"
                                         onclick="resumeBroadcastBatch({{ $batch->id }})"
                                         class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow-2xs hover:bg-emerald-500 transition"
-                                        title="Lanjutkan pengiriman batch yang dijeda">
+                                        title="Lanjutkan pengiriman {{ $batch->remainingTargetCount() }} target yang belum dibroadcast">
                                         <svg class="size-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z"/></svg>
-                                        Lanjutkan
+                                        Lanjutkan ({{ $batch->remainingTargetCount() }})
                                     </button>
                                 @endif
                                 <a href="{{ route('broadcasts.batches.show', $batch) }}" 
@@ -521,6 +521,11 @@
         <div class="flex items-center justify-between border-t border-slate-200 bg-slate-50/80 px-5 py-3">
             <span id="modalBatchFooterInfo" class="text-xs text-slate-500 font-medium">Gadgetmart Outreach System</span>
             <div class="flex items-center gap-2">
+                @if(!\App\Support\DataMasker::isGuest())
+                <button type="button" id="modalBatchResumeBtn" class="hidden inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-emerald-500 transition">
+                    ▶ Lanjutkan Broadcast
+                </button>
+                @endif
                 <button type="button" onclick="closeBatchDetailModal()" class="rounded-xl border border-slate-200 bg-white px-4 py-1.5 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-100 transition">
                     Tutup
                 </button>
@@ -748,6 +753,23 @@ function renderBatchDetailModal(data) {
     const fullPageBtn = document.getElementById('modalBatchFullPageBtn');
     if (fullPageBtn) {
         fullPageBtn.href = data.full_url || '#';
+    }
+
+    const modalResumeBtn = document.getElementById('modalBatchResumeBtn');
+    if (modalResumeBtn) {
+        const processed = Number(batch.total_sent || 0) + Number(batch.total_failed || 0);
+        const remaining = Math.max(0, Number(batch.total_recipients || 0) - processed);
+        const isResumable = !['completed', 'sent'].includes(String(batch.status || '')) && remaining > 0;
+        if (isResumable) {
+            modalResumeBtn.classList.remove('hidden');
+            modalResumeBtn.textContent = `▶ Lanjutkan (${remaining} belum terkirim)`;
+            modalResumeBtn.onclick = function() {
+                closeBatchDetailModal();
+                resumeBroadcastBatch(batch.id);
+            };
+        } else {
+            modalResumeBtn.classList.add('hidden');
+        }
     }
 
     // 4 KPI Cards

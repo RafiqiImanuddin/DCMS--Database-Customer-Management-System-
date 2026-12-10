@@ -113,5 +113,27 @@ class BroadcastBatch extends Model
 
         return $variants[$idx];
     }
+
+    /**
+     * Get the count of recipients that have not been processed yet.
+     */
+    public function remainingTargetCount(): int
+    {
+        $processed = (int) $this->total_sent + (int) $this->total_failed;
+
+        return max(0, (int) $this->total_recipients - $processed);
+    }
+
+    /**
+     * Determine whether this batch has remaining recipients to resume.
+     */
+    public function isResumable(): bool
+    {
+        if (in_array((string) $this->status, ['completed', 'sent'], true)) {
+            return false;
+        }
+
+        return $this->remainingTargetCount() > 0;
+    }
 }
 
