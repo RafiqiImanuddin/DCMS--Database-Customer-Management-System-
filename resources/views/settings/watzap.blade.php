@@ -216,108 +216,121 @@
             </div>
         </section>
 
-        <!-- CARD 2B: GATEWAY KHUSUS WA BROADCAST ACTIVITY OUTBOUND -->
-        <section id="broadcast-qr-section" class="dcms-card p-6 border-2 border-indigo-100">
+        <!-- CARD 2B: NOMOR WHATSAPP BROADCAST (MULTI-SESI ALA WATZAP) -->
+        <section id="broadcast-devices-section" class="dcms-card p-6 border border-indigo-100">
             <div class="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
                 <div class="flex items-center gap-3">
-                    <div class="flex size-11 items-center justify-center rounded-2xl bg-indigo-500/10 text-indigo-600">
+                    <div class="flex size-11 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-600">
                         <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>
                     </div>
                     <div>
-                        <h2 class="font-black text-slate-900">WhatsApp Broadcast Outbound (QR ke-2)</h2>
-                        <p class="text-xs text-slate-500">Bot Baileys terpisah khusus pengiriman WA Broadcast Activity Outbound</p>
+                        <h2 class="font-black text-slate-900">WhatsApp Broadcast (Multi-Sesi)</h2>
+                        <p class="text-xs text-slate-500">Tambah &amp; hubungkan banyak nomor pengirim broadcast sekaligus (mendukung rotasi otomatis)</p>
                     </div>
                 </div>
-                <div class="flex items-center gap-2">
-                    <span id="broadcast-badge-status-container">
-                        @if(!empty($baileysBroadcastStatus['online']))
-                            <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
-                                <span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                                Terhubung (Online)
-                            </span>
-                        @else
-                            <span class="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-xs font-bold text-rose-700 border border-rose-200">
-                                <span class="size-2 rounded-full bg-rose-500"></span>
-                                Belum Terhubung
-                            </span>
-                        @endif
+                <div class="flex flex-wrap items-center gap-2">
+                    @php
+                        $connectedBcCount = $broadcastDevices->where('status', 'connected')->count();
+                    @endphp
+                    <span id="bc-devices-counter" class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-bold text-slate-700">
+                        <span class="size-1.5 rounded-full {{ $connectedBcCount > 0 ? 'bg-emerald-500' : 'bg-slate-400' }}"></span>
+                        {{ $connectedBcCount }} Terhubung / {{ $broadcastDevices->count() }} Nomor
                     </span>
-                    <button type="button" onclick="checkStatusBaileys(true, 'broadcast')" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50">
-                        <span id="broadcast-refresh-text">Cek</span>
-                    </button>
-                </div>
-            </div>
-
-            <div class="mt-4 grid gap-3 sm:grid-cols-3">
-                <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
-                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Nomor Broadcast</p>
-                    <p id="broadcast-info-phone" class="mt-1 font-mono text-xs font-extrabold text-slate-900">
-                        {{ $baileysBroadcastStatus['phone'] ?? '(Belum Terhubung)' }}
-                    </p>
-                </div>
-                <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
-                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Socket State</p>
-                    <p id="broadcast-info-state" class="mt-1 font-mono text-xs font-bold text-slate-700">
-                        {{ $baileysBroadcastStatus['status'] ?? 'NOT_CONFIGURED' }}
-                    </p>
-                </div>
-                <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
-                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Sesi SQL Broadcast</p>
-                    <p class="mt-1 text-xs font-bold {{ $baileysBroadcastHasSavedSession ? 'text-emerald-700' : 'text-amber-700' }}">
-                        {{ $baileysBroadcastHasSavedSession ? 'Tersimpan' : 'Belum Tersimpan' }}
-                    </p>
-                </div>
-            </div>
-
-            @if(empty($baileysBroadcastUrl))
-                <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                    <strong>URL Server Baileys Broadcast belum diisi.</strong> Deploy service Baileys ke-2 di Render dengan env <code class="font-mono font-bold">SESSION_KEY=broadcast</code>, <code class="font-mono font-bold">ENABLE_KEEP_LISTENER=false</code>, dan <code class="font-mono font-bold">ENABLE_CRON=false</code>, lalu masukkan URL-nya di panel <em>Konfigurasi Server Gateway</em> sebelah kanan.
-                </div>
-            @else
-                <!-- TAMPILAN JIKA BROADCAST CONNECTED -->
-                <div id="broadcast-view-connected" class="{{ !empty($baileysBroadcastStatus['online']) ? '' : 'hidden' }} py-6 text-center">
-                    <div class="mx-auto flex size-16 items-center justify-center rounded-full bg-indigo-100 text-indigo-600 shadow-inner">
-                        <svg class="size-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                    </div>
-                    <h3 class="mt-3 text-sm font-black text-slate-900">WhatsApp Broadcast Outbound Aktif</h3>
-                    <p class="mx-auto mt-1 max-w-md text-xs text-slate-500">
-                        Nomor <strong class="text-slate-700">{{ $baileysBroadcastStatus['phone'] ?? '-' }}</strong> siap mengirim seluruh aktivitas WA Broadcast Outbound secara terpisah dari bot Format Keep.
-                    </p>
                     @if($isSuperAdmin)
-                    <div class="mt-4">
-                        <button type="button" onclick="resetBaileysSession('broadcast')" class="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100">
-                            <span>Reset Sesi / Ganti Nomor Broadcast</span>
+                        <button type="button" onclick="openAddBroadcastDeviceModal()" class="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-rose-500">
+                            <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+                            + Tambah Nomor
                         </button>
-                    </div>
                     @endif
                 </div>
+            </div>
 
-                <!-- TAMPILAN JIKA BROADCAST MENUNGGU QR -->
-                <div id="broadcast-view-waiting-qr" class="{{ !empty($baileysBroadcastStatus['online']) ? 'hidden' : '' }} py-4">
-                    <div class="flex flex-col items-center justify-center">
-                        <span id="broadcast-qr-badge-text" class="mb-3 inline-flex items-center rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700">
-                            {{ !empty($baileysBroadcastStatus['qr']) ? 'Silakan Scan QR Broadcast' : 'Menyiapkan QR Broadcast...' }}
-                        </span>
-                        <div class="relative flex items-center justify-center rounded-2xl border-2 border-indigo-200 bg-white p-4 shadow-sm">
-                            <div id="broadcast-qr-loading-spinner" class="absolute inset-0 flex flex-col items-center justify-center bg-white/90 backdrop-blur-xs rounded-2xl z-10 {{ !empty($baileysBroadcastStatus['qr']) ? 'hidden' : '' }}">
-                                <div class="size-8 animate-spin rounded-full border-3 border-indigo-600 border-t-transparent"></div>
-                                <p class="mt-2 text-xs font-semibold text-slate-600">Memuat QR Broadcast...</p>
-                            </div>
-
-                            <img id="broadcast-qr-image"
-                                 src="{{ $baileysBroadcastStatus['qr'] ?? '' }}"
-                                 alt="QR Code WhatsApp Broadcast"
-                                 class="size-56 rounded-lg object-contain {{ empty($baileysBroadcastStatus['qr']) ? 'invisible' : '' }}" />
-                        </div>
-                        @if($isSuperAdmin)
-                        <div class="mt-4">
-                            <button type="button" id="broadcast-btn-reset-session" onclick="resetBaileysSession('broadcast')" class="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-amber-700">
-                                <span id="broadcast-reset-text">Reset Sesi & Generate QR Broadcast</span>
-                            </button>
-                        </div>
-                        @endif
-                    </div>
+            @if(empty($baileysBroadcastUrl) && $broadcastDevices->isEmpty())
+                <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                    <strong>URL Server Baileys Broadcast belum diisi.</strong> Masukkan URL service Render Baileys Broadcast di panel <em>Konfigurasi Server Gateway</em> sebelah kanan, lalu klik <strong>+ Tambah Nomor</strong> untuk menghubungkan nomor pengirim broadcast.
                 </div>
+            @else
+                <div class="mt-4 overflow-x-auto rounded-2xl border border-slate-200/80">
+                    <table class="w-full text-left text-xs">
+                        <thead class="border-b border-slate-200 bg-slate-50/90 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            <tr>
+                                <th class="px-4 py-3">Nomor</th>
+                                <th class="px-4 py-3">Status</th>
+                                <th class="px-4 py-3">Terhubung</th>
+                                <th class="px-4 py-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="broadcast-devices-tbody" class="divide-y divide-slate-100 bg-white">
+                            @forelse($broadcastDevices as $device)
+                                @php $isOnline = $device->isConnected(); @endphp
+                                <tr id="bc-device-row-{{ $device->id }}" class="transition hover:bg-slate-50/80">
+                                    <td class="px-4 py-3.5">
+                                        <div class="flex items-center gap-3">
+                                            <div class="flex size-9 shrink-0 items-center justify-center rounded-full {{ $isOnline ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-100 text-slate-400' }}">
+                                                <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9 9 0 1 0-9-9c0 1.5.4 3 1.1 4.3L3 21l4.9-1.3A8.9 8.9 0 0 0 12 21z"/></svg>
+                                            </div>
+                                            <div class="min-w-0">
+                                                <div class="font-mono text-xs font-extrabold text-slate-900">
+                                                    {{ $device->phone ? ('+' . $device->phone) : '(Belum Terhubung)' }}
+                                                </div>
+                                                <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+                                                    <span id="bc-device-label-{{ $device->id }}" class="font-semibold text-slate-600 truncate max-w-[180px]">{{ $device->label }}</span>
+                                                    @if($isSuperAdmin)
+                                                        <button type="button" onclick="editBroadcastDeviceLabel({{ $device->id }}, '{{ addslashes($device->label) }}')" class="text-slate-400 hover:text-indigo-600" title="Ubah nama label">
+                                                            <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z"/></svg>
+                                                        </button>
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="px-4 py-3.5 whitespace-nowrap">
+                                        @if($isOnline)
+                                            <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                                                <span class="size-1.5 rounded-full bg-emerald-500"></span>
+                                                Terhubung
+                                            </span>
+                                        @else
+                                            <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
+                                                <span class="size-1.5 rounded-full bg-slate-400"></span>
+                                                Terputus
+                                            </span>
+                                        @endif
+                                    </td>
+                                    <td class="px-4 py-3.5 whitespace-nowrap text-[11px] text-slate-500">
+                                        {{ $device->connected_at ? $device->connected_at->format('d M Y, H:i') : '—' }}
+                                    </td>
+                                    <td class="px-4 py-3.5 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1.5">
+                                            @if(! $isOnline && $isSuperAdmin)
+                                                <button type="button" onclick="openDeviceQrModal({{ $device->id }}, '{{ addslashes($device->label) }}')" class="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-600 shadow-2xs hover:bg-rose-50 transition">
+                                                    <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z"/></svg>
+                                                    Hubungkan
+                                                </button>
+                                            @endif
+                                            <button type="button" onclick="refreshBroadcastDeviceRow({{ $device->id }})" class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50" title="Periksa Status">Cek</button>
+                                            @if($isSuperAdmin)
+                                                <button type="button" onclick="resetBroadcastDevice({{ $device->id }}, '{{ addslashes($device->label) }}')" class="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-700 hover:bg-amber-100" title="Putuskan / Reset Sesi">Reset</button>
+                                                <button type="button" onclick="deleteBroadcastDevice({{ $device->id }}, '{{ addslashes($device->label) }}')" class="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Hapus Nomor">
+                                                    <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                                                </button>
+                                            @endif
+                                        </div>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="4" class="px-4 py-8 text-center text-slate-400">
+                                        Belum ada nomor broadcast terdaftar. Klik <strong>+ Tambah Nomor</strong> untuk menambahkan nomor pertama.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+                <p class="mt-2.5 text-[11px] text-slate-400">
+                    Sesi tiap nomor tersimpan ke SQL DCMS. Pada server Render Free Tier (512MB RAM), disarankan menjaga maksimal 2–4 nomor aktif bersamaan dalam 1 instance.
+                </p>
             @endif
         </section>
     </div>
@@ -345,8 +358,12 @@
                         Kirim Melalui Gateway
                     </label>
                     <select id="test_target" name="target" @disabled(! $isSuperAdmin) class="dcms-input text-xs">
-                        <option value="default" {{ old('target', 'default') === 'default' ? 'selected' : '' }}>QR 1 — Gateway Utama (Internal & Keep)</option>
-                        <option value="broadcast" {{ old('target') === 'broadcast' ? 'selected' : '' }}>QR 2 — Gateway Broadcast Outbound</option>
+                        <option value="default" {{ old('target', 'default') === 'default' ? 'selected' : '' }}>QR 1 — Gateway Utama (Internal &amp; Keep)</option>
+                        @foreach($broadcastDevices as $device)
+                            <option value="device:{{ $device->id }}" {{ old('target') === 'device:'.$device->id ? 'selected' : '' }}>
+                                Broadcast: {{ $device->label }} ({{ $device->phone ? '+'.$device->phone : 'Offline' }})
+                            </option>
+                        @endforeach
                     </select>
                 </div>
 
@@ -725,10 +742,343 @@ document.addEventListener('DOMContentLoaded', () => {
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
         checkStatusBaileys(true, 'default');
-        if (document.getElementById('broadcast-qr-image')) {
-            checkStatusBaileys(true, 'broadcast');
+        if (activeDeviceModalId) {
+            pollActiveDeviceQr();
         }
     }
 });
+
+// =========================================================================
+// MULTI-SESI NOMOR BROADCAST (ALA WATZAP)
+// =========================================================================
+let activeDeviceModalId = null;
+let deviceQrPollTimer = null;
+
+function openAddBroadcastDeviceModal() {
+    const modal = document.getElementById('add-device-modal');
+    if (!modal) return;
+    document.getElementById('add-device-label').value = '';
+    document.getElementById('add-device-server-url').value = '';
+    modal.style.display = 'flex';
+    modal.classList.remove('hidden');
+    setTimeout(() => document.getElementById('add-device-label')?.focus(), 80);
+}
+
+function closeAddBroadcastDeviceModal() {
+    const modal = document.getElementById('add-device-modal');
+    if (modal) {
+        modal.style.display = 'none';
+        modal.classList.add('hidden');
+    }
+}
+
+async function submitAddBroadcastDevice(e) {
+    e.preventDefault();
+    const label = (document.getElementById('add-device-label')?.value || '').trim();
+    const serverUrl = (document.getElementById('add-device-server-url')?.value || '').trim();
+    const btn = document.getElementById('add-device-submit-btn');
+    if (!label) {
+        dcmsAlert('Masukkan nama label nomor broadcast terlebih dahulu.', { type: 'warning' });
+        return;
+    }
+
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+    try {
+        const res = await fetch("{{ route('settings.watzap.devices.store') }}", {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            },
+            body: JSON.stringify({ label, server_url: serverUrl || null })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.message || 'Gagal menambah nomor broadcast.');
+        }
+
+        closeAddBroadcastDeviceModal();
+        const dev = data.device;
+        openDeviceQrModal(dev.id, dev.label, true);
+    } catch (err) {
+        dcmsAlert(err.message, { title: 'Gagal Menambah Nomor', type: 'danger' });
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Simpan & Scan QR'; }
+    }
+}
+
+function openDeviceQrModal(deviceId, label, reloadOnClose = false) {
+    activeDeviceModalId = deviceId;
+    const modal = document.getElementById('device-qr-modal');
+    if (!modal) return;
+
+    modal.dataset.reloadOnClose = reloadOnClose ? '1' : '0';
+    document.getElementById('dqr-title').textContent = `Hubungkan: ${label}`;
+    document.getElementById('dqr-spinner').classList.remove('hidden');
+    document.getElementById('dqr-image').classList.add('invisible');
+    document.getElementById('dqr-connected-box').classList.add('hidden');
+    document.getElementById('dqr-waiting-box').classList.remove('hidden');
+    document.getElementById('dqr-pair-result').classList.add('hidden');
+    document.getElementById('dqr-status-text').textContent = 'Memulai sesi WhatsApp & menyiapkan QR Code...';
+
+    modal.style.display = 'flex';
+    modal.classList.remove('hidden');
+    pollActiveDeviceQr(true);
+}
+
+function closeDeviceQrModal() {
+    const modal = document.getElementById('device-qr-modal');
+    const shouldReload = modal?.dataset?.reloadOnClose === '1';
+    activeDeviceModalId = null;
+    if (deviceQrPollTimer) {
+        clearTimeout(deviceQrPollTimer);
+        deviceQrPollTimer = null;
+    }
+    if (modal) {
+        modal.style.display = 'none';
+        modal.classList.add('hidden');
+    }
+    if (shouldReload) {
+        window.location.reload();
+    }
+}
+
+async function pollActiveDeviceQr(initSocket = false) {
+    if (!activeDeviceModalId) return;
+    const targetId = activeDeviceModalId;
+    try {
+        const url = `{{ url('/settings/watzap/devices') }}/${encodeURIComponent(targetId)}/check` + (initSocket ? '?init=1' : '');
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            }
+        });
+        const data = await res.json();
+        const dev = data.device || {};
+
+        if (dev.online) {
+            document.getElementById('dqr-waiting-box').classList.add('hidden');
+            document.getElementById('dqr-connected-box').classList.remove('hidden');
+            document.getElementById('dqr-connected-phone').textContent = dev.phone ? ('+' + dev.phone) : 'Terhubung';
+            const modal = document.getElementById('device-qr-modal');
+            if (modal) modal.dataset.reloadOnClose = '1';
+            setTimeout(() => {
+                if (activeDeviceModalId === targetId) closeDeviceQrModal();
+            }, 1400);
+            return;
+        }
+
+        if (dev.hasQR && dev.qr) {
+            const img = document.getElementById('dqr-image');
+            img.src = dev.qr;
+            img.classList.remove('invisible');
+            document.getElementById('dqr-spinner').classList.add('hidden');
+            document.getElementById('dqr-status-text').textContent = 'Scan QR Code dengan WhatsApp > Perangkat Tertaut';
+        } else {
+            document.getElementById('dqr-spinner').classList.remove('hidden');
+            document.getElementById('dqr-status-text').textContent = 'Menyiapkan QR Code (tunggu beberapa detik)...';
+        }
+    } catch (e) {
+        console.warn('Device QR check error:', e);
+    }
+
+    if (activeDeviceModalId === targetId) {
+        deviceQrPollTimer = setTimeout(() => pollActiveDeviceQr(false), 2500);
+    }
+}
+
+async function requestDevicePairingCode() {
+    if (!activeDeviceModalId) return;
+    const phone = (document.getElementById('dqr-pair-phone')?.value || '').trim();
+    const resBox = document.getElementById('dqr-pair-result');
+    if (!phone || phone.length < 9) {
+        dcmsAlert('Masukkan nomor HP WhatsApp (contoh: 62812xxxx).', { type: 'warning' });
+        return;
+    }
+    resBox.classList.remove('hidden');
+    resBox.textContent = 'Meminta kode pairing...';
+    try {
+        const res = await fetch(`{{ url('/settings/watzap/devices') }}/${encodeURIComponent(activeDeviceModalId)}/pair`, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            },
+            body: JSON.stringify({ phone })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.message || 'Gagal meminta kode pairing.');
+        }
+        resBox.innerHTML = `<span class="text-xs text-slate-500 block">Masukkan kode di WA &gt; Perangkat Tertaut &gt; Tautkan dengan No HP:</span><span class="text-xl font-black tracking-widest text-emerald-700 font-mono">${data.pairingCode}</span>`;
+    } catch (err) {
+        resBox.innerHTML = `<span class="text-xs font-bold text-rose-600">${err.message}</span>`;
+    }
+}
+
+async function refreshBroadcastDeviceRow(deviceId) {
+    try {
+        const res = await fetch(`{{ url('/settings/watzap/devices') }}/${encodeURIComponent(deviceId)}/check?init=1`, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            }
+        });
+        if (res.ok) {
+            window.location.reload();
+        }
+    } catch (e) {
+        console.warn(e);
+    }
+}
+
+async function editBroadcastDeviceLabel(deviceId, currentLabel) {
+    const nextLabel = prompt('Ubah nama label nomor broadcast:', currentLabel);
+    if (!nextLabel || nextLabel.trim() === '' || nextLabel.trim() === currentLabel) return;
+    try {
+        const res = await fetch(`{{ url('/settings/watzap/devices') }}/${encodeURIComponent(deviceId)}`, {
+            method: 'PATCH',
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            },
+            body: JSON.stringify({ label: nextLabel.trim() })
+        });
+        const data = await res.json();
+        if (data.success) {
+            const labelEl = document.getElementById(`bc-device-label-${deviceId}`);
+            if (labelEl) labelEl.textContent = data.device.label;
+        }
+    } catch (err) {
+        dcmsAlert('Gagal memperbarui label: ' + err.message, { type: 'danger' });
+    }
+}
+
+async function resetBroadcastDevice(deviceId, label) {
+    const ok = await dcmsConfirm({
+        title: `Reset Sesi "${label}"?`,
+        message: 'Sesi WhatsApp nomor ini akan diputuskan dan QR Code baru akan dibuat untuk login ulang / ganti nomor.',
+        confirmText: 'Ya, Reset Sesi',
+        type: 'warning'
+    });
+    if (!ok) return;
+
+    try {
+        const res = await fetch(`{{ url('/settings/watzap/devices') }}/${encodeURIComponent(deviceId)}/reset`, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            }
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Gagal mereset sesi.');
+        openDeviceQrModal(deviceId, label, true);
+    } catch (err) {
+        dcmsAlert(err.message, { title: 'Gagal Reset Sesi', type: 'danger' });
+    }
+}
+
+async function deleteBroadcastDevice(deviceId, label) {
+    const ok = await dcmsConfirm({
+        title: `Hapus Nomor "${label}"?`,
+        message: 'Nomor ini akan diputuskan dari server Baileys dan dihapus dari daftar nomor Broadcast.',
+        confirmText: 'Ya, Hapus Nomor',
+        type: 'danger'
+    });
+    if (!ok) return;
+
+    try {
+        const res = await fetch(`{{ url('/settings/watzap/devices') }}/${encodeURIComponent(deviceId)}`, {
+            method: 'DELETE',
+            headers: {
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            }
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Gagal menghapus nomor.');
+        window.location.reload();
+    } catch (err) {
+        dcmsAlert(err.message, { title: 'Gagal Menghapus', type: 'danger' });
+    }
+}
 </script>
+
+<!-- Modal: + Tambah Nomor Broadcast (Multi-Sesi) -->
+<div id="add-device-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4" style="display: none;">
+    <div class="fixed inset-0 bg-slate-950/65 backdrop-blur-xs" onclick="closeAddBroadcastDeviceModal()"></div>
+    <form onsubmit="submitAddBroadcastDevice(event)" class="relative z-10 w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-slate-100 space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+                <h3 class="text-base font-black text-slate-900">+ Tambah Nomor Broadcast</h3>
+                <p class="text-xs text-slate-500">Buat sesi WhatsApp baru tanpa deploy server ulang</p>
+            </div>
+            <button type="button" onclick="closeAddBroadcastDeviceModal()" class="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100">&times;</button>
+        </div>
+        <div>
+            <label for="add-device-label" class="block text-xs font-bold text-slate-700 mb-1">Nama / Label Nomor <span class="text-rose-500">*</span></label>
+            <input type="text" id="add-device-label" required maxlength="100" placeholder="Contoh: Promo Sosmed 2 / Admin Cabang BJM" class="dcms-input text-xs">
+        </div>
+        <div>
+            <label for="add-device-server-url" class="block text-xs font-bold text-slate-700 mb-1">Server Baileys URL <span class="font-normal text-slate-400">(opsional — kosongkan untuk pakai server default)</span></label>
+            <input type="url" id="add-device-server-url" maxlength="255" placeholder="{{ $baileysBroadcastUrl ?: 'https://...' }}" class="dcms-input text-xs font-mono">
+            <p class="mt-1 text-[10px] text-slate-400">Secara default berjalan sebagai sesi terpisah di server Render Broadcast utama.</p>
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onclick="closeAddBroadcastDeviceModal()" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Batal</button>
+            <button type="submit" id="add-device-submit-btn" class="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-rose-500">Simpan &amp; Scan QR</button>
+        </div>
+    </form>
+</div>
+
+<!-- Modal: Scan QR Code / Pairing Code per Perangkat Broadcast -->
+<div id="device-qr-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4" style="display: none;">
+    <div class="fixed inset-0 bg-slate-950/70 backdrop-blur-xs" onclick="closeDeviceQrModal()"></div>
+    <div class="relative z-10 w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-slate-100 space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+                <h3 id="dqr-title" class="text-base font-black text-slate-900">Hubungkan Nomor WhatsApp</h3>
+                <p id="dqr-status-text" class="text-xs text-slate-500 mt-0.5">Menyiapkan QR Code...</p>
+            </div>
+            <button type="button" onclick="closeDeviceQrModal()" class="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100">&times;</button>
+        </div>
+
+        <div id="dqr-connected-box" class="hidden py-6 text-center space-y-2">
+            <div class="mx-auto flex size-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+                <svg class="size-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+            </div>
+            <h4 class="text-sm font-black text-slate-900">Nomor Berhasil Terhubung!</h4>
+            <p id="dqr-connected-phone" class="font-mono text-xs font-bold text-emerald-700"></p>
+        </div>
+
+        <div id="dqr-waiting-box" class="space-y-4">
+            <div class="flex flex-col items-center">
+                <div class="relative flex items-center justify-center rounded-2xl border-2 border-slate-200 bg-white p-3">
+                    <div id="dqr-spinner" class="absolute inset-0 flex flex-col items-center justify-center bg-white/90 rounded-2xl z-10">
+                        <div class="size-7 animate-spin rounded-full border-3 border-rose-600 border-t-transparent"></div>
+                        <span class="mt-2 text-[11px] font-semibold text-slate-500">Memuat QR...</span>
+                    </div>
+                    <img id="dqr-image" src="" alt="QR Code WhatsApp" class="size-56 rounded-lg object-contain invisible" />
+                </div>
+            </div>
+
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                <p class="text-[11px] font-bold text-slate-700">Atau hubungkan via Pairing Code (No. HP):</p>
+                <div class="flex gap-2">
+                    <input type="text" id="dqr-pair-phone" placeholder="62812xxxxxxxx" class="dcms-input py-1.5 text-xs font-mono">
+                    <button type="button" onclick="requestDevicePairingCode()" class="shrink-0 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800">Minta Kode</button>
+                </div>
+                <div id="dqr-pair-result" class="hidden rounded-lg bg-white border border-slate-200 p-2.5 text-center"></div>
+            </div>
+        </div>
+    </div>
+</div>
 @endsection

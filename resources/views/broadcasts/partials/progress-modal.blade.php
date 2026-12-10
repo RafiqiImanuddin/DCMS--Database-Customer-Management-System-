@@ -635,9 +635,10 @@ async function executeBroadcastTargetsLoop(cfg) {
             }
 
             const variantTag = itemData.variant_label ? `[Konten ${itemData.variant_label}] ` : '';
+            const senderTag = itemData.sender_label ? `[via ${itemData.sender_label}] ` : '';
             if (itemRes.ok && itemData.success && itemData.status === 'sent') {
                 sentSuccessCount++;
-                appendBpLog(`  ✅ ${variantTag}Berhasil terkirim ke ${target.phone}`);
+                appendBpLog(`  ✅ ${variantTag}${senderTag}Berhasil terkirim ke ${target.phone}`);
             } else {
                 sentFailedCount++;
                 const errErrors = itemData.errors ? Object.values(itemData.errors).flat().join(', ') : '';

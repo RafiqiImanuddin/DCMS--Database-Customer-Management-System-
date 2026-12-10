@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\BroadcastDevice;
 use App\Models\Setting;
 use App\Services\WatzapService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class WatzapSettingController extends Controller
@@ -36,6 +38,15 @@ class WatzapSettingController extends Controller
         $baileysBroadcastAuthSavedAt = Setting::get('baileys_broadcast_auth_saved_at');
         $baileysBroadcastHasSavedSession = ! empty(Setting::get('baileys_broadcast_auth_session'));
 
+        $broadcastDevices = $watzap->getBroadcastDevices();
+        foreach ($broadcastDevices as $device) {
+            if ($device->session_key === 'broadcast') {
+                $device->syncStatus($baileysBroadcastStatus);
+            } else {
+                $watzap->getBroadcastDeviceStatus($device);
+            }
+        }
+
         if ($request->user()->isGuest()) {
             $baileysBotApiKey = $baileysBotApiKey ? '********' : '';
             $baileysBroadcastApiKey = $baileysBroadcastApiKey ? '********' : '';
@@ -54,6 +65,7 @@ class WatzapSettingController extends Controller
             'baileysBroadcastStatus' => $baileysBroadcastStatus,
             'baileysBroadcastAuthSavedAt' => $baileysBroadcastAuthSavedAt,
             'baileysBroadcastHasSavedSession' => $baileysBroadcastHasSavedSession,
+            'broadcastDevices' => $broadcastDevices,
             'isSuperAdmin' => $isSuperAdmin,
         ]);
     }
@@ -114,11 +126,18 @@ class WatzapSettingController extends Controller
         $validated = $request->validate([
             'phone' => ['required', 'string', 'min:9', 'max:25'],
             'message' => ['required', 'string', 'max:1000'],
-            'target' => ['nullable', 'in:default,broadcast'],
+            'target' => ['nullable', 'string', 'max:40'],
         ]);
 
-        $useBroadcastBot = ($validated['target'] ?? 'default') === 'broadcast';
-        $res = $watzap->sendOmnichannel($validated['phone'], $validated['message'], null, null, null, null, $useBroadcastBot);
+        $target = (string) ($validated['target'] ?? 'default');
+        if (str_starts_with($target, 'device:')) {
+            $deviceId = (int) substr($target, 7);
+            $device = BroadcastDevice::findOrFail($deviceId);
+            $res = $watzap->sendViaBroadcastDevice($device, $validated['phone'], $validated['message']);
+        } else {
+            $useBroadcastBot = $target === 'broadcast';
+            $res = $watzap->sendOmnichannel($validated['phone'], $validated['message'], null, null, null, null, $useBroadcastBot);
+        }
 
         if (! empty($res['success'])) {
             return redirect()->route('settings.watzap.index')->with(
@@ -168,6 +187,166 @@ class WatzapSettingController extends Controller
             : $watzap->resetBaileysSession();
 
         return response()->json($result, $result['success'] ? 200 : 500);
+    }
+
+    /**
+     * Tambah nomor perangkat WhatsApp Broadcast baru (multi-sesi).
+     */
+    public function storeDevice(Request $request, WatzapService $watzap): JsonResponse
+    {
+        abort_unless($request->user()->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat menambah nomor.');
+
+        $validated = $request->validate([
+            'label' => ['required', 'string', 'max:100'],
+            'server_url' => ['nullable', 'url', 'max:255'],
+            'api_key' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $defaultUrl = $watzap->getBaileysBroadcastUrl() ?: $watzap->getBaileysUrl();
+        $customUrl = trim((string) ($validated['server_url'] ?? ''));
+        if ($defaultUrl === '' && $customUrl === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'URL Server Baileys Broadcast belum dikonfigurasi. Isi Konfigurasi Server Gateway atau masukkan Server URL khusus.',
+            ], 422);
+        }
+
+        $sessionKey = 'bc_' . Str::lower(Str::random(8));
+        while (BroadcastDevice::where('session_key', $sessionKey)->exists()) {
+            $sessionKey = 'bc_' . Str::lower(Str::random(8));
+        }
+
+        $device = BroadcastDevice::create([
+            'label' => trim($validated['label']),
+            'session_key' => $sessionKey,
+            'server_url' => $customUrl !== '' && rtrim($customUrl, '/') !== $defaultUrl ? rtrim($customUrl, '/') : null,
+            'api_key' => trim((string) ($validated['api_key'] ?? '')) ?: null,
+            'status' => 'disconnected',
+            'is_active' => true,
+        ]);
+
+        Setting::set('baileys_broadcast_enabled', '1');
+        $status = $watzap->getBroadcastDeviceStatus($device, forceFresh: true, initSocket: true);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Nomor broadcast berhasil ditambahkan. Silakan scan QR untuk menghubungkan.',
+            'device' => $this->formatDeviceJson($device->fresh(), $status),
+        ]);
+    }
+
+    /**
+     * Perbarui nama/label perangkat Broadcast (inline edit seperti Watzap).
+     */
+    public function updateDevice(Request $request, BroadcastDevice $device): JsonResponse
+    {
+        abort_unless($request->user()->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat mengubah perangkat.');
+
+        $validated = $request->validate([
+            'label' => ['required', 'string', 'max:100'],
+            'server_url' => ['nullable', 'url', 'max:255'],
+            'is_active' => ['nullable', 'boolean'],
+        ]);
+
+        $updates = ['label' => trim($validated['label'])];
+        if (array_key_exists('server_url', $validated)) {
+            $updates['server_url'] = trim((string) ($validated['server_url'] ?? '')) ?: null;
+        }
+        if (array_key_exists('is_active', $validated)) {
+            $updates['is_active'] = (bool) $validated['is_active'];
+        }
+
+        $device->update($updates);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Label perangkat berhasil diperbarui.',
+            'device' => $this->formatDeviceJson($device->fresh()),
+        ]);
+    }
+
+    /**
+     * Periksa status koneksi & ambil QR Code real-time untuk perangkat Broadcast tertentu.
+     */
+    public function checkDevice(Request $request, BroadcastDevice $device, WatzapService $watzap): JsonResponse
+    {
+        $init = $request->boolean('init', false);
+        $status = $watzap->getBroadcastDeviceStatus($device, forceFresh: true, initSocket: $init);
+
+        return response()->json([
+            'success' => $status['online'],
+            'device' => $this->formatDeviceJson($device->fresh(), $status),
+            'updated_at' => now()->format('H:i:s'),
+        ]);
+    }
+
+    /**
+     * Minta kode pairing 8 digit untuk perangkat Broadcast tertentu.
+     */
+    public function pairDevice(Request $request, BroadcastDevice $device, WatzapService $watzap): JsonResponse
+    {
+        abort_unless($request->user()->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat melakukan pairing.');
+
+        $validated = $request->validate([
+            'phone' => ['required', 'string', 'min:9', 'max:25'],
+        ]);
+
+        $res = $watzap->requestBroadcastDevicePairingCode($device, $validated['phone']);
+
+        return response()->json($res, ! empty($res['success']) ? 200 : 422);
+    }
+
+    /**
+     * Reset / Putuskan sesi WhatsApp pada perangkat Broadcast tertentu.
+     */
+    public function resetDevice(Request $request, BroadcastDevice $device, WatzapService $watzap): JsonResponse
+    {
+        abort_unless($request->user()->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat mereset sesi.');
+
+        $res = $watzap->resetBroadcastDeviceSession($device, destroy: false);
+
+        return response()->json($res, $res['success'] ? 200 : 500);
+    }
+
+    /**
+     * Hapus perangkat Broadcast beserta sesi SQL/socket-nya.
+     */
+    public function destroyDevice(Request $request, BroadcastDevice $device, WatzapService $watzap): JsonResponse
+    {
+        abort_unless($request->user()->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat menghapus perangkat.');
+
+        $watzap->resetBroadcastDeviceSession($device, destroy: true);
+        $device->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Perangkat WhatsApp Broadcast berhasil dihapus.',
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $status
+     * @return array<string, mixed>
+     */
+    private function formatDeviceJson(BroadcastDevice $device, ?array $status = null): array
+    {
+        $connected = $status !== null ? ! empty($status['online']) : $device->isConnected();
+
+        return [
+            'id' => $device->id,
+            'label' => $device->label,
+            'session_key' => $device->session_key,
+            'phone' => $device->phone,
+            'wa_name' => $device->wa_name,
+            'status' => $connected ? 'connected' : 'disconnected',
+            'online' => $connected,
+            'state' => $status['status'] ?? ($connected ? 'CONNECTED' : 'DISCONNECTED'),
+            'hasQR' => ! empty($status['hasQR']),
+            'qr' => $status['qr'] ?? null,
+            'connected_at_formatted' => $device->connected_at?->format('d M Y, H:i') ?? '—',
+            'server_url' => $device->server_url,
+            'is_active' => $device->is_active,
+        ];
     }
 
     /**

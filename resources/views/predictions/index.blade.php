@@ -691,18 +691,12 @@
                     <label for="modal-broadcast-title" class="block text-xs font-bold text-slate-700 mb-1">Judul Broadcast / Batch <span class="text-slate-400 font-normal lowercase">(opsional)</span></label>
                     <input type="text" id="modal-broadcast-title" name="title" maxlength="150" class="dcms-input text-xs font-medium" placeholder="Contoh: PROMO 10.10 / REMINDER H-1">
                 </div>
-                @php
-                    $predDefaultGw = ! empty($broadcastGateway['enabled']) ? 'broadcast' : (! empty($primaryGateway['enabled']) ? 'default' : 'broadcast');
-                    $predBroadcastPhone = ! empty($broadcastGateway['phone']) ? '+'.$broadcastGateway['phone'] : 'QR ke-2';
-                    $predPrimaryPhone = ! empty($primaryGateway['phone']) ? '+'.$primaryGateway['phone'] : 'QR ke-1';
-                @endphp
-                <div>
-                    <label for="modal-gateway-target" class="block text-xs font-bold text-slate-700 mb-1">Nomor Pengirim Broadcast</label>
-                    <select id="modal-gateway-target" name="gateway_target" class="dcms-input text-xs font-semibold">
-                        <option value="broadcast" {{ $predDefaultGw === 'broadcast' ? 'selected' : '' }}>QR 2 — Broadcast Outbound ({{ $predBroadcastPhone }})</option>
-                        <option value="default" {{ $predDefaultGw === 'default' ? 'selected' : '' }}>QR 1 — Gateway Utama ({{ $predPrimaryPhone }})</option>
-                    </select>
-                </div>
+                @include('broadcasts.partials.gateway-target-select', [
+                    'selectId' => 'modal-gateway-target',
+                    'broadcastDevices' => $broadcastDevices ?? collect(),
+                    'broadcastGateway' => $broadcastGateway ?? [],
+                    'primaryGateway' => $primaryGateway ?? [],
+                ])
             </div>
 
             <!-- Pilih Template -->

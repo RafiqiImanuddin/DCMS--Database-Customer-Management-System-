@@ -72,16 +72,85 @@ const RENDER_EXTERNAL_URL = process.env.RENDER_EXTERNAL_URL || '';
 
 const logger = pino({ level: 'info' });
 
-// State Runtime Bot
-let sock = null;
-let connectionState = 'DISCONNECTED'; // 'DISCONNECTED' | 'CONNECTING' | 'WAITING_QR' | 'CONNECTED'
-let currentQR = null;
-let currentPairingCode = null;
-let connectedUser = null;
-let isSessionRestoredFromDCMS = false;
-let lastSessionPushedAt = null;
-let pushSessionTimeout = null;
-let isPushingSession = false;
+// State Runtime Multi-Session Bot (Map<sessionKey, SessionContext>)
+const sessions = new Map();
+
+function normalizeSessionKey(rawKey) {
+  const cleaned = String(rawKey || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '');
+  return cleaned || SESSION_KEY;
+}
+
+function buildSessionEndpoint(sessionKey) {
+  if (sessionKey === 'default') {
+    return DCMS_SESSION_URL;
+  }
+  const sep = DCMS_SESSION_URL.includes('?') ? '&' : '?';
+  return `${DCMS_SESSION_URL}${sep}session=${encodeURIComponent(sessionKey)}`;
+}
+
+function resolveSessionAuthDir(sessionKey) {
+  if (sessionKey === SESSION_KEY) {
+    return path.join(__dirname, 'auth_info');
+  }
+  return path.join(__dirname, 'auth_sessions', sessionKey);
+}
+
+function getOrCreateSession(rawKey) {
+  const key = normalizeSessionKey(rawKey);
+  if (!sessions.has(key)) {
+    sessions.set(key, {
+      key,
+      authDir: resolveSessionAuthDir(key),
+      dcmsSessionEndpoint: buildSessionEndpoint(key),
+      sock: null,
+      connectionState: 'DISCONNECTED',
+      currentQR: null,
+      currentPairingCode: null,
+      connectedUser: null,
+      isSessionRestoredFromDCMS: false,
+      lastSessionPushedAt: null,
+      pushSessionTimeout: null,
+      isPushingSession: false,
+      isStartingSocket: false,
+      reconnectTimer: null,
+      isDestroyed: false,
+    });
+  }
+  return sessions.get(key);
+}
+
+function getDefaultSession() {
+  return getOrCreateSession(SESSION_KEY);
+}
+
+function getSessionFromRequest(req) {
+  const raw = req?.body?.session || req?.query?.session || req?.headers?.['x-session-key'] || SESSION_KEY;
+  return getOrCreateSession(raw);
+}
+
+function formatSessionStatusPayload(ctx) {
+  const botPhone = ctx.connectedUser?.id ? ctx.connectedUser.id.split(':')[0].replace(/\D/g, '') : null;
+  return {
+    success: true,
+    session: ctx.key,
+    connected: ctx.connectionState === 'CONNECTED',
+    state: ctx.connectionState,
+    phone: botPhone,
+    name: ctx.connectedUser?.name || (ctx.key === 'default' ? 'Bot DCMS' : `Bot ${ctx.key}`),
+    hasQR: Boolean(ctx.currentQR),
+    qr: ctx.currentQR,
+    uptime: Math.round(process.uptime()),
+    cloudAutoSave: {
+      enabled: true,
+      restoredFromDCMS: ctx.isSessionRestoredFromDCMS,
+      lastPushedAt: ctx.lastSessionPushedAt
+    },
+    timestamp: new Date().toISOString()
+  };
+}
 
 // Riwayat buffer in-memory untuk pesan keep (maksimal 1.000 pesan terakhir)
 const messageCache = new Map();
@@ -238,10 +307,10 @@ function getMessageText(message) {
  * Memulihkan sesi auth Baileys dari database DCMS saat bot boot di Render.com.
  * Ini memastikan bot tidak perlu scan QR ulang setiap kali Render rebuild/redeploy container.
  */
-async function pullSessionFromDCMS(authDir) {
+async function pullSessionFromDCMS(ctx) {
   try {
-    logger.info(`[Auto-Save] Memeriksa cadangan sesi (${SESSION_KEY}) di database DCMS (${DCMS_SESSION_ENDPOINT})...`);
-    const res = await axios.get(DCMS_SESSION_ENDPOINT, {
+    logger.info(`[Auto-Save:${ctx.key}] Memeriksa cadangan sesi di database DCMS (${ctx.dcmsSessionEndpoint})...`);
+    const res = await axios.get(ctx.dcmsSessionEndpoint, {
       headers: {
         'X-Api-Key': DCMS_API_KEY
       },
@@ -253,60 +322,59 @@ async function pullSessionFromDCMS(authDir) {
       const fileNames = Object.keys(sessionFiles);
 
       if (fileNames.length > 0 && sessionFiles['creds.json']) {
-        if (!fs.existsSync(authDir)) {
-          fs.mkdirSync(authDir, { recursive: true });
+        if (!fs.existsSync(ctx.authDir)) {
+          fs.mkdirSync(ctx.authDir, { recursive: true });
         }
 
         for (const fileName of fileNames) {
           const content = sessionFiles[fileName];
           if (typeof content === 'string') {
-            fs.writeFileSync(path.join(authDir, fileName), content, 'utf8');
+            fs.writeFileSync(path.join(ctx.authDir, fileName), content, 'utf8');
           }
         }
 
-        isSessionRestoredFromDCMS = true;
-        logger.info(`[Auto-Save] ✅ Berhasil memulihkan ${fileNames.length} file sesi dari DCMS! Bot akan langsung terhubung tanpa scan QR.`);
+        ctx.isSessionRestoredFromDCMS = true;
+        logger.info(`[Auto-Save:${ctx.key}] ✅ Berhasil memulihkan ${fileNames.length} file sesi dari DCMS!`);
         return true;
       }
     }
-    logger.info('[Auto-Save] Belum ada cadangan sesi di DCMS atau sesi kosong. Menunggu scan QR baru.');
+    logger.info(`[Auto-Save:${ctx.key}] Belum ada cadangan sesi di DCMS. Menunggu scan QR baru.`);
   } catch (err) {
-    logger.warn(`[Auto-Save] Gagal memulihkan sesi dari DCMS: ${err.message}`);
+    logger.warn(`[Auto-Save:${ctx.key}] Gagal memulihkan sesi dari DCMS: ${err.message}`);
   }
   return false;
 }
 
 /**
- * Menyimpan snapshot seluruh file auth Baileys ke database DCMS secara berkala.
- * Menggunakan debounce 2.5 detik agar efisien dan tidak flooding HTTP saat handshaking keys.
+ * Menyimpan snapshot seluruh file auth Baileys per sesi ke database DCMS secara berkala.
  */
-function schedulePushSessionToDCMS(authDir) {
-  if (pushSessionTimeout) {
-    clearTimeout(pushSessionTimeout);
+function schedulePushSessionToDCMS(ctx) {
+  if (ctx.pushSessionTimeout) {
+    clearTimeout(ctx.pushSessionTimeout);
   }
 
-  pushSessionTimeout = setTimeout(async () => {
-    if (isPushingSession) return;
-    isPushingSession = true;
+  ctx.pushSessionTimeout = setTimeout(async () => {
+    if (ctx.isPushingSession || ctx.isDestroyed) return;
+    ctx.isPushingSession = true;
 
     try {
-      if (!fs.existsSync(authDir)) return;
-      const credsPath = path.join(authDir, 'creds.json');
+      if (!fs.existsSync(ctx.authDir)) return;
+      const credsPath = path.join(ctx.authDir, 'creds.json');
       if (!fs.existsSync(credsPath)) return;
 
-      const files = fs.readdirSync(authDir);
+      const files = fs.readdirSync(ctx.authDir);
       const sessionPayload = {};
 
       for (const file of files) {
         if (file.endsWith('.json')) {
-          const filePath = path.join(authDir, file);
+          const filePath = path.join(ctx.authDir, file);
           sessionPayload[file] = fs.readFileSync(filePath, 'utf8');
         }
       }
 
       if (!sessionPayload['creds.json']) return;
 
-      const res = await axios.post(DCMS_SESSION_ENDPOINT, {
+      const res = await axios.post(ctx.dcmsSessionEndpoint, {
         session: sessionPayload
       }, {
         headers: {
@@ -318,245 +386,258 @@ function schedulePushSessionToDCMS(authDir) {
       });
 
       if (res.data && res.data.success) {
-        lastSessionPushedAt = new Date().toISOString();
-        logger.info(`[Auto-Save] ☁️ Sesi auth WhatsApp berhasil dicadangkan ke database DCMS (${res.data.count} file).`);
+        ctx.lastSessionPushedAt = new Date().toISOString();
+        logger.info(`[Auto-Save:${ctx.key}] ☁️ Sesi auth WhatsApp dicadangkan ke DCMS (${res.data.count} file).`);
       }
     } catch (err) {
-      logger.warn(`[Auto-Save] Gagal mencadangkan sesi ke DCMS: ${err.message}`);
+      logger.warn(`[Auto-Save:${ctx.key}] Gagal mencadangkan sesi ke DCMS: ${err.message}`);
     } finally {
-      isPushingSession = false;
+      ctx.isPushingSession = false;
     }
   }, 2500);
 }
 
 /**
- * Menghapus sesi auth di database DCMS saat WhatsApp terdeteksi logout permanen.
+ * Menghapus sesi auth di database DCMS saat WhatsApp logout permanen / direset.
  */
-async function clearSessionInDCMS() {
+async function clearSessionInDCMS(ctx) {
   try {
-    logger.warn('[Auto-Save] Menghapus sesi auth di database DCMS karena perangkat logout/reset...');
-    await axios.delete(DCMS_SESSION_ENDPOINT, {
+    logger.warn(`[Auto-Save:${ctx.key}] Menghapus sesi auth di database DCMS...`);
+    await axios.delete(ctx.dcmsSessionEndpoint, {
       headers: {
         'X-Api-Key': DCMS_API_KEY
       },
       timeout: 10000
     });
-    logger.info('[Auto-Save] Sesi auth berhasil dibersihkan dari database DCMS.');
+    logger.info(`[Auto-Save:${ctx.key}] Sesi auth berhasil dibersihkan dari DCMS.`);
   } catch (err) {
-    logger.warn(`[Auto-Save] Gagal menghapus sesi di DCMS: ${err.message}`);
+    logger.warn(`[Auto-Save:${ctx.key}] Gagal menghapus sesi di DCMS: ${err.message}`);
   }
 }
 
 /**
- * Mereset seluruh sesi Baileys: menghapus file kredensial auth lokal,
- * menghapus cadangan sesi di DCMS, dan membuat socket fresh untuk generate QR code baru.
+ * Mereset seluruh sesi Baileys tertentu (dan opsional menghapusnya permanen tanpa reconnect).
  */
-async function resetBaileysSession(reason = 'Reset manual diminta oleh pengguna') {
-  logger.warn(`[Reset] Melakukan reset total sesi Baileys (${reason})...`);
+async function resetBaileysSession(ctx, reason = 'Reset manual diminta oleh pengguna', shouldDestroy = false) {
+  logger.warn(`[Reset:${ctx.key}] Reset sesi Baileys (${reason}) | destroy=${shouldDestroy}`);
 
-  if (pushSessionTimeout) {
-    clearTimeout(pushSessionTimeout);
-    pushSessionTimeout = null;
+  if (ctx.pushSessionTimeout) {
+    clearTimeout(ctx.pushSessionTimeout);
+    ctx.pushSessionTimeout = null;
+  }
+  if (ctx.reconnectTimer) {
+    clearTimeout(ctx.reconnectTimer);
+    ctx.reconnectTimer = null;
+  }
+  if (shouldDestroy) {
+    ctx.isDestroyed = true;
   }
 
   try {
-    if (sock) {
-      try { sock.ev.removeAllListeners(); } catch (e) {}
-      try { sock.end(); } catch (e) {}
-      try { sock.ws?.close(); } catch (e) {}
-      sock = null;
+    if (ctx.sock) {
+      try { ctx.sock.ev.removeAllListeners(); } catch (e) {}
+      try { ctx.sock.end(); } catch (e) {}
+      try { ctx.sock.ws?.close(); } catch (e) {}
+      ctx.sock = null;
     }
   } catch (err) {
-    logger.warn('[Reset] Error saat menutup socket lama: ' + err.message);
+    logger.warn(`[Reset:${ctx.key}] Error saat menutup socket lama: ` + err.message);
   }
 
-  connectionState = 'DISCONNECTED';
-  currentQR = null;
-  currentPairingCode = null;
-  connectedUser = null;
-  isSessionRestoredFromDCMS = false;
-  lastSessionPushedAt = null;
+  ctx.connectionState = 'DISCONNECTED';
+  ctx.currentQR = null;
+  ctx.currentPairingCode = null;
+  ctx.connectedUser = null;
+  ctx.isSessionRestoredFromDCMS = false;
+  ctx.lastSessionPushedAt = null;
 
-  // Bersihkan backup sesi di DCMS
-  await clearSessionInDCMS();
+  await clearSessionInDCMS(ctx);
 
-  // Hapus folder auth_info lokal
-  const authDir = path.join(__dirname, 'auth_info');
   try {
-    if (fs.existsSync(authDir)) {
-      fs.rmSync(authDir, { recursive: true, force: true });
-      logger.info('[Reset] Folder auth_info berhasil dihapus.');
+    if (fs.existsSync(ctx.authDir)) {
+      fs.rmSync(ctx.authDir, { recursive: true, force: true });
+      logger.info(`[Reset:${ctx.key}] Folder ${ctx.authDir} berhasil dihapus.`);
     }
   } catch (e) {
-    logger.warn('[Reset] Gagal menghapus folder auth_info: ' + e.message);
+    logger.warn(`[Reset:${ctx.key}] Gagal menghapus folder auth: ` + e.message);
   }
 
-  // Mulai ulang socket fresh untuk generate QR code baru
+  if (shouldDestroy) {
+    sessions.delete(ctx.key);
+    return true;
+  }
+
+  ctx.isDestroyed = false;
   setTimeout(() => {
-    logger.info('[Reset] Memulai socket fresh untuk scan QR code nomor baru...');
-    startBaileysSocket().catch(err => logger.error('[Reset] Gagal start fresh socket:', err));
+    logger.info(`[Reset:${ctx.key}] Memulai socket fresh untuk scan QR code nomor baru...`);
+    startBaileysSocket(ctx).catch(err => logger.error(`[Reset:${ctx.key}] Gagal start fresh socket:`, err));
   }, 1200);
 
   return true;
 }
 
 // ==============================================================================
-// 4. INISIALISASI BAILEYS WHATSAPP CLIENT
+// 4. INISIALISASI BAILEYS WHATSAPP CLIENT (PER SESSION)
 // ==============================================================================
 let cachedWaWebVersion = [2, 3000, 1057666814];
-let reconnectTimer = null;
-let isStartingSocket = false;
 
-async function startBaileysSocket() {
+async function startBaileysSocket(ctx) {
   await loadBaileys();
-  if (isStartingSocket) return;
-  isStartingSocket = true;
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = null;
+  if (!ctx || ctx.isDestroyed || ctx.isStartingSocket) return;
+  ctx.isStartingSocket = true;
+  if (ctx.reconnectTimer) {
+    clearTimeout(ctx.reconnectTimer);
+    ctx.reconnectTimer = null;
   }
 
-  const authDir = path.join(__dirname, 'auth_info');
   let saveCreds;
+  let sock;
 
   try {
-    if (!fs.existsSync(authDir)) {
-      fs.mkdirSync(authDir, { recursive: true });
+    if (!fs.existsSync(ctx.authDir)) {
+      fs.mkdirSync(ctx.authDir, { recursive: true });
     }
 
-    // Jika folder auth_info lokal belum memiliki creds.json (misal setelah redeploy Render),
-    // coba ambil sesi cadangan dari database DCMS terlebih dahulu
-    if (!fs.existsSync(path.join(authDir, 'creds.json'))) {
-      await pullSessionFromDCMS(authDir);
+    if (!fs.existsSync(path.join(ctx.authDir, 'creds.json'))) {
+      await pullSessionFromDCMS(ctx);
     }
 
-    const authState = await useMultiFileAuthState(authDir);
+    const authState = await useMultiFileAuthState(ctx.authDir);
     const state = authState.state;
     saveCreds = authState.saveCreds;
-  let version = cachedWaWebVersion;
-  let isLatest = true;
-  try {
-    const waWeb = await fetchLatestWaWebVersion({});
-    if (waWeb && waWeb.isLatest && Array.isArray(waWeb.version) && waWeb.version.length === 3 && waWeb.version[2] >= 1050000000) {
-      version = waWeb.version;
-      cachedWaWebVersion = waWeb.version;
-      isLatest = true;
-    }
-  } catch (e) {
-    logger.warn('Gagal fetchLatestWaWebVersion, menggunakan cachedWaWebVersion:', cachedWaWebVersion.join('.'));
-  }
-  logger.info(`Memulai Baileys v${version.join('.')} (Latest: ${isLatest})...`);
-  addRuntimeLog('AUTH', 'INFO', `Memulai socket Baileys WA Web v${version.join('.')} (Latest: ${isLatest})`);
-
-  connectionState = 'CONNECTING';
-
-  // Cache Retry Counter untuk mencegah dan menyelesaikan error Signal decryption delay ("Waiting for this message")
-  const msgRetryCounterCache = {
-    _map: new Map(),
-    get(key) { return this._map.get(key); },
-    set(key, val) { this._map.set(key, val); return this; },
-    del(key) { this._map.delete(key); },
-    delete(key) { this._map.delete(key); }
-  };
-
-  sock = makeWASocket({
-    version,
-    auth: state,
-    logger: pino({ level: 'silent' }), // Heningkan log verbose Baileys
-    printQRInTerminal: true,
-    browser: Browsers.ubuntu('Chrome'),
-    generateHighQualityLinkPreview: false,
-    syncFullHistory: false,
-    msgRetryCounterCache,
-    retryRequestDelayMs: 250,
-    getMessage: async (key) => {
-      // Callback getMessage agar Baileys dapat merespon retry receipt saat terjadi Bad MAC / Signal decryption delay
-      if (key && key.id) {
-        if (rawMessageStore.has(key.id)) {
-          return rawMessageStore.get(key.id);
-        }
-        if (messageCache.has(key.id)) {
-          const cached = messageCache.get(key.id);
-          return proto.Message.fromObject({
-            conversation: cached.text || ''
-          });
-        }
+    let version = cachedWaWebVersion;
+    let isLatest = true;
+    try {
+      const waWeb = await fetchLatestWaWebVersion({});
+      if (waWeb && waWeb.isLatest && Array.isArray(waWeb.version) && waWeb.version.length === 3 && waWeb.version[2] >= 1050000000) {
+        version = waWeb.version;
+        cachedWaWebVersion = waWeb.version;
+        isLatest = true;
       }
-      return undefined;
+    } catch (e) {
+      logger.warn(`[${ctx.key}] Gagal fetchLatestWaWebVersion, menggunakan cachedWaWebVersion: ${cachedWaWebVersion.join('.')}`);
     }
-  });
+    logger.info(`[${ctx.key}] Memulai Baileys v${version.join('.')} (Latest: ${isLatest})...`);
+    addRuntimeLog('AUTH', 'INFO', `[${ctx.key}] Memulai socket Baileys WA Web v${version.join('.')}`);
+
+    ctx.connectionState = 'CONNECTING';
+
+    const msgRetryCounterCache = {
+      _map: new Map(),
+      get(key) { return this._map.get(key); },
+      set(key, val) { this._map.set(key, val); return this; },
+      del(key) { this._map.delete(key); },
+      delete(key) { this._map.delete(key); }
+    };
+
+    sock = makeWASocket({
+      version,
+      auth: state,
+      logger: pino({ level: 'silent' }),
+      printQRInTerminal: ctx.key === SESSION_KEY,
+      browser: Browsers.ubuntu('Chrome'),
+      generateHighQualityLinkPreview: false,
+      syncFullHistory: false,
+      msgRetryCounterCache,
+      retryRequestDelayMs: 250,
+      getMessage: async (key) => {
+        if (key && key.id) {
+          if (rawMessageStore.has(key.id)) {
+            return rawMessageStore.get(key.id);
+          }
+          if (messageCache.has(key.id)) {
+            const cached = messageCache.get(key.id);
+            return proto.Message.fromObject({
+              conversation: cached.text || ''
+            });
+          }
+        }
+        return undefined;
+      }
+    });
+    ctx.sock = sock;
   } finally {
-    isStartingSocket = false;
+    ctx.isStartingSocket = false;
   }
+
+  if (!sock) return;
 
   // Simpan kredensial setiap kali diperbarui & cadangkan ke database DCMS
   sock.ev.on('creds.update', async () => {
     await saveCreds();
-    schedulePushSessionToDCMS(authDir);
+    schedulePushSessionToDCMS(ctx);
   });
 
   // Monitor Pembaruan Koneksi (QR, Status, Reconnect)
   sock.ev.on('connection.update', async (update) => {
+    if (ctx.isDestroyed) return;
     const { connection, lastDisconnect, qr } = update;
 
     if (qr) {
-      currentQR = await qrcode.toDataURL(qr, { margin: 2, scale: 7 });
-      connectionState = 'WAITING_QR';
-      logger.info('Kode QR baru dihasilkan, siap di-scan.');
-      addRuntimeLog('AUTH', 'INFO', 'Kode QR baru dihasilkan, siap di-scan pada dashboard.');
+      ctx.currentQR = await qrcode.toDataURL(qr, { margin: 2, scale: 7 });
+      ctx.connectionState = 'WAITING_QR';
+      logger.info(`[${ctx.key}] Kode QR baru dihasilkan, siap di-scan.`);
+      addRuntimeLog('AUTH', 'INFO', `[${ctx.key}] Kode QR baru dihasilkan, siap di-scan.`);
     }
 
     if (connection === 'close') {
-      currentQR = null;
-      connectedUser = null;
+      ctx.currentQR = null;
+      ctx.connectedUser = null;
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const isLoggedOut = statusCode === DisconnectReason.loggedOut;
       const isBannedOrForbidden = statusCode === 401 || statusCode === 403;
       const shouldResetAuth = isLoggedOut || isBannedOrForbidden;
-      connectionState = 'DISCONNECTED';
+      ctx.connectionState = 'DISCONNECTED';
 
-      logger.warn(`Koneksi terputus (Status: ${statusCode}). Reset Auth: ${shouldResetAuth}`);
-      addRuntimeLog('AUTH', 'WARN', `Koneksi WhatsApp terputus (Status HTTP: ${statusCode || 'Unknown'})`, `Reset Auth: ${shouldResetAuth ? 'YES' : 'NO'}`);
+      logger.warn(`[${ctx.key}] Koneksi terputus (Status: ${statusCode}). Reset Auth: ${shouldResetAuth}`);
+      addRuntimeLog('AUTH', 'WARN', `[${ctx.key}] Koneksi terputus (Status: ${statusCode || 'Unknown'})`, `Reset Auth: ${shouldResetAuth ? 'YES' : 'NO'}`);
 
       if (shouldResetAuth) {
-        logger.error(`Akun telah Logout atau Disuspend WhatsApp (Status: ${statusCode}). Mereset sesi dan menyiapkan QR baru...`);
-        await resetBaileysSession(`Akun terputus permanen / disuspend WhatsApp (Status: ${statusCode})`);
-      } else {
+        logger.error(`[${ctx.key}] Logout / Disuspend (Status: ${statusCode}). Mereset sesi...`);
+        await resetBaileysSession(ctx, `Akun terputus permanen (Status: ${statusCode})`);
+      } else if (!ctx.isDestroyed) {
         const delayMs = statusCode === DisconnectReason.restartRequired || statusCode === 515
           ? 1500
           : (statusCode === 405 ? 10000 : 5000);
-        logger.info(`Mencoba menghubungkan kembali dalam ${delayMs / 1000} detik...`);
-        if (!reconnectTimer) {
-          reconnectTimer = setTimeout(() => {
-            reconnectTimer = null;
-            startBaileysSocket().catch(err => logger.error('Gagal restart socket:', err));
+        logger.info(`[${ctx.key}] Reconnect dalam ${delayMs / 1000} detik...`);
+        if (!ctx.reconnectTimer) {
+          ctx.reconnectTimer = setTimeout(() => {
+            ctx.reconnectTimer = null;
+            startBaileysSocket(ctx).catch(err => logger.error(`[${ctx.key}] Gagal restart socket:`, err));
           }, delayMs);
         }
       }
     } else if (connection === 'open') {
-      connectionState = 'CONNECTED';
-      currentQR = null;
-      currentPairingCode = null;
-      connectedUser = sock.user;
-      logger.info(`✅ Baileys Berhasil Terhubung! Akun: ${sock.user.id.split(':')[0]} (${sock.user.name || 'Bot'})`);
-      addRuntimeLog('AUTH', 'SUCCESS', `Baileys Berhasil Terhubung: ${sock.user.id.split(':')[0]} (${sock.user.name || 'Bot'})`);
+      ctx.connectionState = 'CONNECTED';
+      ctx.currentQR = null;
+      ctx.currentPairingCode = null;
+      ctx.connectedUser = sock.user;
+      logger.info(`✅ [${ctx.key}] Baileys Terhubung! Akun: ${sock.user.id.split(':')[0]} (${sock.user.name || 'Bot'})`);
+      addRuntimeLog('AUTH', 'SUCCESS', `[${ctx.key}] Terhubung: ${sock.user.id.split(':')[0]} (${sock.user.name || 'Bot'})`);
       addReactionLog({
         type: 'SYSTEM',
-        group: 'GLOBAL',
+        group: ctx.key.toUpperCase(),
         sales: sock.user.id.split(':')[0],
         emoji: '🟢',
         status: 'ONLINE',
-        response: 'Bot WhatsApp berhasil terhubung ke jaringan WhatsApp.'
+        response: `Sesi ${ctx.key} berhasil terhubung.`
       });
-      // Pastikan sesi langsung tersimpan ke DCMS saat koneksi terbuka
-      schedulePushSessionToDCMS(authDir);
+      schedulePushSessionToDCMS(ctx);
     }
   });
 
-  // ----------------------------------------------------------------------------
-  // ----------------------------------------------------------------------------
-  // LISTENER 1: SINGLE GATEWAY (REACTION GRUP + INBOX PERSONAL DM)
-  // ----------------------------------------------------------------------------
+  // Listener Inbox & Reaksi hanya aktif pada sesi utama (menghindari duplikasi webhook pada sesi broadcast tambahan)
+  if (!ENABLE_KEEP_LISTENER || ctx.key !== SESSION_KEY) {
+    sock.ev.on('messages.upsert', ({ messages }) => {
+      if (!Array.isArray(messages)) return;
+      for (const msg of messages) {
+        if (msg.key?.id && msg.message) {
+          saveRawMessage(msg.key.id, msg.message);
+        }
+      }
+    });
+    return;
+  }
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (!Array.isArray(messages)) return;
 
@@ -1086,70 +1167,84 @@ app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
 // Endpoint Healthcheck untuk Render
 app.get('/health', (req, res) => {
+  const def = getDefaultSession();
   res.json({
     status: 'ok',
-    connection: connectionState,
+    connection: def.connectionState,
+    active_sessions: sessions.size,
     uptime: Math.round(process.uptime()),
     timestamp: new Date().toISOString()
   });
 });
 
-// Endpoint Status Lengkap untuk DCMS Backend / Dashboard
+// Endpoint Status Lengkap per Sesi (?session=...) untuk DCMS Backend / Dashboard
 app.get('/api/status', (req, res) => {
-  const botPhone = connectedUser?.id ? connectedUser.id.split(':')[0].replace(/\D/g, '') : null;
-  res.json({
-    success: true,
-    connected: connectionState === 'CONNECTED',
-    state: connectionState,
-    phone: botPhone,
-    name: connectedUser?.name || 'Bot DCMS',
-    hasQR: Boolean(currentQR),
-    qr: currentQR,
-    uptime: Math.round(process.uptime()),
-    cloudAutoSave: {
-      enabled: true,
-      restoredFromDCMS: isSessionRestoredFromDCMS,
-      lastPushedAt: lastSessionPushedAt
-    },
-    timestamp: new Date().toISOString()
-  });
+  const ctx = getSessionFromRequest(req);
+  if ((req.query.init === '1' || req.query.init === 'true') && ctx.connectionState === 'DISCONNECTED' && !ctx.isStartingSocket && !ctx.sock) {
+    ctx.isDestroyed = false;
+    startBaileysSocket(ctx).catch(err => logger.error(`[${ctx.key}] Gagal lazy-start socket:`, err));
+  }
+  res.json(formatSessionStatusPayload(ctx));
+});
+
+// Endpoint Daftar Seluruh Sesi Aktif di Server Ini
+app.get('/api/sessions', (req, res) => {
+  const apiKey = req.headers['x-api-key'] || req.query.api_key;
+  if (DCMS_API_KEY && apiKey && apiKey !== DCMS_API_KEY) {
+    return res.status(401).json({ success: false, message: 'Invalid API Key' });
+  }
+
+  const list = [];
+  for (const ctx of sessions.values()) {
+    list.push(formatSessionStatusPayload(ctx));
+  }
+  res.json({ success: true, sessions: list });
 });
 
 // Endpoint Live Logs untuk Tampilan Dashboard DCMS (Log Render Baileys)
 app.get('/api/logs', (req, res) => {
-  const botPhone = connectedUser?.id ? connectedUser.id.split(':')[0].replace(/\D/g, '') : null;
+  const ctx = getSessionFromRequest(req);
+  const botPhone = ctx.connectedUser?.id ? ctx.connectedUser.id.split(':')[0].replace(/\D/g, '') : null;
   const uptimeSec = Math.round(process.uptime());
   const hours = Math.floor(uptimeSec / 3600);
   const minutes = Math.floor((uptimeSec % 3600) / 60);
 
   res.json({
     success: true,
+    session: ctx.key,
+    active_sessions: sessions.size,
     server_time: new Date().toISOString(),
     server_time_wita: new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Makassar', hour12: false }) + ' WITA',
     uptime_seconds: uptimeSec,
     uptime_formatted: `${hours} jam ${minutes} menit`,
-    connection_state: connectionState,
+    connection_state: ctx.connectionState,
     bot_phone: botPhone,
-    bot_name: connectedUser?.name || 'Bot Gadgetmart Sosmed',
-    has_qr: Boolean(currentQR),
+    bot_name: ctx.connectedUser?.name || 'Bot Gadgetmart Sosmed',
+    has_qr: Boolean(ctx.currentQR),
     cron_stats: cronStats,
     logs: runtimeLogs,
     reaction_logs: reactionLogs.slice(0, 30)
   });
 });
 
-// Endpoint Reset Sesi & Request Fresh QR (Dipanggil dari DCMS saat nomor ganti atau disuspend)
+// Endpoint Reset / Hapus Sesi (?session=... / body.session) & Request Fresh QR
 app.post('/api/reset', async (req, res) => {
   const apiKey = req.headers['x-api-key'] || req.query.api_key || req.body?.api_key;
   if (DCMS_API_KEY && apiKey && apiKey !== DCMS_API_KEY) {
     return res.status(401).json({ success: false, message: 'Invalid API Key' });
   }
 
+  const ctx = getSessionFromRequest(req);
+  const shouldDestroy = Boolean(req.body?.destroy || req.query.destroy === '1');
   try {
-    await resetBaileysSession('Permintaan Reset dari API / DCMS');
+    await resetBaileysSession(ctx, 'Permintaan Reset dari API / DCMS', shouldDestroy);
     res.json({
       success: true,
-      message: 'Sesi WhatsApp Baileys berhasil direset. Silakan tunggu beberapa detik untuk QR Code baru.'
+      session: ctx.key,
+      destroyed: shouldDestroy,
+      message: shouldDestroy
+        ? `Sesi ${ctx.key} berhasil diputuskan dan dihapus.`
+        : `Sesi WhatsApp (${ctx.key}) berhasil direset. Silakan tunggu beberapa detik untuk QR Code baru.`
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -1163,31 +1258,36 @@ app.post('/api/logout', async (req, res) => {
     return res.status(401).json({ success: false, message: 'Invalid API Key' });
   }
 
+  const ctx = getSessionFromRequest(req);
   try {
-    await resetBaileysSession('Permintaan Logout dari API / DCMS');
+    await resetBaileysSession(ctx, 'Permintaan Logout dari API / DCMS');
     res.json({
       success: true,
-      message: 'Sesi WhatsApp Baileys berhasil dilogout & direset.'
+      session: ctx.key,
+      message: `Sesi WhatsApp (${ctx.key}) berhasil dilogout & direset.`
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
 });
 
-// Endpoint API Kirim Pesan Outbound (Dipanggil oleh DCMS Tab 9 saat Admin Membalas Chat)
+// Endpoint API Kirim Pesan Outbound (mendukung multi-sesi via body.session / query.session)
 app.post('/api/send-message', async (req, res) => {
   const apiKey = req.headers['x-api-key'] || req.query.api_key;
   if (DCMS_API_KEY && apiKey && apiKey !== DCMS_API_KEY) {
     return res.status(401).json({ success: false, message: 'Invalid API Key' });
   }
 
-  if (connectionState !== 'CONNECTED' || !sock) {
+  const ctx = getSessionFromRequest(req);
+  if (ctx.connectionState !== 'CONNECTED' || !ctx.sock) {
     return res.status(503).json({
       success: false,
-      message: 'WhatsApp Bot belum terhubung! Silakan scan QR atau pairing terlebih dahulu.'
+      session: ctx.key,
+      message: `WhatsApp Bot sesi "${ctx.key}" belum terhubung! Silakan scan QR atau pairing terlebih dahulu.`
     });
   }
 
+  const sock = ctx.sock;
   let step = 'init';
   try {
     step = 'parse_phone';
@@ -1326,12 +1426,13 @@ app.post('/api/send-message', async (req, res) => {
 // Endpoint Berlangganan Presence Update (Status Sedang Mengetik)
 app.post('/api/subscribe-presence', async (req, res) => {
   try {
+    const ctx = getSessionFromRequest(req);
     const rawPhone = req.body.phone || req.body.chatId || '';
     let cleanPhone = rawPhone.replace(/\D/g, '');
     if (cleanPhone.startsWith('0')) cleanPhone = '62' + cleanPhone.substring(1);
     const jid = cleanPhone.includes('@') ? cleanPhone : `${cleanPhone}@s.whatsapp.net`;
-    if (sock && sock.presenceSubscribe) {
-      await sock.presenceSubscribe(jid);
+    if (ctx.sock && ctx.sock.presenceSubscribe) {
+      await ctx.sock.presenceSubscribe(jid);
     }
     return res.json({ success: true, message: `Subscribed presence for ${cleanPhone}` });
   } catch (err) {
@@ -1342,21 +1443,22 @@ app.post('/api/subscribe-presence', async (req, res) => {
 // Endpoint Dapatkan URL Foto Profil WhatsApp Kontak
 app.get('/api/profile-picture', async (req, res) => {
   try {
+    const ctx = getSessionFromRequest(req);
     const rawPhone = req.query.phone || req.query.jid || '';
     let cleanPhone = rawPhone.replace(/\D/g, '');
     if (cleanPhone.startsWith('0')) cleanPhone = '62' + cleanPhone.substring(1);
     const jid = rawPhone.includes('@') ? rawPhone : `${cleanPhone}@s.whatsapp.net`;
 
-    if (!sock || connectionState !== 'CONNECTED') {
+    if (!ctx.sock || ctx.connectionState !== 'CONNECTED') {
       return res.json({ success: false, url: null, message: 'WhatsApp bot belum terhubung' });
     }
 
     let ppUrl = null;
     try {
-      ppUrl = await sock.profilePictureUrl(jid, 'image');
+      ppUrl = await ctx.sock.profilePictureUrl(jid, 'image');
     } catch (e1) {
       try {
-        ppUrl = await sock.profilePictureUrl(jid, 'preview');
+        ppUrl = await ctx.sock.profilePictureUrl(jid, 'preview');
       } catch (e2) {}
     }
 
@@ -1372,25 +1474,27 @@ app.get('/api/profile-picture', async (req, res) => {
 
 // Endpoint Dapatkan Pairing Code (Alternatif Scan QR untuk Cloud Deployment)
 app.post('/api/pair', async (req, res) => {
+  const ctx = getSessionFromRequest(req);
   const phone = (req.body.phone || '').replace(/\D/g, '');
   if (!phone || phone.length < 10) {
     return res.status(400).json({ success: false, message: 'Format nomor tidak valid. Contoh: 628123456789' });
   }
 
-  if (connectionState === 'CONNECTED') {
+  if (ctx.connectionState === 'CONNECTED') {
     return res.json({ success: false, message: 'WhatsApp sudah terhubung!' });
   }
 
   try {
-    if (!sock) {
-      await startBaileysSocket();
+    if (!ctx.sock) {
+      ctx.isDestroyed = false;
+      await startBaileysSocket(ctx);
       await delay(2000);
     }
-    const code = await sock.requestPairingCode(phone);
-    currentPairingCode = code;
-    return res.json({ success: true, pairingCode: code });
+    const code = await ctx.sock.requestPairingCode(phone);
+    ctx.currentPairingCode = code;
+    return res.json({ success: true, session: ctx.key, pairingCode: code });
   } catch (err) {
-    logger.error('Pairing code error:', err);
+    logger.error(`[${ctx.key}] Pairing code error:`, err);
     return res.status(500).json({ success: false, message: err.message || 'Gagal meminta kode pairing' });
   }
 });
@@ -1408,6 +1512,10 @@ app.post('/api/test-webhook', async (req, res) => {
 
 // Dashboard Utama Web UI
 app.get('/', (req, res) => {
+  const defCtx = getDefaultSession();
+  const connectionState = defCtx.connectionState;
+  const connectedUser = defCtx.connectedUser;
+  const currentQR = defCtx.currentQR;
   const statusColor = connectionState === 'CONNECTED' ? '#10b981' : (connectionState === 'WAITING_QR' ? '#f59e0b' : '#ef4444');
   const statusText = connectionState === 'CONNECTED'
     ? `🟢 TERHUBUNG (${connectedUser?.id?.split(':')[0] || 'Bot WhatsApp'})`
@@ -1838,8 +1946,37 @@ if (ENABLE_CRON) {
   cronStats.last_message = `Cron dinonaktifkan (SESSION_KEY=${SESSION_KEY})`;
 }
 
+async function bootExtraSessionsFromDCMS() {
+  if (SESSION_KEY === 'default') {
+    return;
+  }
+  try {
+    const sep = DCMS_SESSION_URL.includes('?') ? '&' : '?';
+    const hostParam = RENDER_EXTERNAL_URL ? `&host=${encodeURIComponent(RENDER_EXTERNAL_URL)}` : '';
+    const listUrl = `${DCMS_SESSION_URL}${sep}list=1${hostParam}`;
+    const res = await axios.get(listUrl, {
+      headers: { 'X-Api-Key': DCMS_API_KEY },
+      timeout: 10000
+    });
+    const extraKeys = Array.isArray(res.data?.sessions) ? res.data.sessions : [];
+    let idx = 0;
+    for (const rawKey of extraKeys) {
+      const k = normalizeSessionKey(rawKey);
+      if (!k || k === SESSION_KEY || k === 'default') continue;
+      idx++;
+      setTimeout(() => {
+        const ctx = getOrCreateSession(k);
+        startBaileysSocket(ctx).catch(err => logger.error(`[AutoBoot:${k}] Gagal start socket:`, err));
+      }, idx * 800);
+    }
+  } catch (err) {
+    logger.warn(`[AutoBoot] Gagal memuat daftar sesi tambahan dari DCMS: ${err.message}`);
+  }
+}
+
 // Start Server
 app.listen(PORT, () => {
-  logger.info(`🌐 Web Dashboard aktif di port ${PORT}`);
-  startBaileysSocket().catch(err => logger.error('Gagal inisialisasi Baileys:', err));
+  logger.info(`🌐 Web Dashboard aktif di port ${PORT} (Primary SESSION_KEY=${SESSION_KEY})`);
+  startBaileysSocket(getDefaultSession()).catch(err => logger.error('Gagal inisialisasi Baileys:', err));
+  setTimeout(bootExtraSessionsFromDCMS, 1500);
 });

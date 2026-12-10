@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BroadcastBatch;
+use App\Models\BroadcastDevice;
 use App\Models\BroadcastReport;
 use App\Models\LeadCustomer;
 use App\Models\RepeatOrderPrediction;
@@ -653,5 +654,222 @@ class LeadBroadcastGatewayTest extends TestCase
         $this->followingRedirects()->actingAs($user)->get(route('predictions.index'))
             ->assertOk()
             ->assertDontSee('Rekomendasi Caption Web Template');
+    }
+
+    public function test_multi_session_broadcast_devices_crud_qr_check_and_sql_session_endpoint(): void
+    {
+        $user = $this->createAdminUser();
+
+        Setting::set('baileys_bot_enabled', '1');
+        Setting::set('baileys_bot_url', 'https://bot-multi.example.test');
+        Setting::set('baileys_bot_api_key', 'multi-key');
+
+        Http::fake([
+            'https://bot-multi.example.test/api/status*' => Http::response([
+                'connected' => true,
+                'state' => 'CONNECTED',
+                'phone' => '628111222333',
+                'name' => 'Promo 1 WA',
+                'qr' => null,
+            ], 200),
+            'https://bot-multi.example.test/api/pair*' => Http::response([
+                'success' => true,
+                'pairingCode' => 'ABCD-1234',
+            ], 200),
+            'https://bot-multi.example.test/api/reset*' => Http::response([
+                'success' => true,
+                'message' => 'Session reset',
+            ], 200),
+        ]);
+
+        $storeRes = $this->actingAs($user)->postJson(route('settings.watzap.devices.store'), [
+            'label' => 'Promo WA 1',
+        ]);
+        $storeRes->assertOk()->assertJson(['success' => true]);
+
+        $device = BroadcastDevice::firstOrFail();
+        $this->assertSame('Promo WA 1', $device->label);
+        $this->assertNotEmpty($device->session_key);
+
+        $this->actingAs($user)->patchJson(route('settings.watzap.devices.update', $device), [
+            'label' => 'Promo Gadgetmart 1',
+        ])->assertOk()->assertJson(['success' => true]);
+
+        $this->assertSame('Promo Gadgetmart 1', $device->fresh()->label);
+
+        $checkRes = $this->actingAs($user)->postJson(route('settings.watzap.devices.check', $device));
+        $checkRes->assertOk()->assertJsonPath('success', true)
+            ->assertJsonPath('device.online', true)
+            ->assertJsonPath('device.phone', '628111222333');
+        $this->assertSame('connected', $device->fresh()->status);
+
+        $pairRes = $this->actingAs($user)->postJson(route('settings.watzap.devices.pair', $device), [
+            'phone' => '08111222333',
+        ]);
+        $pairRes->assertOk()->assertJson([
+            'success' => true,
+            'pairingCode' => 'ABCD-1234',
+        ]);
+
+        $resetRes = $this->actingAs($user)->postJson(route('settings.watzap.devices.reset', $device));
+        $resetRes->assertOk()->assertJson(['success' => true]);
+        $this->assertSame('disconnected', $device->fresh()->status);
+
+        // Multi-session SQL persistence & ?list=1 discovery endpoint
+        $listRes = $this->withHeaders(['X-Api-Key' => 'multi-key'])
+            ->getJson('/api/baileys-session?list=1&host='.urlencode('https://bot-multi.example.test'));
+        $listRes->assertOk()->assertJson([
+            'success' => true,
+            'sessions' => [$device->session_key],
+        ]);
+
+        $credsPayload = ['creds.json' => '{"me":{"id":"628111222333@s.whatsapp.net"}}'];
+
+        $this->withHeaders(['X-Api-Key' => 'multi-key'])
+            ->postJson('/api/baileys-session?session='.$device->session_key, [
+                'session' => $credsPayload,
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        $this->withHeaders(['X-Api-Key' => 'multi-key'])
+            ->getJson('/api/baileys-session?session='.$device->session_key)
+            ->assertOk()
+            ->assertJson([
+                'exists' => true,
+                'session' => $credsPayload,
+            ]);
+
+        $this->withHeaders(['X-Api-Key' => 'multi-key'])
+            ->deleteJson('/api/baileys-session?session='.$device->session_key)
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        $this->actingAs($user)->deleteJson(route('settings.watzap.devices.destroy', $device))
+            ->assertOk()
+            ->assertJson(['success' => true]);
+        $this->assertDatabaseMissing('broadcast_devices', ['id' => $device->id]);
+    }
+
+    public function test_multi_number_broadcast_rotation_and_specific_device_targeting(): void
+    {
+        $user = $this->createAdminUser();
+
+        Setting::set('baileys_bot_enabled', '1');
+        Setting::set('baileys_bot_url', 'https://bot-rotate.example.test');
+        Setting::set('baileys_bot_api_key', 'rot-key');
+
+        $deviceA = BroadcastDevice::create([
+            'label' => 'Promo A',
+            'session_key' => 'promo_a',
+            'phone' => '628111100001',
+            'status' => 'connected',
+            'is_active' => true,
+            'connected_at' => now(),
+        ]);
+
+        $deviceB = BroadcastDevice::create([
+            'label' => 'Promo B',
+            'session_key' => 'promo_b',
+            'phone' => '628222200002',
+            'status' => 'connected',
+            'is_active' => true,
+            'connected_at' => now(),
+        ]);
+
+        $p1 = $this->createPrediction('081111111101');
+        $p2 = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'C002',
+            'customer_vendor_name' => 'Rina',
+            'no_hp_customer' => '081111111102',
+            'item_code' => 'REALME',
+            'dscription' => 'Realme 13',
+            'classification' => 'tinggi',
+        ]);
+        $p3 = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'C003',
+            'customer_vendor_name' => 'Dodi',
+            'no_hp_customer' => '081111111103',
+            'item_code' => 'VIVO',
+            'dscription' => 'Vivo V40',
+            'classification' => 'tinggi',
+        ]);
+
+        // Leads Customer & Master Customer dropdown should list Auto Rotation + both devices
+        $this->followingRedirects()->actingAs($user)->get(route('leads.index'))
+            ->assertOk()
+            ->assertSee('Rotasi Otomatis (2 Nomor Terhubung)')
+            ->assertSee('Promo A (+628111100001)')
+            ->assertSee('Promo B (+628222200002)');
+
+        $this->followingRedirects()->actingAs($user)->get(route('predictions.index'))
+            ->assertOk()
+            ->assertSee('Rotasi Otomatis (2 Nomor Terhubung)');
+
+        Http::fake([
+            'https://bot-rotate.example.test/api/send-message*' => Http::response([
+                'success' => true,
+                'message_id' => 'msg_rot_ok',
+            ], 200),
+        ]);
+
+        $initRes = $this->actingAs($user)->postJson(route('broadcasts.init_batch'), [
+            'title' => 'ROTASI PROMO',
+            'message' => 'Halo Kak {nama}',
+            'prediction_ids' => [$p1->id, $p2->id, $p3->id],
+            'gateway_target' => 'rotate',
+            'redirect_to' => 'leads.index',
+        ]);
+        $initRes->assertOk()->assertJson([
+            'success' => true,
+            'gateway_target' => 'rotate',
+        ]);
+        $batchId = (int) $initRes->json('batch_id');
+
+        // Send item 1 -> Promo A, item 2 -> Promo B, item 3 -> Promo A
+        $res1 = $this->actingAs($user)->postJson(route('broadcasts.send_item'), [
+            'batch_id' => $batchId,
+            'prediction_id' => $p1->id,
+            'gateway_target' => 'rotate',
+        ])->assertOk()->assertJson(['status' => 'sent']);
+        $this->assertStringContainsString('Promo A', (string) $res1->json('sender_label'));
+
+        $res2 = $this->actingAs($user)->postJson(route('broadcasts.send_item'), [
+            'batch_id' => $batchId,
+            'prediction_id' => $p2->id,
+            'gateway_target' => 'rotate',
+        ])->assertOk()->assertJson(['status' => 'sent']);
+        $this->assertStringContainsString('Promo B', (string) $res2->json('sender_label'));
+
+        $res3 = $this->actingAs($user)->postJson(route('broadcasts.send_item'), [
+            'batch_id' => $batchId,
+            'prediction_id' => $p3->id,
+            'gateway_target' => 'rotate',
+        ])->assertOk()->assertJson(['status' => 'sent']);
+        $this->assertStringContainsString('Promo A', (string) $res3->json('sender_label'));
+
+        // Targeted single device send
+        $singleBatch = $this->actingAs($user)->postJson(route('broadcasts.init_batch'), [
+            'title' => 'SINGLE DEVICE',
+            'message' => 'Halo {nama}',
+            'prediction_ids' => [$p1->id],
+            'gateway_target' => 'device:'.$deviceB->id,
+        ])->assertOk();
+
+        $singleSend = $this->actingAs($user)->postJson(route('broadcasts.send_item'), [
+            'batch_id' => (int) $singleBatch->json('batch_id'),
+            'prediction_id' => $p1->id,
+            'gateway_target' => 'device:'.$deviceB->id,
+        ])->assertOk()->assertJson(['status' => 'sent']);
+        $this->assertStringContainsString('Promo B', (string) $singleSend->json('sender_label'));
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://bot-rotate.example.test/api/send-message'
+                && ($request['session'] ?? null) === 'promo_a';
+        });
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://bot-rotate.example.test/api/send-message'
+                && ($request['session'] ?? null) === 'promo_b';
+        });
     }
 }

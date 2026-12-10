@@ -190,6 +190,7 @@ class RepeatOrderPredictionController extends Controller
                 'enabled' => $watzap->isBaileysBroadcastEnabled(),
                 'phone' => cache()->get('baileys_broadcast_phone'),
             ],
+            'broadcastDevices' => $watzap->getBroadcastDevices(),
 
             // Executive Repeat Order Analytics
             'totalRepeatCustomers' => $totalRepeatCustomers,

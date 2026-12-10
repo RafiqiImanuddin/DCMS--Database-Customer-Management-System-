@@ -2,8 +2,11 @@
 
 namespace App\Services;
 
+use App\Models\BroadcastDevice;
 use App\Models\Setting;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 class WatzapService
@@ -164,16 +167,26 @@ class WatzapService
         string $cacheKey,
         string $phoneCacheKey,
         string $defaultName,
-        bool $forceFresh = false
+        bool $forceFresh = false,
+        ?string $sessionKey = null,
+        bool $initSocket = false
     ): array {
         if (! $forceFresh && cache()->has($cacheKey)) {
             return (array) cache()->get($cacheKey);
         }
 
         try {
-            $res = Http::timeout(2)
+            $query = [];
+            if ($sessionKey !== null && $sessionKey !== '') {
+                $query['session'] = $sessionKey;
+            }
+            if ($initSocket) {
+                $query['init'] = '1';
+            }
+
+            $res = Http::timeout($initSocket ? 5 : 2)
                 ->withHeaders(['X-Api-Key' => $apiKey])
-                ->get("{$baileysUrl}/api/status");
+                ->get("{$baileysUrl}/api/status", $query);
 
             if ($res->ok()) {
                 $data = $res->json();
@@ -221,6 +234,250 @@ class WatzapService
         cache()->put($cacheKey, $result, now()->addSeconds(10));
 
         return $result;
+    }
+
+    /**
+     * Daftar perangkat WhatsApp Broadcast multi-sesi (auto-seed perangkat utama bila belum ada).
+     *
+     * @return Collection<int, BroadcastDevice>
+     */
+    public function getBroadcastDevices(): Collection
+    {
+        if (! Schema::hasTable('broadcast_devices')) {
+            return collect();
+        }
+
+        $defaultUrl = $this->getBaileysBroadcastUrl();
+        if ($defaultUrl !== '' && ! BroadcastDevice::where('session_key', 'broadcast')->exists()) {
+            $cached = cache()->get('baileys_broadcast_status_cache_v2', []);
+            BroadcastDevice::create([
+                'label' => 'Broadcast Utama',
+                'session_key' => 'broadcast',
+                'server_url' => null,
+                'api_key' => null,
+                'phone' => ! empty($cached['phone']) ? preg_replace('/\D/', '', (string) $cached['phone']) : null,
+                'wa_name' => $cached['name'] ?? null,
+                'status' => ! empty($cached['online']) ? 'connected' : 'disconnected',
+                'connected_at' => ! empty($cached['online']) ? now() : null,
+                'is_active' => true,
+            ]);
+        }
+
+        return BroadcastDevice::orderBy('id')->get();
+    }
+
+    /**
+     * Cek status & QR untuk device broadcast spesifik dan sinkronkan ke DB.
+     *
+     * @return array<string, mixed>
+     */
+    public function getBroadcastDeviceStatus(BroadcastDevice $device, bool $forceFresh = false, bool $initSocket = false): array
+    {
+        $url = $device->effectiveUrl($this);
+        if ($url === '') {
+            return [
+                'online' => false,
+                'status' => 'NOT_CONFIGURED',
+                'phone' => $device->phone,
+                'name' => $device->label,
+                'message' => 'URL server Baileys Broadcast belum dikonfigurasi.',
+                'hasQR' => false,
+                'qr' => null,
+            ];
+        }
+
+        $status = $this->fetchBaileysStatus(
+            $url,
+            $device->effectiveApiKey($this),
+            'baileys_device_status_' . $device->session_key,
+            'baileys_device_phone_' . $device->session_key,
+            $device->label,
+            $forceFresh,
+            $device->session_key,
+            $initSocket
+        );
+
+        $device->syncStatus($status);
+
+        return $status;
+    }
+
+    /**
+     * Reset atau putus-hapus sesi device broadcast spesifik.
+     *
+     * @return array{success: bool, message: string}
+     */
+    public function resetBroadcastDeviceSession(BroadcastDevice $device, bool $destroy = false): array
+    {
+        $sessionKey = $device->session_key;
+        $settingKeys = $sessionKey === 'broadcast'
+            ? ['baileys_broadcast_auth_session', 'baileys_broadcast_auth_saved_at', 'baileys_broadcast_phone']
+            : ["baileys_session_{$sessionKey}_auth", "baileys_session_{$sessionKey}_saved_at"];
+
+        $cacheKeys = [
+            'baileys_device_status_' . $sessionKey,
+            'baileys_device_phone_' . $sessionKey,
+        ];
+        if ($sessionKey === 'broadcast') {
+            $cacheKeys[] = 'baileys_broadcast_status_cache_v2';
+            $cacheKeys[] = 'baileys_broadcast_phone';
+        }
+
+        foreach ($settingKeys as $k) {
+            Setting::forget($k);
+        }
+        foreach ($cacheKeys as $k) {
+            cache()->forget($k);
+        }
+
+        $url = $device->effectiveUrl($this);
+        $apiKey = $device->effectiveApiKey($this);
+
+        if ($url === '') {
+            if (! $destroy) {
+                $device->update(['status' => 'disconnected', 'phone' => null]);
+            }
+
+            return [
+                'success' => true,
+                'message' => 'Data lokal perangkat dibersihkan.',
+            ];
+        }
+
+        try {
+            $res = Http::timeout(12)
+                ->withHeaders([
+                    'X-Api-Key' => $apiKey,
+                    'Content-Type' => 'application/json',
+                ])
+                ->post("{$url}/api/reset", [
+                    'api_key' => $apiKey,
+                    'session' => $sessionKey,
+                    'destroy' => $destroy,
+                ]);
+
+            if (! $destroy) {
+                $device->update(['status' => 'disconnected', 'phone' => null]);
+            }
+
+            if ($res->ok()) {
+                $data = $res->json();
+
+                return [
+                    'success' => true,
+                    'message' => (string) ($data['message'] ?? 'Sesi WhatsApp berhasil direset.'),
+                ];
+            }
+
+            return [
+                'success' => false,
+                'message' => 'Server merespon status HTTP ' . $res->status(),
+            ];
+        } catch (Throwable $e) {
+            return [
+                'success' => false,
+                'message' => 'Gagal menghubungi server Baileys: ' . $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Minta pairing code untuk device broadcast tertentu.
+     *
+     * @return array{success: bool, pairingCode?: string, message?: string}
+     */
+    public function requestBroadcastDevicePairingCode(BroadcastDevice $device, string $phone): array
+    {
+        $url = $device->effectiveUrl($this);
+        if ($url === '') {
+            return ['success' => false, 'message' => 'URL server Baileys belum dikonfigurasi.'];
+        }
+
+        try {
+            $res = Http::timeout(15)
+                ->withHeaders([
+                    'X-Api-Key' => $device->effectiveApiKey($this),
+                    'Content-Type' => 'application/json',
+                ])
+                ->post("{$url}/api/pair", [
+                    'phone' => preg_replace('/\D/', '', $phone),
+                    'session' => $device->session_key,
+                ]);
+
+            $json = $res->json();
+            if ($res->ok() && ! empty($json['success'])) {
+                return [
+                    'success' => true,
+                    'pairingCode' => (string) ($json['pairingCode'] ?? ''),
+                ];
+            }
+
+            return [
+                'success' => false,
+                'message' => (string) ($json['message'] ?? 'Gagal meminta kode pairing.'),
+            ];
+        } catch (Throwable $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Kirim pesan langsung melalui perangkat BroadcastDevice spesifik.
+     *
+     * @return array<string, mixed>
+     */
+    public function sendViaBroadcastDevice(
+        BroadcastDevice $device,
+        string $rawPhone,
+        string $message,
+        ?string $mediaUrl = null,
+        ?string $mediaType = null,
+        ?array $replyTo = null,
+        ?array $fileData = null
+    ): array {
+        $cleanPhone = $this->resolvePhoneOrLid($rawPhone);
+        if (! $cleanPhone) {
+            return [
+                'success' => false,
+                'message' => 'Nomor telepon tujuan tidak valid.',
+                'status' => 'invalid_phone',
+                'source' => 'NONE',
+                'message_id' => 'err_' . uniqid(),
+                'data' => [],
+                'raw' => '',
+            ];
+        }
+
+        $url = $device->effectiveUrl($this);
+        if ($url === '') {
+            return [
+                'success' => false,
+                'message' => "URL server untuk perangkat \"{$device->label}\" belum dikonfigurasi.",
+                'status' => 'broadcast_gateway_disabled',
+                'source' => 'BAILEYS_BROADCAST',
+                'message_id' => 'err_' . uniqid(),
+                'data' => [],
+                'raw' => '',
+            ];
+        }
+
+        $res = $this->dispatchToBaileysBot(
+            $url,
+            $device->effectiveApiKey($this),
+            $cleanPhone,
+            $message,
+            $mediaUrl,
+            $mediaType,
+            $replyTo,
+            $fileData,
+            'BAILEYS_BROADCAST:' . $device->session_key,
+            $device->session_key
+        );
+
+        $res['sender_label'] = $device->label;
+        $res['sender_phone'] = $device->phone;
+
+        return $res;
     }
 
     /**
@@ -812,13 +1069,17 @@ class WatzapService
         ?string $mediaType = null,
         ?array $replyTo = null,
         ?array $fileData = null,
-        string $source = 'BAILEYS_GATEWAY'
+        string $source = 'BAILEYS_GATEWAY',
+        ?string $sessionKey = null
     ): array {
         try {
             $payload = [
                 'phone' => $cleanPhone,
                 'message' => $message,
             ];
+            if ($sessionKey !== null && $sessionKey !== '') {
+                $payload['session'] = $sessionKey;
+            }
 
             if ($fileData && ! empty($fileData['base64'])) {
                 $payload['file_base64'] = (string) $fileData['base64'];

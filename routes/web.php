@@ -116,6 +116,12 @@ Route::middleware('auth')->group(function () {
     Route::post('/settings/watzap/test-send', [WatzapSettingController::class, 'testSend'])->name('settings.watzap.test_send');
     Route::post('/settings/watzap/check-baileys', [WatzapSettingController::class, 'checkBaileys'])->name('settings.watzap.check_baileys');
     Route::post('/settings/watzap/reset-baileys', [WatzapSettingController::class, 'resetBaileys'])->name('settings.watzap.reset_baileys');
+    Route::post('/settings/watzap/devices', [WatzapSettingController::class, 'storeDevice'])->name('settings.watzap.devices.store');
+    Route::patch('/settings/watzap/devices/{device}', [WatzapSettingController::class, 'updateDevice'])->name('settings.watzap.devices.update');
+    Route::post('/settings/watzap/devices/{device}/check', [WatzapSettingController::class, 'checkDevice'])->name('settings.watzap.devices.check');
+    Route::post('/settings/watzap/devices/{device}/pair', [WatzapSettingController::class, 'pairDevice'])->name('settings.watzap.devices.pair');
+    Route::post('/settings/watzap/devices/{device}/reset', [WatzapSettingController::class, 'resetDevice'])->name('settings.watzap.devices.reset');
+    Route::delete('/settings/watzap/devices/{device}', [WatzapSettingController::class, 'destroyDevice'])->name('settings.watzap.devices.destroy');
     Route::get('/settings/baileys-logs', [WatzapSettingController::class, 'baileysLogs'])->name('settings.baileys_logs.index');
     Route::get('/api/settings/baileys-logs/data', [WatzapSettingController::class, 'baileysLogsData'])->name('api.settings.baileys_logs_data');
     Route::post('/api/settings/baileys-logs/trigger-cron', [WatzapSettingController::class, 'triggerCron'])->name('api.settings.baileys_logs_trigger_cron');

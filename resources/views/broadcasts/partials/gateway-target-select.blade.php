@@ -1,0 +1,56 @@
+@php
+    $activeBroadcastDevices = collect($broadcastDevices ?? [])
+        ->where('is_active', true)
+        ->values();
+    $connectedDeviceCount = $activeBroadcastDevices->where('status', 'connected')->count();
+    $rotationPoolCount = $connectedDeviceCount >= 2 ? $connectedDeviceCount : $activeBroadcastDevices->count();
+
+    if ($rotationPoolCount >= 2) {
+        $defaultGwTarget = 'rotate';
+    } elseif ($activeBroadcastDevices->isNotEmpty()) {
+        $firstConnected = $activeBroadcastDevices->firstWhere('status', 'connected') ?? $activeBroadcastDevices->first();
+        $defaultGwTarget = 'device:'.$firstConnected->id;
+    } elseif (! empty($broadcastGateway['enabled'])) {
+        $defaultGwTarget = 'broadcast';
+    } elseif (! empty($primaryGateway['enabled'])) {
+        $defaultGwTarget = 'default';
+    } else {
+        $defaultGwTarget = 'broadcast';
+    }
+
+    $selectedGwTarget = old('gateway_target', $defaultGwTarget);
+    $broadcastPhoneLabel = ! empty($broadcastGateway['phone']) ? '+'.$broadcastGateway['phone'] : 'Belum terhubung';
+    $primaryPhoneLabel = ! empty($primaryGateway['phone']) ? '+'.$primaryGateway['phone'] : 'Belum terhubung';
+    $labelClass = $labelClass ?? 'block text-xs font-bold text-slate-700 mb-1';
+    $selectClass = $selectClass ?? 'dcms-input text-xs font-semibold';
+@endphp
+<div>
+    <label for="{{ $selectId }}" class="{{ $labelClass }}">Nomor Pengirim Broadcast</label>
+    <select id="{{ $selectId }}" name="gateway_target" class="{{ $selectClass }}">
+        @if($rotationPoolCount >= 2)
+            <option value="rotate" @selected($selectedGwTarget === 'rotate')>
+                🔄 Rotasi Otomatis ({{ $connectedDeviceCount >= 2 ? $connectedDeviceCount.' Nomor Terhubung' : $activeBroadcastDevices->count().' Nomor Aktif' }})
+            </option>
+        @endif
+
+        @foreach($activeBroadcastDevices as $bDevice)
+            @php
+                $devPhone = $bDevice->phone ? '+'.$bDevice->phone : 'Belum Scan QR';
+                $devStatus = $bDevice->isConnected() ? '• Terhubung' : '• Terputus';
+            @endphp
+            <option value="device:{{ $bDevice->id }}" @selected($selectedGwTarget === 'device:'.$bDevice->id)>
+                {{ $bDevice->label }} ({{ $devPhone }}) {{ $devStatus }}
+            </option>
+        @endforeach
+
+        @if($activeBroadcastDevices->isEmpty())
+            <option value="broadcast" @selected($selectedGwTarget === 'broadcast')>
+                QR 2 — Broadcast Outbound ({{ $broadcastPhoneLabel }})@if(isset($broadcastGateway['online'])) {{ ! empty($broadcastGateway['online']) ? '• Online' : '• Offline' }}@endif
+            </option>
+        @endif
+
+        <option value="default" @selected($selectedGwTarget === 'default')>
+            QR 1 — Gateway Utama ({{ $primaryPhoneLabel }})@if(isset($primaryGateway['online'])) {{ ! empty($primaryGateway['online']) ? '• Online' : '• Offline' }}@endif
+        </option>
+    </select>
+</div>

@@ -228,7 +228,7 @@ class BroadcastReportController extends Controller
             'message' => ['required', 'string', 'max:2500'],
             'image' => ['nullable', 'file', 'image', 'max:5120'],
             'image_url' => ['nullable', 'url', 'max:500'],
-            'gateway_target' => ['nullable', 'in:broadcast,default'],
+            'gateway_target' => $this->gatewayTargetRules(),
         ]);
 
         $cycleInfo = $service->getCycleInfo();
@@ -289,7 +289,7 @@ class BroadcastReportController extends Controller
             'message_variants.*' => ['nullable', 'string', 'max:2500'],
             'image' => ['nullable', 'file', 'image', 'max:5120'],
             'image_url' => ['nullable', 'string', 'max:1000'],
-            'gateway_target' => ['nullable', 'in:broadcast,default'],
+            'gateway_target' => $this->gatewayTargetRules(),
         ]);
         $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
 
@@ -356,7 +356,7 @@ class BroadcastReportController extends Controller
 
         foreach ($predictions as $index => $prediction) {
             $variant = $batch->pickMessageVariant((int) $index);
-            $report = $service->send($prediction, $variant['message'], $request->user()->id, $imageUrl, $batch->id, $gatewayTarget);
+            $report = $service->send($prediction, $variant['message'], $request->user()->id, $imageUrl, $batch->id, $gatewayTarget, (int) $index);
             if ($report->status === 'sent') {
                 $sentCount++;
             } else {
@@ -421,7 +421,7 @@ class BroadcastReportController extends Controller
             'message_variants.*' => ['nullable', 'string', 'max:2500'],
             'image' => ['nullable', 'file', 'image', 'max:5120'],
             'image_url' => ['nullable', 'string', 'max:1000'],
-            'gateway_target' => ['nullable', 'in:broadcast,default'],
+            'gateway_target' => $this->gatewayTargetRules(),
             'redirect_to' => ['nullable', 'string', 'max:60'],
         ]);
 
@@ -641,7 +641,7 @@ class BroadcastReportController extends Controller
         $validated = $request->validate([
             'batch_id' => ['required', 'integer', 'exists:broadcast_batches,id'],
             'prediction_id' => ['required', 'integer', 'exists:repeat_order_predictions,id'],
-            'gateway_target' => ['nullable', 'in:broadcast,default'],
+            'gateway_target' => $this->gatewayTargetRules(),
         ]);
 
         $batch = BroadcastBatch::findOrFail($validated['batch_id']);
@@ -661,8 +661,14 @@ class BroadcastReportController extends Controller
                 $request->user()->id,
                 $batch->image_url,
                 $batch->id,
-                $validated['gateway_target'] ?? ($batch->gateway_target ?: 'broadcast')
+                $validated['gateway_target'] ?? ($batch->gateway_target ?: 'broadcast'),
+                $sequenceIndex
             );
+
+            $senderLabel = null;
+            if (is_string($report->provider_response) && preg_match('/^\[Pengirim: ([^\]]+)\]/', $report->provider_response, $senderMatch)) {
+                $senderLabel = $senderMatch[1];
+            }
 
             if ($report->status === 'sent') {
                 $batch->increment('total_sent');
@@ -680,6 +686,7 @@ class BroadcastReportController extends Controller
                 'success' => true,
                 'status' => $report->status,
                 'variant_label' => $variantsTotal > 1 ? $variant['label'] : null,
+                'sender_label' => $senderLabel,
                 'customer_name' => $prediction->customer_vendor_name ?: ($prediction->customer_vendor_code ?: 'Pelanggan'),
                 'phone' => $prediction->no_hp_customer ?: '-',
                 'provider_response' => $report->provider_response,
@@ -1015,5 +1022,15 @@ class BroadcastReportController extends Controller
         }
 
         return $fallbackUrl ?: null;
+    }
+
+    /**
+     * Aturan validasi untuk target gateway atau perangkat multi-sesi broadcast.
+     *
+     * @return array<int, string>
+     */
+    private function gatewayTargetRules(): array
+    {
+        return ['nullable', 'string', 'max:30', 'regex:/^(broadcast|default|rotate|device:\d+)$/'];
     }
 }

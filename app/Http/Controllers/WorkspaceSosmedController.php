@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityNotification;
+use App\Models\BroadcastDevice;
 use App\Models\BroadcastMedia;
 use App\Models\BroadcastReport;
 use App\Models\Employee;
@@ -876,21 +877,65 @@ class WorkspaceSosmedController extends Controller
      */
     public function baileysSession(Request $request, WatzapService $watzapService): JsonResponse
     {
-        $sessionScope = strtolower(trim((string) $request->query('session', $request->input('session', 'default'))));
-        $isBroadcastSession = $sessionScope === 'broadcast';
+        $rawScope = strtolower(trim((string) $request->query('session', $request->input('session', 'default'))));
+        $sessionScope = preg_replace('/[^a-z0-9_-]/', '', $rawScope) ?: 'default';
 
         $providedKey = (string) ($request->header('X-Api-Key') ?? $request->header('X-API-KEY') ?? $request->query('key') ?? $request->input('key'));
-        $expectedKey = $isBroadcastSession ? $watzapService->getBaileysBroadcastApiKey() : $watzapService->getBaileysApiKey();
+        $validKeys = array_values(array_unique(array_filter([
+            $watzapService->getBaileysApiKey(),
+            $watzapService->getBaileysBroadcastApiKey(),
+        ])));
 
-        if (empty($providedKey) || ! hash_equals($expectedKey, $providedKey)) {
+        $device = null;
+        if (! in_array($sessionScope, ['default', 'broadcast'], true) && Schema::hasTable('broadcast_devices')) {
+            $device = BroadcastDevice::where('session_key', $sessionScope)->first();
+            if ($device && trim((string) $device->api_key) !== '') {
+                $validKeys[] = trim((string) $device->api_key);
+            }
+        }
+
+        $authorized = false;
+        if (! empty($providedKey)) {
+            foreach ($validKeys as $candidateKey) {
+                if (hash_equals($candidateKey, $providedKey)) {
+                    $authorized = true;
+                    break;
+                }
+            }
+        }
+
+        if (! $authorized) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized: API Key Baileys tidak valid.',
             ], 401);
         }
 
-        $sessionSettingKey = $isBroadcastSession ? 'baileys_broadcast_auth_session' : 'baileys_auth_session';
-        $savedAtSettingKey = $isBroadcastSession ? 'baileys_broadcast_auth_saved_at' : 'baileys_auth_saved_at';
+        // 0. Mode ?list=1: kembalikan daftar session_key aktif milik host pemanggil agar auto-boot saat restart
+        if ($request->boolean('list') && $request->isMethod('get')) {
+            $callerHost = strtolower((string) parse_url((string) $request->query('host', ''), PHP_URL_HOST));
+            $sessionKeys = [];
+            if (Schema::hasTable('broadcast_devices')) {
+                $devices = BroadcastDevice::where('is_active', true)->get();
+                foreach ($devices as $d) {
+                    $deviceHost = strtolower((string) parse_url($d->effectiveUrl($watzapService), PHP_URL_HOST));
+                    if ($callerHost === '' || $deviceHost === $callerHost) {
+                        $sessionKeys[] = $d->session_key;
+                    }
+                }
+            }
+
+            return response()->json([
+                'success' => true,
+                'sessions' => array_values(array_unique($sessionKeys)),
+            ]);
+        }
+
+        [$sessionSettingKey, $savedAtSettingKey] = match ($sessionScope) {
+            'default' => ['baileys_auth_session', 'baileys_auth_saved_at'],
+            'broadcast' => ['baileys_broadcast_auth_session', 'baileys_broadcast_auth_saved_at'],
+            default => ["baileys_session_{$sessionScope}_auth", "baileys_session_{$sessionScope}_saved_at"],
+        };
 
         // 1. GET: Ambil snapshot sesi auth yang tersimpan di database DCMS
         if ($request->isMethod('get')) {

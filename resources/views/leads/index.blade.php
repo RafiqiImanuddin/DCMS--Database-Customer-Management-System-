@@ -110,23 +110,14 @@
                         <input type="text" id="lead-broadcast-title" name="title" maxlength="150" class="dcms-input text-xs font-medium mt-1" placeholder="Contoh: PROMO 10.10 / REMINDER H-1">
                     </div>
 
-                    @php
-                        $defaultGateway = ! empty($broadcastGateway['enabled']) ? 'broadcast' : (! empty($primaryGateway['enabled']) ? 'default' : 'broadcast');
-                        $selectedGateway = old('gateway_target', $defaultGateway);
-                        $broadcastPhoneLabel = ! empty($broadcastGateway['phone']) ? '+'.$broadcastGateway['phone'] : 'Belum terhubung';
-                        $primaryPhoneLabel = ! empty($primaryGateway['phone']) ? '+'.$primaryGateway['phone'] : 'Belum terhubung';
-                    @endphp
-                    <div>
-                        <label for="lead-gateway-target" class="text-xs font-bold uppercase tracking-wide text-slate-700">Nomor Pengirim Broadcast</label>
-                        <select id="lead-gateway-target" name="gateway_target" class="dcms-input text-xs font-semibold mt-1">
-                            <option value="broadcast" {{ $selectedGateway === 'broadcast' ? 'selected' : '' }}>
-                                QR 2 — Broadcast Outbound ({{ $broadcastPhoneLabel }}) {{ ! empty($broadcastGateway['online']) ? '• Online' : '• Offline' }}
-                            </option>
-                            <option value="default" {{ $selectedGateway === 'default' ? 'selected' : '' }}>
-                                QR 1 — Gateway Utama ({{ $primaryPhoneLabel }}) {{ ! empty($primaryGateway['online']) ? '• Online' : '• Offline' }}
-                            </option>
-                        </select>
-                    </div>
+                    @include('broadcasts.partials.gateway-target-select', [
+                        'selectId' => 'lead-gateway-target',
+                        'broadcastDevices' => $broadcastDevices ?? collect(),
+                        'broadcastGateway' => $broadcastGateway ?? [],
+                        'primaryGateway' => $primaryGateway ?? [],
+                        'labelClass' => 'text-xs font-bold uppercase tracking-wide text-slate-700',
+                        'selectClass' => 'dcms-input text-xs font-semibold mt-1',
+                    ])
                 </div>
 
                 <!-- Rekomendasi Caption & Gambar dari Web Template (Per Brand) -->

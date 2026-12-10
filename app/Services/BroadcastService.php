@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\BroadcastDevice;
 use App\Models\BroadcastMedia;
 use App\Models\BroadcastReport;
 use App\Models\RepeatOrderPrediction;
@@ -18,8 +19,18 @@ class BroadcastService
         protected WatzapService $watzap
     ) {}
 
-    public function send(RepeatOrderPrediction $prediction, string $message, int $userId, ?string $imageUrl = null, ?int $batchId = null, string $gatewayTarget = 'broadcast'): BroadcastReport
-    {
+    /**
+     * Kirim pesan broadcast ke satu target pelanggan menggunakan gateway tunggal, perangkat multi-sesi tertentu, atau rotasi otomatis.
+     */
+    public function send(
+        RepeatOrderPrediction $prediction,
+        string $message,
+        int $userId,
+        ?string $imageUrl = null,
+        ?int $batchId = null,
+        string $gatewayTarget = 'broadcast',
+        int $sequenceIndex = 0
+    ): BroadcastReport {
         // Spintax processing: {opsi1|opsi2|opsi3} jika diaktifkan
         $spintaxEnabled = Setting::get('broadcast_spintax_enabled', '1') === '1';
         $preparedMessage = $spintaxEnabled ? $this->processSpintax($message) : $message;
@@ -57,24 +68,76 @@ class BroadcastService
             return $report;
         }
 
-        $useBroadcastBot = $gatewayTarget !== 'default';
+        $isSpecificDevice = str_starts_with($gatewayTarget, 'device:');
+        $isRotate = $gatewayTarget === 'rotate';
+        $targetDevice = null;
 
-        if ($useBroadcastBot && ! $this->watzap->isBaileysBroadcastEnabled()) {
-            $report->update([
-                'status' => 'logged',
-                'provider_response' => 'Gateway Baileys Broadcast belum diaktifkan atau URL server belum diisi. Silakan hubungkan QR Broadcast di menu Pengaturan WhatsApp.',
-            ]);
+        if ($isSpecificDevice) {
+            $deviceId = (int) substr($gatewayTarget, 7);
+            $targetDevice = BroadcastDevice::find($deviceId);
 
-            return $report;
+            if (! $targetDevice || ! $targetDevice->is_active) {
+                $report->update([
+                    'status' => 'logged',
+                    'provider_response' => 'Nomor WhatsApp Broadcast yang dipilih tidak ditemukan atau sedang nonaktif.',
+                ]);
+
+                return $report;
+            }
+
+            if ($targetDevice->effectiveUrl() === '') {
+                $report->update([
+                    'status' => 'logged',
+                    'provider_response' => "URL Server Baileys untuk perangkat \"{$targetDevice->label}\" belum diisi.",
+                ]);
+
+                return $report;
+            }
+        } elseif ($isRotate) {
+            $activeDevices = $this->watzap->getBroadcastDevices()
+                ->where('is_active', true)
+                ->filter(fn (BroadcastDevice $d): bool => $d->effectiveUrl() !== '')
+                ->values();
+
+            $connectedDevices = $activeDevices
+                ->where('status', 'connected')
+                ->values();
+
+            $pool = $connectedDevices->isNotEmpty() ? $connectedDevices : $activeDevices;
+
+            if ($pool->isNotEmpty()) {
+                $safeIndex = max(0, $sequenceIndex);
+                $targetDevice = $pool->get($safeIndex % $pool->count());
+            } elseif (! $this->watzap->isBaileysBroadcastEnabled()) {
+                $report->update([
+                    'status' => 'logged',
+                    'provider_response' => 'Belum ada nomor WhatsApp Broadcast yang aktif untuk mode rotasi otomatis.',
+                ]);
+
+                return $report;
+            }
         }
 
-        if (! $useBroadcastBot && ! $this->watzap->isBaileysEnabled()) {
-            $report->update([
-                'status' => 'logged',
-                'provider_response' => 'Gateway Baileys Utama belum diaktifkan. Silakan hubungkan WhatsApp di menu Pengaturan WhatsApp.',
-            ]);
+        $useBroadcastBot = $gatewayTarget !== 'default';
 
-            return $report;
+        if (! $targetDevice) {
+            if ($useBroadcastBot && ! $this->watzap->isBaileysBroadcastEnabled()) {
+                $report->update([
+                    'status' => 'logged',
+                    'provider_response' => 'Gateway Baileys Broadcast belum diaktifkan atau URL server belum diisi. Silakan hubungkan QR Broadcast di menu Pengaturan WhatsApp.',
+                ]);
+
+                return $report;
+            }
+
+            if (! $useBroadcastBot && ! $this->watzap->isBaileysEnabled()) {
+                $report->update([
+                    'status' => 'logged',
+                    'provider_response' => 'Gateway Baileys Utama belum diaktifkan. Silakan hubungkan WhatsApp di menu Pengaturan WhatsApp.',
+                ]);
+
+                return $report;
+            }
         }
 
         try {
@@ -93,21 +156,41 @@ class BroadcastService
                 }
             }
 
-            $res = $this->watzap->sendOmnichannel(
-                $prediction->no_hp_customer,
-                $personalizedMessage,
-                $imageUrl,
-                $imageUrl ? 'image' : null,
-                null,
-                $fileData,
-                $useBroadcastBot,
-                true
-            );
+            if ($targetDevice) {
+                $res = $this->watzap->sendViaBroadcastDevice(
+                    $targetDevice,
+                    $prediction->no_hp_customer,
+                    $personalizedMessage,
+                    $imageUrl,
+                    $imageUrl ? 'image' : null,
+                    null,
+                    $fileData
+                );
+            } else {
+                $res = $this->watzap->sendOmnichannel(
+                    $prediction->no_hp_customer,
+                    $personalizedMessage,
+                    $imageUrl,
+                    $imageUrl ? 'image' : null,
+                    null,
+                    $fileData,
+                    $useBroadcastBot,
+                    true
+                );
+            }
 
             $msgId = $res['message_id'] ?? ('broadcast_'.uniqid());
 
+            $senderLabel = trim((string) ($res['sender_label'] ?? ($targetDevice?->label ?? '')));
+            $senderPhone = trim((string) ($res['sender_phone'] ?? ($targetDevice?->phone ?? '')));
+            $senderTag = '';
+            if ($senderLabel !== '') {
+                $senderDisplay = $senderPhone !== '' ? "{$senderLabel} (+{$senderPhone})" : $senderLabel;
+                $senderTag = "[Pengirim: {$senderDisplay}] ";
+            }
+
             $rawText = ! empty($res['raw']) ? (is_string($res['raw']) ? $res['raw'] : json_encode($res['raw'])) : '';
-            $fullResponse = (string) $res['message'].($rawText !== '' ? ' | '.$rawText : '');
+            $fullResponse = $senderTag.(string) ($res['message'] ?? '').($rawText !== '' ? ' | '.$rawText : '');
             if (mb_strlen($fullResponse) > 2000) {
                 $fullResponse = mb_substr($fullResponse, 0, 2000).'...';
             }
