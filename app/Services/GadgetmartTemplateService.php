@@ -67,7 +67,7 @@ class GadgetmartTemplateService
             ];
         }
 
-        $cacheKey = 'gadgetmart_template_brand_' . $normalizedBrand;
+        $cacheKey = 'gadgetmart_template_brand_v2_' . $normalizedBrand;
         if ($refresh) {
             Cache::forget($cacheKey);
         }
@@ -108,17 +108,18 @@ class GadgetmartTemplateService
                 continue;
             }
             $caption = trim((string) ($item['caption'] ?? ''));
-            if ($caption === '') {
+            $name = trim((string) ($item['namaProduk'] ?? ''));
+            if ($caption === '' && $name === '') {
                 continue;
             }
             $photoPath = $this->sanitizePhotoPath((string) ($item['photoUrl'] ?? ''));
             $products[] = [
-                'name' => trim((string) ($item['namaProduk'] ?? 'Produk')),
+                'name' => $name !== '' ? $name : 'Produk',
                 'harga_normal' => trim((string) ($item['hargaNormalStr'] ?? '')),
                 'harga_promo' => trim((string) ($item['hargaPromoStr'] ?? '')),
                 'promo_text' => trim((string) ($item['teksPromo'] ?? '')),
                 'caption' => $caption,
-                'formatted_caption' => $this->formatBroadcastCaption($caption),
+                'formatted_caption' => $this->formatBroadcastCaptionFromProduct($item),
                 'photo_path' => $photoPath,
                 'proxy_photo_url' => $photoPath !== null
                     ? route('broadcasts.template_feed.photo', ['path' => $photoPath], false)
@@ -139,14 +140,60 @@ class GadgetmartTemplateService
     }
 
     /**
-     * Wrap a product caption with the mandatory Gadgetmart Official greeting,
+     * Build a concise, persuasive WhatsApp broadcast message from a template product entry,
+     * including the mandatory Gadgetmart Official greeting, official contacts, and Sinar Jaya notice.
+     *
+     * @param  array<string, mixed>  $item
+     */
+    public function formatBroadcastCaptionFromProduct(array $item): string
+    {
+        $name = trim((string) ($item['namaProduk'] ?? ''));
+        $rawCaption = trim((string) ($item['caption'] ?? ''));
+        if ($name === '') {
+            return $this->formatBroadcastCaption($rawCaption);
+        }
+
+        $hargaNormal = ltrim(trim((string) ($item['hargaNormalStr'] ?? '')), 'Rp ');
+        $hargaPromo = ltrim(trim((string) ($item['hargaPromoStr'] ?? '')), 'Rp ');
+        $promoText = trim((string) ($item['teksPromo'] ?? ''));
+
+        $details = ["🔥 *{$name}*"];
+
+        $hasDiscount = ! empty($item['hasPriceDiff']) && $hargaNormal !== '' && $hargaPromo !== '' && $hargaNormal !== $hargaPromo;
+        if ($hasDiscount) {
+            $details[] = "💸 Harga Spesial: ~Rp {$hargaNormal}~ ➜ *Rp {$hargaPromo}* _(Garansi Resmi Indonesia)_";
+        } elseif ($hargaPromo !== '' || $hargaNormal !== '') {
+            $price = $hargaPromo !== '' ? $hargaPromo : $hargaNormal;
+            $details[] = "💸 Harga: *Rp {$price}* _(Garansi Resmi Indonesia)_";
+        }
+
+        $hasPromo = ! in_array(strtolower($promoText), ['', '0', '-', 'null', 'none', 'tidak ada'], true);
+        if ($hasPromo) {
+            $details[] = "🎁 Bonus Eksklusif: *{$promoText}*";
+            $details[] = '⏳ Kuota terbatas *2 orang pertama/hari* (khusus Cash/Debit)';
+        } else {
+            $details[] = '✅ Unit ready & Garansi Resmi!';
+        }
+
+        $body = "Lagi incar gadget baru? Ada penawaran spesial nih buat kaka 👇\n\n"
+            . implode("\n", $details)
+            . "\n\nJangan sampai kelewatan ya kak! Balas chat ini sekarang biar langsung mimin amankan unit & promonya 🙌";
+
+        return $this->formatBroadcastCaption($body);
+    }
+
+    /**
+     * Wrap any copy body with the mandatory Gadgetmart Official greeting,
      * official contact numbers, and anti-fraud bank transfer notice.
      */
     public function formatBroadcastCaption(string $rawCaption): string
     {
         $caption = trim($rawCaption);
-        $greeting = 'Hallo kaka, kami dari Gadgetmart Official';
-        $footer = "Kontak Resmi Gadgetmart: 08115115775 atau 085151207273\n⚠️ Himbauan: Hindari transaksi / transfer ke rekening pribadi atau bukan atas nama Sinar Jaya.";
+        $greeting = 'Hallo kaka, kami dari Gadgetmart Official ✨';
+        $footer = "───────────────\n"
+            . "📲 *Kontak Resmi Gadgetmart:*\n"
+            . "08115115775 atau 085151207273\n"
+            . '⚠️ _Hindari transaksi/transfer ke rekening pribadi atau selain atas nama *Sinar Jaya*._';
 
         $hasGreeting = stripos($caption, 'kami dari gadgetmart official') !== false;
         $hasFooter = str_contains($caption, '08115115775') && stripos($caption, 'Sinar Jaya') !== false;

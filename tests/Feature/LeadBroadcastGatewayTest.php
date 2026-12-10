@@ -568,9 +568,20 @@ class LeadBroadcastGatewayTest extends TestCase
                         'namaProduk' => 'XIAOMI 17 12GB/256GB',
                         'hargaNormalStr' => '14.999.000',
                         'hargaPromoStr' => '14.999.000',
+                        'hasPriceDiff' => false,
                         'teksPromo' => 'FREE BAND 11 ACTIVE',
                         'caption' => 'Untuk harga XIAOMI 17 ada di 14.999.000.',
                         'photoUrl' => '/api/photo-file?key=photo%3Axiaomi%3Axiaomi-17&v=1',
+                        'rejected' => false,
+                    ],
+                    [
+                        'namaProduk' => 'SAMSUNG GALAXY A07 4GB/64GB',
+                        'hargaNormalStr' => '2.399.000',
+                        'hargaPromoStr' => '2.199.000',
+                        'hasPriceDiff' => true,
+                        'teksPromo' => '',
+                        'caption' => 'Promo Samsung A07.',
+                        'photoUrl' => '',
                         'rejected' => false,
                     ],
                 ],
@@ -589,10 +600,16 @@ class LeadBroadcastGatewayTest extends TestCase
 
         $formattedCaption = (string) $feedRes->json('products.0.formatted_caption');
         $this->assertStringStartsWith('Hallo kaka, kami dari Gadgetmart Official', $formattedCaption);
-        $this->assertStringContainsString('Untuk harga XIAOMI 17 ada di 14.999.000.', $formattedCaption);
+        $this->assertStringContainsString('*XIAOMI 17 12GB/256GB*', $formattedCaption);
+        $this->assertStringContainsString('*Rp 14.999.000*', $formattedCaption);
+        $this->assertStringContainsString('FREE BAND 11 ACTIVE', $formattedCaption);
         $this->assertStringContainsString('08115115775', $formattedCaption);
         $this->assertStringContainsString('085151207273', $formattedCaption);
         $this->assertStringContainsString('Sinar Jaya', $formattedCaption);
+
+        $discountedCaption = (string) $feedRes->json('products.1.formatted_caption');
+        $this->assertStringContainsString('~Rp 2.399.000~ ➜ *Rp 2.199.000*', $discountedCaption);
+        $this->assertStringContainsString('Unit ready & Garansi Resmi!', $discountedCaption);
 
         $proxyUrl = $feedRes->json('products.0.proxy_photo_url');
         $this->assertStringContainsString('/broadcasts/template-feed/photo?path=', $proxyUrl);
