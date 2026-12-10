@@ -111,6 +111,7 @@
 
 /* ============================================================================
    DCMS GLOBAL DARK THEME (html.dark)
+   Palet Slate-Navy nyaman di mata, kontras tajam, selaras Sidebar & Workspace
    ============================================================================ */
 html.dark {
     color-scheme: dark;
@@ -127,7 +128,7 @@ html.dark {
 html.dark body,
 html.dark main {
     background-color: #0b1120 !important;
-    color: #f1f5f9;
+    color: #e2e8f0;
 }
 
 html.dark header {
@@ -135,10 +136,13 @@ html.dark header {
     border-color: #1e293b !important;
 }
 
+/* Permukaan Card & Container Netral */
 html.dark .dcms-card,
 html.dark .bg-white,
 html.dark .bg-white\/95,
-html.dark .bg-white\/90 {
+html.dark .bg-white\/90,
+html.dark .bg-white\/80,
+html.dark .bg-white\/70 {
     background-color: #111827 !important;
     border-color: #1f2937 !important;
 }
@@ -147,41 +151,234 @@ html.dark .bg-slate-50,
 html.dark .bg-slate-50\/90,
 html.dark .bg-slate-50\/80,
 html.dark .bg-slate-50\/70,
-html.dark .bg-slate-50\/60 {
+html.dark .bg-slate-50\/60,
+html.dark .bg-slate-50\/50,
+html.dark .bg-slate-50\/40,
+html.dark .bg-gray-50 {
     background-color: #0f172a !important;
 }
 
 html.dark .bg-slate-100,
-html.dark .bg-slate-100\/90 {
+html.dark .bg-slate-100\/90,
+html.dark .bg-slate-100\/80,
+html.dark .bg-slate-100\/70,
+html.dark .bg-gray-100 {
     background-color: #1e293b !important;
 }
 
+html.dark .bg-slate-200,
+html.dark .bg-slate-200\/70,
+html.dark .bg-slate-200\/80 {
+    background-color: #334155 !important;
+}
+
+/* Border & Divider */
 html.dark .border-slate-100,
 html.dark .border-slate-200,
 html.dark .border-slate-200\/80,
 html.dark .border-slate-300,
 html.dark .border-slate-300\/80,
-html.dark .divide-slate-100 > :not(:last-child) {
-    border-color: #1f2937 !important;
+html.dark .divide-slate-100 > :not(:last-child),
+html.dark .divide-slate-200 > :not(:last-child) {
+    border-color: #1e293b !important;
 }
 
-html.dark .text-slate-900,
+/* Teks Netral */
 html.dark .text-slate-950,
-html.dark .text-slate-800 {
+html.dark .text-slate-900,
+html.dark .text-slate-800,
+html.dark .text-gray-900,
+html.dark .text-gray-800 {
     color: #f1f5f9 !important;
 }
 
 html.dark .text-slate-700,
-html.dark .text-slate-600 {
+html.dark .text-slate-600,
+html.dark .text-gray-700,
+html.dark .text-gray-600 {
     color: #cbd5e1 !important;
 }
 
 html.dark .text-slate-500,
-html.dark .text-slate-400 {
+html.dark .text-slate-400,
+html.dark .text-gray-500 {
     color: #94a3b8 !important;
 }
 
+/* Permukaan Pastel Aksen (-50 & -100) -> Translucent Dark Tinted Surfaces */
+html.dark .bg-blue-50,
+html.dark .bg-blue-50\/70,
+html.dark .bg-blue-50\/50,
+html.dark .bg-blue-50\/30,
+html.dark .bg-blue-100,
+html.dark .bg-sky-50,
+html.dark .bg-sky-100,
+html.dark .bg-brand-50,
+html.dark .bg-brand-50\/50,
+html.dark .bg-brand-100 {
+    background-color: rgba(37, 99, 235, 0.16) !important;
+    border-color: rgba(59, 130, 246, 0.30) !important;
+}
+
+html.dark .bg-indigo-50,
+html.dark .bg-indigo-50\/80,
+html.dark .bg-indigo-50\/70,
+html.dark .bg-indigo-50\/50,
+html.dark .bg-indigo-50\/40,
+html.dark .bg-indigo-100,
+html.dark .bg-indigo-100\/80 {
+    background-color: rgba(79, 70, 229, 0.17) !important;
+    border-color: rgba(99, 102, 241, 0.32) !important;
+}
+
+html.dark .bg-purple-50,
+html.dark .bg-purple-50\/70,
+html.dark .bg-purple-100,
+html.dark .bg-violet-50,
+html.dark .bg-violet-100 {
+    background-color: rgba(147, 51, 234, 0.17) !important;
+    border-color: rgba(168, 85, 247, 0.32) !important;
+}
+
+html.dark .bg-emerald-50,
+html.dark .bg-emerald-50\/70,
+html.dark .bg-emerald-50\/60,
+html.dark .bg-emerald-50\/40,
+html.dark .bg-emerald-50\/30,
+html.dark .bg-emerald-100,
+html.dark .bg-emerald-100\/90,
+html.dark .bg-emerald-100\/70,
+html.dark .bg-emerald-200\/70,
+html.dark .bg-emerald-200\/60,
+html.dark .bg-green-50,
+html.dark .bg-green-100,
+html.dark .bg-teal-50,
+html.dark .bg-teal-100 {
+    background-color: rgba(16, 185, 129, 0.15) !important;
+    border-color: rgba(16, 185, 129, 0.32) !important;
+}
+
+html.dark .bg-amber-50,
+html.dark .bg-amber-50\/90,
+html.dark .bg-amber-50\/70,
+html.dark .bg-amber-50\/40,
+html.dark .bg-amber-100,
+html.dark .bg-amber-100\/80,
+html.dark .bg-amber-200\/70,
+html.dark .bg-yellow-50,
+html.dark .bg-yellow-100,
+html.dark .bg-orange-50,
+html.dark .bg-orange-100 {
+    background-color: rgba(245, 158, 11, 0.15) !important;
+    border-color: rgba(245, 158, 11, 0.32) !important;
+}
+
+html.dark .bg-rose-50,
+html.dark .bg-rose-50\/70,
+html.dark .bg-rose-50\/40,
+html.dark .bg-rose-100,
+html.dark .bg-red-50,
+html.dark .bg-red-100 {
+    background-color: rgba(244, 63, 94, 0.15) !important;
+    border-color: rgba(244, 63, 94, 0.32) !important;
+}
+
+/* Gradient Pastel Surfaces (Monitoring Scorecard, Banner, Modal Highlight) */
+html.dark [class*="from-indigo-50"],
+html.dark [class*="from-blue-50"],
+html.dark [class*="from-purple-50"],
+html.dark [class*="from-emerald-50"],
+html.dark [class*="from-slate-50"] {
+    background-image: linear-gradient(135deg, rgba(30, 41, 59, 0.92), rgba(17, 24, 39, 0.98)) !important;
+    border-color: rgba(99, 102, 241, 0.28) !important;
+}
+
+/* Teks Aksen Gelap (-600..-950) -> Cerah Nyaman di Latar Gelap */
+html.dark .text-blue-700,
+html.dark .text-blue-800,
+html.dark .text-blue-900,
+html.dark .text-sky-700,
+html.dark .text-sky-800,
+html.dark .text-brand-700,
+html.dark .text-brand-800,
+html.dark .text-brand-900 {
+    color: #93c5fd !important;
+}
+
+html.dark .text-indigo-600,
+html.dark .text-indigo-700,
+html.dark .text-indigo-800,
+html.dark .text-indigo-900,
+html.dark .text-indigo-950 {
+    color: #a5b4fc !important;
+}
+
+html.dark .text-purple-600,
+html.dark .text-purple-700,
+html.dark .text-purple-800,
+html.dark .text-purple-900,
+html.dark .text-violet-700,
+html.dark .text-violet-800 {
+    color: #d8b4fe !important;
+}
+
+html.dark .text-emerald-600,
+html.dark .text-emerald-700,
+html.dark .text-emerald-800,
+html.dark .text-emerald-900,
+html.dark .text-emerald-950,
+html.dark .text-green-700,
+html.dark .text-green-800,
+html.dark .text-teal-700 {
+    color: #6ee7b7 !important;
+}
+
+html.dark .text-amber-600,
+html.dark .text-amber-700,
+html.dark .text-amber-800,
+html.dark .text-amber-900,
+html.dark .text-yellow-700,
+html.dark .text-yellow-800,
+html.dark .text-orange-700 {
+    color: #fcd34d !important;
+}
+
+html.dark .text-rose-600,
+html.dark .text-rose-700,
+html.dark .text-rose-800,
+html.dark .text-rose-900,
+html.dark .text-red-600,
+html.dark .text-red-700,
+html.dark .text-red-800 {
+    color: #fda4af !important;
+}
+
+/* Pertahankan teks putih pada tombol solid berwarna */
+html.dark .bg-emerald-600,
+html.dark .bg-emerald-600 *,
+html.dark .bg-brand-600,
+html.dark .bg-brand-600 *,
+html.dark .bg-indigo-600,
+html.dark .bg-indigo-600 *,
+html.dark .bg-rose-600,
+html.dark .bg-rose-600 *,
+html.dark .bg-blue-600,
+html.dark .bg-blue-600 *,
+html.dark .bg-slate-900,
+html.dark .bg-slate-900 * {
+    color: #ffffff !important;
+}
+
+/* Input, Select & Dropdown Kustom */
 html.dark .dcms-input,
+html.dark input[type="text"],
+html.dark input[type="search"],
+html.dark input[type="url"],
+html.dark input[type="email"],
+html.dark input[type="number"],
+html.dark input[type="date"],
+html.dark input[type="file"],
+html.dark textarea,
 html.dark select.dcms-input,
 html.dark .dcms-select,
 html.dark .modern-filter-select,
@@ -198,7 +395,9 @@ html.dark .modern-filter-select {
     background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2394a3b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
 }
 
-html.dark .dcms-input::placeholder {
+html.dark .dcms-input::placeholder,
+html.dark input::placeholder,
+html.dark textarea::placeholder {
     color: #64748b !important;
 }
 
@@ -206,6 +405,7 @@ html.dark .dcms-dropdown-menu {
     background-color: #111827 !important;
     border-color: #334155 !important;
     box-shadow: 0 20px 45px rgba(0, 0, 0, 0.65) !important;
+    scrollbar-color: #334155 transparent;
 }
 
 html.dark .dcms-dropdown-item {
@@ -218,14 +418,16 @@ html.dark .dcms-dropdown-item:hover {
 }
 
 html.dark .dcms-dropdown-item[aria-selected="true"] {
-    background-color: rgba(37, 99, 235, 0.22) !important;
+    background-color: rgba(37, 99, 235, 0.24) !important;
     color: #93c5fd !important;
 }
 
+/* Tabel & Hover */
 html.dark thead tr,
 html.dark table th {
     background-color: #0f172a !important;
     color: #94a3b8 !important;
+    border-color: #1e293b !important;
 }
 
 html.dark tbody tr:hover {
@@ -243,26 +445,164 @@ html.dark #dcms-confirm-panel {
     border-color: #1f2937 !important;
 }
 
-html.dark .bg-emerald-50\/60,
-html.dark .bg-emerald-50\/70,
-html.dark .bg-indigo-50\/40,
-html.dark .bg-amber-50\/90 {
-    background-color: rgba(15, 23, 42, 0.75) !important;
+/* ============================================================================
+   WORKSPACE SOSMED DARK THEME OVERRIDES (Dashboard, Matrix, Keep, Inbox FU)
+   ============================================================================ */
+html.dark .card-tegas,
+html.dark .kpi-card,
+html.dark .chart-card,
+html.dark .table-card,
+html.dark .table-toolbar,
+html.dark .filter-bar,
+html.dark .sub-card,
+html.dark .stat-card,
+html.dark .keep-card,
+html.dark .modal-content,
+html.dark .modal-box,
+html.dark .omni-app-container,
+html.dark .omni-col-chatlist,
+html.dark .omni-chatlist-header,
+html.dark .omni-col-details,
+html.dark .omni-master-container,
+html.dark .omni-master-header,
+html.dark .omni-keep-card-modern,
+html.dark .omni-sim-modal-card {
+    background-color: #111827 !important;
+    border-color: #1e293b !important;
+    color: #f1f5f9 !important;
 }
 
-/* Jaga kontras preview chat WhatsApp tetap terang seperti asli WhatsApp */
+html.dark .omni-col-sidebar,
+html.dark .omni-keep-info-box,
+html.dark .omni-keep-catatan-box,
+html.dark .omni-keep-subtabs,
+html.dark .omni-keep-period-chip,
+html.dark .omni-keep-date-chip,
+html.dark .omni-keep-refresh-btn,
+html.dark .filter-switch-btn-group,
+html.dark .kpi-matrix-table thead th,
+html.dark .kpi-matrix-table thead th.col-sticky {
+    background-color: #0f172a !important;
+    border-color: #1e293b !important;
+    color: #cbd5e1 !important;
+}
+
+html.dark .kpi-matrix-table,
+html.dark .kpi-matrix-table tbody td,
+html.dark .kpi-matrix-table tbody td.col-sticky,
+html.dark .omni-chat-card {
+    background-color: #111827 !important;
+    border-color: #1e293b !important;
+    color: #e2e8f0 !important;
+}
+
+html.dark .omni-chat-card:hover {
+    background-color: #1e293b !important;
+}
+
+html.dark .omni-chat-card.active {
+    background-color: rgba(37, 99, 235, 0.20) !important;
+    border-left-color: #3b82f6 !important;
+}
+
+html.dark .kpi-title,
+html.dark .kpi-value,
+html.dark .chart-header-title h3,
+html.dark .omni-card-name,
+html.dark .omni-chatlist-main-title,
+html.dark .omni-master-title,
+html.dark .omni-keep-cust-name {
+    color: #f1f5f9 !important;
+}
+
+html.dark .kpi-sub,
+html.dark .kpi-meta,
+html.dark .chart-header-title p,
+html.dark .omni-card-snippet,
+html.dark .omni-card-time,
+html.dark .omni-master-sub,
+html.dark .omni-keep-info-label {
+    color: #94a3b8 !important;
+}
+
+html.dark .kpi-badge,
+html.dark .omni-status-pill,
+html.dark .omni-badge-outbound,
+html.dark .omni-btn-secondary,
+html.dark .btn-outline,
+html.dark .btn-secondary {
+    background-color: #1e293b !important;
+    border-color: #334155 !important;
+    color: #e2e8f0 !important;
+}
+
+/* Gauge track background di Dashboard Sosmed */
+html.dark .kpi-card svg path[stroke="#e2e8f0"],
+html.dark .kpi-card svg path[stroke="#f1f5f9"],
+html.dark .kpi-card svg circle[stroke="#e2e8f0"],
+html.dark .kpi-card svg circle[stroke="#f1f5f9"] {
+    stroke: #1e293b !important;
+}
+
+html.dark .kpi-card svg text {
+    fill: #f1f5f9 !important;
+}
+
+/* Inbox Follow-Up WhatsApp Chat Canvas & Bubbles (Dark WhatsApp Web Mode) */
+html.dark .omni-col-chatview,
+html.dark .omni-chatview-header {
+    background-color: #111b21 !important;
+    border-color: #1f2c33 !important;
+    color: #e9edef !important;
+}
+
+html.dark .omni-messages-stream,
 html.dark .bg-\[\#efeae2\] {
+    background-color: #0b141a !important;
+    background-image: radial-gradient(#1c2a33 1.1px, transparent 1.1px) !important;
+}
+
+html.dark .omni-chatview-footer-wa {
+    background-color: #111b21 !important;
+    border-top-color: #202c33 !important;
+}
+
+html.dark .omni-wa-input-pill {
+    background-color: #202c33 !important;
+    border-color: #2a3942 !important;
+}
+
+html.dark .omni-textarea-wa {
+    color: #e9edef !important;
+}
+
+html.dark .omni-bubble-incoming {
+    background-color: #202c33 !important;
+    color: #e9edef !important;
+    border-color: #2a3942 !important;
+}
+
+html.dark .omni-bubble-outgoing {
+    background-color: #005c4b !important;
+    color: #e9edef !important;
+    border-color: #02735e !important;
+}
+
+html.dark .omni-date-pill {
     background-color: #182229 !important;
-    background-image: radial-gradient(#2a3942 1px, transparent 1px) !important;
+    color: #94a3b8 !important;
+    border-color: #233138 !important;
+}
+
+/* Jaga kontras preview bubble WhatsApp Leads Customer */
+html.dark .bg-\[\#d9fdd3\] {
+    background-color: #005c4b !important;
+    border-color: #02735e !important;
 }
 
 html.dark .bg-\[\#d9fdd3\],
 html.dark .bg-\[\#d9fdd3\] * {
-    color: #0f172a !important;
-}
-
-html.dark .dcms-dropdown-menu {
-    scrollbar-color: #334155 transparent;
+    color: #e9edef !important;
 }
 
 html.dark .overflow-x-auto {
