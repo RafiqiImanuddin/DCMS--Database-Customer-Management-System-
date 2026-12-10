@@ -82,9 +82,9 @@
                 </div>
             </div>
 
-            <!-- Completion Alert Banner -->
+            <!-- Completion / Paused Alert Banner -->
             <div id="bp-completion-banner" class="hidden rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-center space-y-1">
-                <div class="text-sm font-black text-emerald-800 flex items-center justify-center gap-1.5">
+                <div id="bp-completion-title" class="text-sm font-black text-emerald-800 flex items-center justify-center gap-1.5">
                     <span>🎉 Broadcast WhatsApp Selesai!</span>
                 </div>
                 <p id="bp-completion-desc" class="text-xs text-emerald-700">Seluruh pesan dalam batch telah selesai diproses.</p>
@@ -92,13 +92,16 @@
         </div>
 
         <!-- Footer Buttons -->
-        <div class="flex items-center justify-between border-t border-slate-100 bg-slate-50/80 px-5 py-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-5 py-3.5">
             <div class="text-[11px] text-slate-500 flex items-center gap-1.5">
                 <svg class="size-3.5 text-amber-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
-                <span class="hidden sm:inline">Jangan tutup tab browser selama proses berlangsung.</span>
-                <span class="sm:hidden">Jangan tutup halaman.</span>
+                <span class="hidden sm:inline">Gunakan "Jeda & Simpan" bila ingin melanjutkan di lain waktu.</span>
+                <span class="sm:hidden">Bisa dijeda & dilanjutkan nanti.</span>
             </div>
             <div class="flex items-center gap-2">
+                <button type="button" id="bp-pause-btn" onclick="pauseBroadcastProcess()" class="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 shadow-2xs transition">
+                    ⏸ Jeda & Simpan
+                </button>
                 <button type="button" id="bp-cancel-btn" onclick="cancelBroadcastProcess()" class="rounded-xl border border-rose-200 bg-white px-3.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 shadow-2xs transition">
                     Hentikan
                 </button>
@@ -116,10 +119,36 @@
 <script>
 let isBroadcastRunning = false;
 let shouldStopBroadcast = false;
+let shouldPauseBroadcast = false;
 let currentBatchId = null;
 let currentBroadcastTargets = [];
+let activeSleepAbort = null;
 
-function openBroadcastProgressModal(totalCount, batchTitle) {
+function interruptActiveBroadcastWait() {
+    if (typeof activeSleepAbort === 'function') {
+        activeSleepAbort();
+        activeSleepAbort = null;
+    }
+}
+
+function waitInterruptibleSecond() {
+    return new Promise((resolve) => {
+        if (shouldStopBroadcast || shouldPauseBroadcast) {
+            resolve();
+            return;
+        }
+        const timer = setTimeout(() => {
+            activeSleepAbort = null;
+            resolve();
+        }, 1000);
+        activeSleepAbort = () => {
+            clearTimeout(timer);
+            resolve();
+        };
+    });
+}
+
+function openBroadcastProgressModal(totalCount, batchTitle, initialSent = 0, initialFailed = 0) {
     const modal = document.getElementById('broadcast-progress-modal');
     if (!modal) return;
 
@@ -130,23 +159,39 @@ function openBroadcastProgressModal(totalCount, batchTitle) {
     document.getElementById('bp-modal-title').textContent = batchTitle || 'Broadcast WhatsApp';
     document.getElementById('bp-modal-subtitle').textContent = `Memproses pengiriman ke ${totalCount} penerima...`;
     document.getElementById('bp-stat-total').textContent = totalCount;
-    document.getElementById('bp-stat-sent').textContent = '0';
-    document.getElementById('bp-stat-failed').textContent = '0';
+    document.getElementById('bp-stat-sent').textContent = initialSent;
+    document.getElementById('bp-stat-failed').textContent = initialFailed;
 
-    updateBpProgressBar(0, totalCount, 0);
+    const doneSoFar = initialSent + initialFailed;
+    const initialPct = totalCount > 0 ? Math.round((doneSoFar / totalCount) * 100) : 0;
+    updateBpProgressBar(doneSoFar, totalCount, initialPct);
 
     const completion = document.getElementById('bp-completion-banner');
-    if (completion) completion.classList.add('hidden');
+    if (completion) {
+        completion.classList.add('hidden');
+        completion.className = 'hidden rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-center space-y-1';
+    }
 
     const doneBtn = document.getElementById('bp-done-btn');
-    if (doneBtn) doneBtn.classList.add('hidden');
+    if (doneBtn) {
+        doneBtn.classList.add('hidden');
+        doneBtn.textContent = 'Selesai & Muat Ulang';
+    }
 
     const reportBtn = document.getElementById('bp-report-btn');
     if (reportBtn) reportBtn.classList.add('hidden');
 
+    const pauseBtn = document.getElementById('bp-pause-btn');
+    if (pauseBtn) {
+        pauseBtn.classList.remove('hidden');
+        pauseBtn.disabled = false;
+        pauseBtn.textContent = '⏸ Jeda & Simpan';
+    }
+
     const cancelBtn = document.getElementById('bp-cancel-btn');
     if (cancelBtn) {
         cancelBtn.classList.remove('hidden');
+        cancelBtn.disabled = false;
         cancelBtn.textContent = 'Hentikan';
         cancelBtn.className = 'rounded-xl border border-rose-200 bg-white px-3.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 shadow-2xs transition';
         cancelBtn.onclick = cancelBroadcastProcess;
@@ -218,6 +263,16 @@ function updateBpStatus(mainText, descText, state = 'loading') {
             icon.className = 'size-4 text-emerald-600';
             icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" stroke="currentColor" d="M4.5 12.75l6 6 9-13.5"></path>';
         }
+    } else if (state === 'paused') {
+        box.className = 'rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 flex items-start gap-3 transition';
+        if (main) main.className = 'text-xs font-bold text-amber-950 truncate';
+        if (desc) desc.className = 'text-[11px] text-amber-800 mt-0.5 leading-relaxed';
+        if (badge) badge.className = 'inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800';
+        if (badgeText) badgeText.textContent = 'Dijeda';
+        if (icon) {
+            icon.className = 'size-4 text-amber-600';
+            icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" stroke="currentColor" d="M15.75 5.25v13.5m-7.5-13.5v13.5"></path>';
+        }
     } else if (state === 'error') {
         box.className = 'rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 flex items-start gap-3 transition';
         if (main) main.className = 'text-xs font-bold text-rose-950 truncate';
@@ -254,11 +309,27 @@ function appendBpLog(text) {
     log.scrollTop = log.scrollHeight;
 }
 
+function pauseBroadcastProcess() {
+    if (!currentBatchId) return;
+    if (confirm('Jeda pengiriman sekarang? Sisa penerima akan disimpan agar dapat dilanjutkan di lain waktu.')) {
+        shouldPauseBroadcast = true;
+        const pauseBtn = document.getElementById('bp-pause-btn');
+        if (pauseBtn) {
+            pauseBtn.disabled = true;
+            pauseBtn.textContent = 'Menjeda...';
+        }
+        interruptActiveBroadcastWait();
+        appendBpLog('[Perintah] Menjeda broadcast & menyimpan sisa antrean...');
+        updateBpStatus('Menjeda Broadcast...', 'Menyimpan progres agar dapat dilanjutkan lain waktu...', 'paused');
+    }
+}
+
 function cancelBroadcastProcess() {
-    if (confirm('Apakah Anda yakin ingin menghentikan sisa pengiriman broadcast ini? Pesan yang sudah terkirim tetap tersimpan.')) {
+    if (confirm('Apakah Anda yakin ingin menghentikan permanen sisa pengiriman broadcast ini? Pesan yang sudah terkirim tetap tersimpan.')) {
         shouldStopBroadcast = true;
-        appendBpLog('[Perintah] Menghentikan pengiriman setelah pesan ini selesai...');
-        updateBpStatus('Menghentikan...', 'Menyelesaikan antrean saat ini sebelum berhenti aman...', 'error');
+        interruptActiveBroadcastWait();
+        appendBpLog('[Perintah] Menghentikan pengiriman secara permanen...');
+        updateBpStatus('Menghentikan...', 'Menyelesaikan status batch sebelum berhenti...', 'error');
     }
 }
 
@@ -270,32 +341,378 @@ function finishAndReloadLeads() {
 function handleBeforeUnload(e) {
     if (isBroadcastRunning) {
         e.preventDefault();
-        e.returnValue = 'Broadcast sedang berlangsung. Menutup halaman akan membatalkan sisa pengiriman pesan.';
+        e.returnValue = 'Broadcast sedang berlangsung. Jeda terlebih dahulu jika ingin melanjutkan nanti.';
         return e.returnValue;
     }
 }
 
 function showBroadcastCompletion(data) {
     const banner = document.getElementById('bp-completion-banner');
+    const titleEl = document.getElementById('bp-completion-title');
     const desc = document.getElementById('bp-completion-desc');
     const doneBtn = document.getElementById('bp-done-btn');
     const reportBtn = document.getElementById('bp-report-btn');
     const cancelBtn = document.getElementById('bp-cancel-btn');
+    const pauseBtn = document.getElementById('bp-pause-btn');
 
-    if (banner) banner.classList.remove('hidden');
+    if (banner) {
+        banner.className = 'rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-center space-y-1';
+    }
+    if (titleEl) {
+        titleEl.className = 'text-sm font-black text-emerald-800 flex items-center justify-center gap-1.5';
+        titleEl.innerHTML = '<span>🎉 Broadcast WhatsApp Selesai!</span>';
+    }
     if (desc) {
+        desc.className = 'text-xs text-emerald-700';
         const batch = data.batch || {};
         desc.textContent = `Berhasil mengirim ${batch.total_sent || 0} dari ${batch.total_recipients || 0} pesan (Rasio: ${batch.delivery_rate || 0}%).`;
     }
 
-    if (doneBtn) doneBtn.classList.remove('hidden');
+    if (doneBtn) {
+        doneBtn.classList.remove('hidden');
+        doneBtn.textContent = 'Selesai & Muat Ulang';
+    }
     if (reportBtn) {
         if (data.detail_url) reportBtn.href = data.detail_url;
         reportBtn.classList.remove('hidden');
     }
     if (cancelBtn) cancelBtn.classList.add('hidden');
+    if (pauseBtn) pauseBtn.classList.add('hidden');
 
     updateBpStatus('Broadcast Selesai', 'Seluruh data tersimpan ke Laporan Broadcast.', 'completed');
     appendBpLog('[SELESAI] Seluruh tahapan broadcast telah tuntas.');
+}
+
+function showBroadcastPaused(data) {
+    const banner = document.getElementById('bp-completion-banner');
+    const titleEl = document.getElementById('bp-completion-title');
+    const desc = document.getElementById('bp-completion-desc');
+    const doneBtn = document.getElementById('bp-done-btn');
+    const reportBtn = document.getElementById('bp-report-btn');
+    const cancelBtn = document.getElementById('bp-cancel-btn');
+    const pauseBtn = document.getElementById('bp-pause-btn');
+
+    const batch = data.batch || {};
+    const remainingCount = data.remaining_count ?? 0;
+
+    if (banner) {
+        banner.className = 'rounded-xl border border-amber-300 bg-amber-50 p-4 text-center space-y-1';
+    }
+    if (titleEl) {
+        titleEl.className = 'text-sm font-black text-amber-900 flex items-center justify-center gap-1.5';
+        titleEl.innerHTML = '<span>⏸️ Broadcast Dijeda & Disimpan</span>';
+    }
+    if (desc) {
+        desc.className = 'text-xs text-amber-800';
+        desc.textContent = `Terkirim ${batch.total_sent || 0} dari ${batch.total_recipients || 0} pesan. Tersisa ${remainingCount} penerima — dapat dilanjutkan kapan saja dari Laporan Broadcast atau Leads Customer.`;
+    }
+
+    if (doneBtn) {
+        doneBtn.classList.remove('hidden');
+        doneBtn.textContent = 'Tutup & Muat Ulang';
+    }
+    if (reportBtn) {
+        if (data.detail_url) reportBtn.href = data.detail_url;
+        reportBtn.classList.remove('hidden');
+    }
+    if (cancelBtn) cancelBtn.classList.add('hidden');
+    if (pauseBtn) pauseBtn.classList.add('hidden');
+
+    updateBpStatus('Broadcast Dijeda', `Sisa ${remainingCount} penerima tersimpan. Anda dapat menutup halaman dan melanjutkannya nanti.`, 'paused');
+    appendBpLog(`[DIJEDA] Progres tersimpan. Sisa ${remainingCount} kontak siap dilanjutkan lain waktu.`);
+}
+
+async function startBroadcastBatchFromFormData(formData, opts = {}) {
+    const totalCount = opts.totalCount || 0;
+    const title = opts.title || 'Broadcast WhatsApp';
+    const gatewayTarget = opts.gatewayTarget || 'broadcast';
+    const redirectTo = opts.redirectTo || 'leads.index';
+    const predictionIds = opts.predictionIds || [];
+
+    openBroadcastProgressModal(totalCount, title);
+    isBroadcastRunning = true;
+    shouldStopBroadcast = false;
+    shouldPauseBroadcast = false;
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    try {
+        appendBpLog(`[Sistem] Menyiapkan antrean broadcast untuk ${totalCount} kontak target...`);
+        updateBpStatus('Menyiapkan batch...', 'Mengunggah lampiran gambar dan memvalidasi kuota broadcast...', 'loading');
+
+        const initRes = await fetch("{{ route('broadcasts.init_batch') }}", {
+            method: 'POST',
+            body: formData,
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            }
+        });
+
+        const initData = await initRes.json();
+        if (!initRes.ok || !initData.success) {
+            throw new Error(initData.message || 'Gagal menginisialisasi batch broadcast.');
+        }
+
+        await executeBroadcastTargetsLoop({
+            batchId: initData.batch_id,
+            batchTitle: initData.batch_title || title,
+            totalRecipients: initData.total || (initData.targets ? initData.targets.length : totalCount),
+            alreadySent: 0,
+            alreadyFailed: 0,
+            delayMin: initData.delay_min || 5,
+            delayMax: initData.delay_max || 15,
+            batchSize: initData.batch_size || 20,
+            batchCooldown: initData.batch_cooldown || 30,
+            targets: initData.targets || [],
+            gatewayTarget: initData.gateway_target || gatewayTarget,
+            redirectTo: initData.redirect_to || redirectTo,
+            predictionIds: predictionIds,
+            isResume: false
+        });
+    } catch (err) {
+        handleBroadcastRunError(err);
+    } finally {
+        isBroadcastRunning = false;
+        activeSleepAbort = null;
+        window.removeEventListener('beforeunload', handleBeforeUnload);
+    }
+}
+
+async function resumeBroadcastBatch(batchId) {
+    if (isBroadcastRunning) {
+        alert('Ada proses broadcast lain yang sedang berjalan.');
+        return;
+    }
+
+    openBroadcastProgressModal(0, 'Memuat Batch Dijeda...');
+    isBroadcastRunning = true;
+    shouldStopBroadcast = false;
+    shouldPauseBroadcast = false;
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    try {
+        appendBpLog(`[Sistem] Memuat sisa antrean untuk Batch #${batchId}...`);
+        updateBpStatus('Memuat antrean tersimpan...', 'Memeriksa sisa penerima dan validasi kuota broadcast...', 'loading');
+
+        const resumeUrl = "{{ url('/broadcasts/batches') }}/" + encodeURIComponent(batchId) + "/resume-data";
+        const res = await fetch(resumeUrl, {
+            method: 'GET',
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            }
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.message || 'Gagal memuat batch yang dijeda.');
+        }
+
+        await executeBroadcastTargetsLoop({
+            batchId: data.batch_id,
+            batchTitle: data.batch_title,
+            totalRecipients: data.total_recipients,
+            alreadySent: data.already_sent || 0,
+            alreadyFailed: data.already_failed || 0,
+            delayMin: data.delay_min || 5,
+            delayMax: data.delay_max || 15,
+            batchSize: data.batch_size || 20,
+            batchCooldown: data.batch_cooldown || 30,
+            targets: data.targets || [],
+            gatewayTarget: data.gateway_target || 'broadcast',
+            redirectTo: data.redirect_to || 'leads.index',
+            predictionIds: (data.targets || []).map(t => t.id),
+            isResume: true
+        });
+    } catch (err) {
+        handleBroadcastRunError(err);
+    } finally {
+        isBroadcastRunning = false;
+        activeSleepAbort = null;
+        window.removeEventListener('beforeunload', handleBeforeUnload);
+    }
+}
+
+async function executeBroadcastTargetsLoop(cfg) {
+    currentBatchId = cfg.batchId;
+    currentBroadcastTargets = cfg.targets || [];
+
+    const totalRecipients = cfg.totalRecipients || currentBroadcastTargets.length;
+    const remainingTargets = currentBroadcastTargets.length;
+    const delayMin = cfg.delayMin || 5;
+    const delayMax = cfg.delayMax || 15;
+    const batchSize = cfg.batchSize || 20;
+    const batchCooldown = cfg.batchCooldown || 30;
+    const gatewayTarget = cfg.gatewayTarget || 'broadcast';
+    const redirectTo = cfg.redirectTo || 'leads.index';
+
+    let sentSuccessCount = cfg.alreadySent || 0;
+    let sentFailedCount = cfg.alreadyFailed || 0;
+    let processedSoFar = sentSuccessCount + sentFailedCount;
+    let processedInCurrentGroup = 0;
+
+    document.getElementById('bp-modal-title').textContent = cfg.batchTitle || 'BROADCAST BATCH';
+    document.getElementById('bp-modal-subtitle').textContent = `Memproses pengiriman ke ${totalRecipients} penerima...`;
+    document.getElementById('bp-stat-total').textContent = totalRecipients;
+    document.getElementById('bp-stat-sent').textContent = sentSuccessCount;
+    document.getElementById('bp-stat-failed').textContent = sentFailedCount;
+    updateBpProgressBar(processedSoFar, totalRecipients, totalRecipients > 0 ? Math.round((processedSoFar / totalRecipients) * 100) : 0);
+
+    if (cfg.isResume) {
+        appendBpLog(`[Lanjut] Batch #${currentBatchId} dilanjutkan. Sudah diproses: ${processedSoFar}/${totalRecipients}, sisa: ${remainingTargets} kontak.`);
+    } else {
+        appendBpLog(`[Sukses] Batch #${currentBatchId} dibuat. Total: ${totalRecipients} kontak. Jeda anti-banned: ${delayMin}-${delayMax} detik.`);
+    }
+
+    for (let i = 0; i < remainingTargets; i++) {
+        if (shouldPauseBroadcast || shouldStopBroadcast) {
+            appendBpLog(shouldPauseBroadcast
+                ? `[Dijeda] Pengiriman dijeda oleh pengguna pada antrean tersisa ke-${i + 1}.`
+                : `[Dihentikan] Broadcast dihentikan oleh pengguna pada antrean tersisa ke-${i + 1}.`);
+            break;
+        }
+
+        const target = currentBroadcastTargets[i];
+        const currentNumber = processedSoFar + i + 1;
+
+        updateBpStatus(
+            `Mengirim pesan (${currentNumber}/${totalRecipients})...`,
+            `Target: ${target.customer_name} (${target.phone})`,
+            'sending'
+        );
+        appendBpLog(`[Mengirim ${currentNumber}/${totalRecipients}] Ke ${target.customer_name} (${target.phone})...`);
+
+        try {
+            const itemRes = await fetch("{{ route('broadcasts.send_item') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({
+                    batch_id: currentBatchId,
+                    prediction_id: target.id,
+                    gateway_target: gatewayTarget
+                })
+            });
+
+            const rawText = await itemRes.text();
+            let itemData = {};
+            try {
+                itemData = rawText ? JSON.parse(rawText) : {};
+            } catch (parseErr) {
+                itemData = { message: `HTTP ${itemRes.status}: Respons server bukan JSON (${rawText.slice(0, 120)})` };
+            }
+
+            if (itemRes.ok && itemData.success && itemData.status === 'sent') {
+                sentSuccessCount++;
+                appendBpLog(`  ✅ Berhasil terkirim ke ${target.phone}`);
+            } else {
+                sentFailedCount++;
+                const errErrors = itemData.errors ? Object.values(itemData.errors).flat().join(', ') : '';
+                const reason = itemData.provider_response
+                    || itemData.message
+                    || errErrors
+                    || (itemData.status === 'logged' ? 'Tersimpan tanpa nomor HP' : `Gagal terkirim (HTTP ${itemRes.status})`);
+                appendBpLog(`  ❌ Gagal: ${reason}`);
+            }
+        } catch (itemErr) {
+            sentFailedCount++;
+            appendBpLog(`  ❌ Gagal: ${itemErr.message}`);
+        }
+
+        const totalProcessedNow = sentSuccessCount + sentFailedCount;
+        document.getElementById('bp-stat-sent').textContent = sentSuccessCount;
+        document.getElementById('bp-stat-failed').textContent = sentFailedCount;
+        const percent = totalRecipients > 0 ? Math.round((totalProcessedNow / totalRecipients) * 100) : 100;
+        updateBpProgressBar(totalProcessedNow, totalRecipients, percent);
+
+        processedInCurrentGroup++;
+
+        if (i < remainingTargets - 1 && !shouldStopBroadcast && !shouldPauseBroadcast) {
+            let waitSeconds = Math.floor(Math.random() * (delayMax - delayMin + 1)) + delayMin;
+            let isCooldown = false;
+            if (batchSize > 0 && processedInCurrentGroup >= batchSize && batchCooldown > 0) {
+                waitSeconds = batchCooldown;
+                processedInCurrentGroup = 0;
+                isCooldown = true;
+            }
+
+            const delayLabel = isCooldown ? `Jeda Cooldown Batch (${batchCooldown}s)` : `Jeda Aman Anti-Banned (${waitSeconds}s)`;
+            appendBpLog(`  ⏳ ${delayLabel}...`);
+
+            for (let sec = waitSeconds; sec > 0; sec--) {
+                if (shouldStopBroadcast || shouldPauseBroadcast) break;
+                updateBpStatus(
+                    `Jeda Anti-Banned: ${sec} detik...`,
+                    `Menjaga interval aman ${delayMin}-${delayMax} detik agar nomor WhatsApp tidak diblokir (${sec}s tersisa)`,
+                    'delay'
+                );
+                await waitInterruptibleSecond();
+            }
+        }
+    }
+
+    if (shouldPauseBroadcast) {
+        updateBpStatus('Menyimpan jeda batch...', 'Menyimpan sisa target agar bisa dilanjutkan kapan saja...', 'paused');
+        const pauseRes = await fetch("{{ route('broadcasts.pause_batch') }}", {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            body: JSON.stringify({
+                batch_id: currentBatchId,
+                redirect_to: redirectTo
+            })
+        });
+        const pauseData = await pauseRes.json();
+        if (!pauseRes.ok || !pauseData.success) {
+            throw new Error(pauseData.message || 'Gagal menjeda batch broadcast.');
+        }
+        showBroadcastPaused(pauseData);
+        return;
+    }
+
+    updateBpStatus('Menyelesaikan batch...', 'Menyimpan laporan akhir...', 'loading');
+    appendBpLog('[Selesai] Memperbarui laporan broadcast...');
+
+    const finishRes = await fetch("{{ route('broadcasts.finish_batch') }}", {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}',
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept': 'application/json'
+        },
+        body: JSON.stringify({
+            batch_id: currentBatchId,
+            prediction_ids: cfg.predictionIds || [],
+            redirect_to: redirectTo,
+            stopped: !!shouldStopBroadcast
+        })
+    });
+
+    const finishData = await finishRes.json();
+    showBroadcastCompletion(finishData);
+}
+
+function handleBroadcastRunError(err) {
+    console.error('Broadcast error:', err);
+    updateBpStatus('Terjadi Kendala', err.message, 'error');
+    appendBpLog(`[ERROR] ${err.message}`);
+    alert('Terjadi kendala saat broadcast: ' + err.message);
+    const pauseBtn = document.getElementById('bp-pause-btn');
+    if (pauseBtn) pauseBtn.classList.add('hidden');
+    const cancelBtn = document.getElementById('bp-cancel-btn');
+    if (cancelBtn) {
+        cancelBtn.textContent = 'Tutup';
+        cancelBtn.className = 'rounded-xl bg-slate-800 text-white px-3.5 py-1.5 text-xs font-bold transition';
+        cancelBtn.onclick = closeBroadcastProgressModal;
+    }
 }
 </script>

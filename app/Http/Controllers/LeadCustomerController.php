@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\BroadcastBatch;
 use App\Models\BroadcastTemplate;
 use App\Models\LeadCustomer;
 use App\Models\RepeatOrderPrediction;
@@ -24,9 +25,17 @@ class LeadCustomerController extends Controller
         $primaryStatus = $watzap->getBaileysStatus();
         $broadcastStatus = $watzap->getBaileysBroadcastStatus();
 
+        $pausedBatches = BroadcastBatch::query()
+            ->when(! $request->user()?->isSuperAdmin(), fn (Builder $q) => $q->where('user_id', $request->user()?->id))
+            ->where('status', 'paused')
+            ->latest('sent_at')
+            ->limit(5)
+            ->get();
+
         return view('leads.index', [
             'leads' => $query->latest('assigned_at')->paginate(20)->withQueryString(),
             'templates' => BroadcastTemplate::orderBy('id')->get(),
+            'pausedBatches' => $pausedBatches,
             'primaryGateway' => [
                 'enabled' => $watzap->isBaileysEnabled(),
                 'online' => ! empty($primaryStatus['online']),

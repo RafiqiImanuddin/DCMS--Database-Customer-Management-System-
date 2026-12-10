@@ -88,6 +88,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/broadcasts', [BroadcastReportController::class, 'index'])->name('broadcasts.index');
     Route::get('/broadcasts/download', [BroadcastReportController::class, 'download'])->name('broadcasts.download');
     Route::get('/broadcasts/batches/{batch}', [BroadcastReportController::class, 'showBatch'])->name('broadcasts.batches.show');
+    Route::get('/broadcasts/batches/{batch}/resume-data', [BroadcastReportController::class, 'resumeBatchData'])->name('broadcasts.batches.resume_data');
     Route::get('/broadcasts/batches/{batch}/download', [BroadcastReportController::class, 'downloadBatch'])->name('broadcasts.batches.download');
 
     // Menu Pricelist & Skema Gadget (Superadmin View-Only)
@@ -99,6 +100,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/broadcasts/bulk', [BroadcastReportController::class, 'bulkStore'])->name('broadcasts.bulk');
     Route::post('/broadcasts/init-batch', [BroadcastReportController::class, 'initBatch'])->name('broadcasts.init_batch');
     Route::post('/broadcasts/send-item', [BroadcastReportController::class, 'sendItem'])->name('broadcasts.send_item');
+    Route::post('/broadcasts/pause-batch', [BroadcastReportController::class, 'pauseBatch'])->name('broadcasts.pause_batch');
     Route::post('/broadcasts/finish-batch', [BroadcastReportController::class, 'finishBatch'])->name('broadcasts.finish_batch');
     Route::post('/broadcasts/settings', [BroadcastReportController::class, 'updateSettings'])->name('broadcasts.settings.update');
     Route::post('/broadcasts/reset-cycle', [BroadcastReportController::class, 'resetCycle'])->name('broadcasts.reset-cycle');

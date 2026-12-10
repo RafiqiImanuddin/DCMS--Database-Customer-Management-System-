@@ -137,6 +137,7 @@
                 <option value="">Semua Status</option>
                 @if($tab !== 'all')
                     <option value="completed" @selected(request('status') === 'completed')>Completed</option>
+                    <option value="paused" @selected(request('status') === 'paused')>Dijeda (Paused)</option>
                     <option value="failed" @selected(request('status') === 'failed')>Failed</option>
                     <option value="processing" @selected(request('status') === 'processing')>Processing</option>
                 @else
@@ -226,18 +227,31 @@
                                 <span class="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700">
                                     Completed
                                 </span>
+                            @elseif($batch->status === 'paused')
+                                <span class="inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
+                                    Dijeda
+                                </span>
                             @elseif($batch->status === 'failed')
                                 <span class="inline-flex rounded-full bg-red-100 px-3 py-1 text-xs font-bold text-red-700">
                                     Failed
                                 </span>
                             @else
-                                <span class="inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-700">
+                                <span class="inline-flex rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-700">
                                     {{ ucfirst($batch->status) }}
                                 </span>
                             @endif
                         </td>
                         <td class="px-4 py-4 text-right whitespace-nowrap">
                             <div class="inline-flex items-center gap-1.5">
+                                @if(!\App\Support\DataMasker::isGuest() && $batch->status === 'paused' && !empty($batch->target_prediction_ids) && ($batch->total_sent + $batch->total_failed) < $batch->total_recipients)
+                                    <button type="button"
+                                        onclick="resumeBroadcastBatch({{ $batch->id }})"
+                                        class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow-2xs hover:bg-emerald-500 transition"
+                                        title="Lanjutkan pengiriman batch yang dijeda">
+                                        <svg class="size-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z"/></svg>
+                                        Lanjutkan
+                                    </button>
+                                @endif
                                 <a href="{{ route('broadcasts.batches.show', $batch) }}" 
                                    onclick="return handleBatchClick(event, {{ $batch->id }})" 
                                    class="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50/70 px-2.5 py-1 text-xs font-bold text-purple-700 shadow-2xs hover:bg-purple-100 hover:border-purple-300 transition" 
@@ -714,6 +728,9 @@ function renderBatchDetailModal(data) {
         if (batch.status === 'completed' || batch.status === 'sent') {
             badge.innerText = 'Completed';
             badge.classList.add('bg-emerald-100', 'text-emerald-800');
+        } else if (batch.status === 'paused') {
+            badge.innerText = 'Dijeda (Paused)';
+            badge.classList.add('bg-amber-100', 'text-amber-800');
         } else if (batch.status === 'failed') {
             badge.innerText = 'Failed';
             badge.classList.add('bg-red-100', 'text-red-800');
@@ -1154,4 +1171,5 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 
+@include('broadcasts.partials.progress-modal')
 @endsection

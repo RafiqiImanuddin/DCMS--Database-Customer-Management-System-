@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\BroadcastBatch;
+use App\Models\LeadCustomer;
 use App\Models\RepeatOrderPrediction;
 use App\Models\Setting;
 use App\Models\User;
@@ -198,5 +200,181 @@ class LeadBroadcastGatewayTest extends TestCase
         $response->assertSee('Periode Cross-selling');
         $response->assertSee('Brand Terlaris');
         $response->assertSee('Prediksi Terdekat');
+    }
+
+    public function test_pause_and_resume_broadcast_batch_preserves_unsent_leads_and_resumes_remaining_targets(): void
+    {
+        $user = $this->createAdminUser();
+        $p1 = $this->createPrediction('081111111111');
+        $p2 = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'C002',
+            'customer_vendor_name' => 'Aulia',
+            'no_hp_customer' => '082222222222',
+            'item_code' => 'REALMEC63',
+            'dscription' => 'Realme C63',
+            'classification' => 'tinggi',
+        ]);
+
+        foreach ([$p1, $p2] as $pred) {
+            LeadCustomer::create([
+                'user_id' => $user->id,
+                'repeat_order_prediction_id' => $pred->id,
+                'customer_vendor_code' => $pred->customer_vendor_code,
+                'customer_vendor_name' => $pred->customer_vendor_name,
+                'no_hp_customer' => $pred->no_hp_customer,
+                'classification' => $pred->classification,
+                'item_code' => $pred->item_code,
+                'dscription' => $pred->dscription,
+                'status' => 'pending',
+                'assigned_at' => now(),
+            ]);
+        }
+
+        Setting::set('baileys_broadcast_enabled', '1');
+        Setting::set('baileys_broadcast_url', 'https://bot2.example.test');
+        Setting::set('baileys_broadcast_api_key', 'key2');
+
+        Http::fake([
+            'https://bot2.example.test/api/send-message' => Http::response([
+                'success' => true,
+                'message_id' => 'msg_pause_resume',
+            ], 200),
+        ]);
+
+        $initRes = $this->actingAs($user)->postJson(route('broadcasts.init_batch'), [
+            'title' => 'REALME CAMPAIGN',
+            'message' => 'Halo Kak {nama}',
+            'prediction_ids' => [$p1->id, $p2->id],
+            'gateway_target' => 'broadcast',
+            'redirect_to' => 'leads.index',
+        ]);
+        $initRes->assertOk()->assertJson(['success' => true, 'total' => 2]);
+        $batchId = (int) $initRes->json('batch_id');
+
+        $this->actingAs($user)->postJson(route('broadcasts.send_item'), [
+            'batch_id' => $batchId,
+            'prediction_id' => $p1->id,
+            'gateway_target' => 'broadcast',
+        ])->assertOk()->assertJson(['status' => 'sent']);
+
+        $pauseRes = $this->actingAs($user)->postJson(route('broadcasts.pause_batch'), [
+            'batch_id' => $batchId,
+            'redirect_to' => 'leads.index',
+        ]);
+        $pauseRes->assertOk()
+            ->assertJson([
+                'success' => true,
+                'remaining_count' => 1,
+                'batch' => ['status' => 'paused', 'total_sent' => 1, 'total_recipients' => 2],
+            ]);
+
+        $this->assertDatabaseMissing('lead_customers', ['repeat_order_prediction_id' => $p1->id]);
+        $this->assertDatabaseHas('lead_customers', ['repeat_order_prediction_id' => $p2->id]);
+
+        $this->followingRedirects()->actingAs($user)->get(route('leads.index'))
+            ->assertOk()
+            ->assertSee('Broadcast Dijeda')
+            ->assertSee('REALME CAMPAIGN')
+            ->assertSee('Lanjutkan');
+
+        $this->followingRedirects()->actingAs($user)->get(route('broadcasts.index', ['tab' => 'batches']))
+            ->assertOk()
+            ->assertSee('Dijeda')
+            ->assertSee('Lanjutkan');
+
+        $resumeRes = $this->actingAs($user)->getJson(route('broadcasts.batches.resume_data', $batchId));
+        $resumeRes->assertOk()
+            ->assertJson([
+                'success' => true,
+                'batch_id' => $batchId,
+                'already_sent' => 1,
+                'remaining_count' => 1,
+            ]);
+        $this->assertSame([$p2->id], array_column($resumeRes->json('targets'), 'id'));
+
+        $this->actingAs($user)->postJson(route('broadcasts.send_item'), [
+            'batch_id' => $batchId,
+            'prediction_id' => $p2->id,
+        ])->assertOk()->assertJson(['status' => 'sent']);
+
+        $finishRes = $this->actingAs($user)->postJson(route('broadcasts.finish_batch'), [
+            'batch_id' => $batchId,
+            'prediction_ids' => [$p2->id],
+            'redirect_to' => 'leads.index',
+            'stopped' => false,
+        ]);
+        $finishRes->assertOk()->assertJson([
+            'success' => true,
+            'batch' => ['status' => 'completed', 'total_sent' => 2, 'total_recipients' => 2],
+        ]);
+
+        $this->assertDatabaseMissing('lead_customers', ['repeat_order_prediction_id' => $p2->id]);
+    }
+
+    public function test_finish_batch_when_stopped_early_does_not_delete_unsent_leads(): void
+    {
+        $user = $this->createAdminUser();
+        $p1 = $this->createPrediction('083333333333');
+        $p2 = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'C003',
+            'customer_vendor_name' => 'Rizky',
+            'no_hp_customer' => '084444444444',
+            'item_code' => 'OPPOA3',
+            'dscription' => 'OPPO A3',
+            'classification' => 'tinggi',
+        ]);
+
+        foreach ([$p1, $p2] as $pred) {
+            LeadCustomer::create([
+                'user_id' => $user->id,
+                'repeat_order_prediction_id' => $pred->id,
+                'customer_vendor_code' => $pred->customer_vendor_code,
+                'customer_vendor_name' => $pred->customer_vendor_name,
+                'no_hp_customer' => $pred->no_hp_customer,
+                'classification' => $pred->classification,
+                'item_code' => $pred->item_code,
+                'dscription' => $pred->dscription,
+                'status' => 'pending',
+                'assigned_at' => now(),
+            ]);
+        }
+
+        Setting::set('baileys_broadcast_enabled', '1');
+        Setting::set('baileys_broadcast_url', 'https://bot2.example.test');
+        Setting::set('baileys_broadcast_api_key', 'key2');
+
+        Http::fake([
+            'https://bot2.example.test/api/send-message' => Http::response(['success' => true], 200),
+        ]);
+
+        $batch = BroadcastBatch::create([
+            'user_id' => $user->id,
+            'title' => 'STOP TEST',
+            'message' => 'Halo',
+            'target_prediction_ids' => [$p1->id, $p2->id],
+            'gateway_target' => 'broadcast',
+            'redirect_to' => 'leads.index',
+            'total_recipients' => 2,
+            'total_sent' => 0,
+            'total_failed' => 0,
+            'delivery_rate' => 0,
+            'status' => 'processing',
+            'sent_at' => now(),
+        ]);
+
+        $this->actingAs($user)->postJson(route('broadcasts.send_item'), [
+            'batch_id' => $batch->id,
+            'prediction_id' => $p1->id,
+        ])->assertOk();
+
+        $this->actingAs($user)->postJson(route('broadcasts.finish_batch'), [
+            'batch_id' => $batch->id,
+            'prediction_ids' => [$p1->id, $p2->id],
+            'redirect_to' => 'leads.index',
+            'stopped' => true,
+        ])->assertOk();
+
+        $this->assertDatabaseMissing('lead_customers', ['repeat_order_prediction_id' => $p1->id]);
+        $this->assertDatabaseHas('lead_customers', ['repeat_order_prediction_id' => $p2->id]);
     }
 }
