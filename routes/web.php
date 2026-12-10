@@ -79,6 +79,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/leads', [LeadCustomerController::class, 'index'])->name('leads.index');
     Route::post('/leads', [LeadCustomerController::class, 'store'])->name('leads.store');
     Route::delete('/leads/bulk', [LeadCustomerController::class, 'bulkDestroy'])->name('leads.bulkDestroy');
+    Route::delete('/leads/all', [LeadCustomerController::class, 'destroyAll'])->name('leads.destroyAll');
     Route::delete('/leads/{lead}', [LeadCustomerController::class, 'destroy'])->name('leads.destroy');
 
     // Fitur Broadcast, Template & Download

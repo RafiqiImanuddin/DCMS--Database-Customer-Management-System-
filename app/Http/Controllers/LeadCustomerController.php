@@ -199,7 +199,12 @@ class LeadCustomerController extends Controller
         }
 
         $customerName = $lead->customer_vendor_name ?: ($lead->customer_vendor_code ?: 'Lead');
+        $predictionId = $lead->repeat_order_prediction_id;
         $lead->delete();
+
+        if ($predictionId) {
+            $this->cleanupOrphanedManualPredictions([(int) $predictionId]);
+        }
 
         return redirect()->route('leads.index')->with(
             'success',
@@ -228,12 +233,51 @@ class LeadCustomerController extends Controller
             $query->whereIn('repeat_order_prediction_id', $validated['prediction_ids']);
         }
 
+        $predictionIds = (clone $query)
+            ->whereNotNull('repeat_order_prediction_id')
+            ->distinct()
+            ->pluck('repeat_order_prediction_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
         $count = $query->delete();
+        $this->cleanupOrphanedManualPredictions($predictionIds);
 
         return redirect()->route('leads.index')->with(
             'success',
             $count.' lead berhasil dihapus dan dikembalikan ke Master Customer.'
         );
+    }
+
+    /**
+     * Hapus semua data Leads Customer milik pengguna (atau seluruh data sesuai filter aktif saat ini).
+     */
+    public function destroyAll(Request $request): RedirectResponse
+    {
+        abort_if(
+            ! $request->user() || $request->user()->isGuest() || ! $request->user()->canAccessFeature('leads'),
+            403,
+            'Akses terbatas: Anda tidak memiliki izin untuk menghapus data Leads Customer.'
+        );
+
+        $query = $this->buildFilteredQuery($request);
+        $predictionIds = (clone $query)
+            ->reorder()
+            ->whereNotNull('repeat_order_prediction_id')
+            ->distinct()
+            ->pluck('repeat_order_prediction_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
+        $count = (clone $query)->delete();
+        $this->cleanupOrphanedManualPredictions($predictionIds);
+
+        $hasFilter = $request->filled('search') || $request->filled('classification') || $request->filled('phone_status');
+        $message = $count > 0
+            ? number_format($count, 0, ',', '.').($hasFilter ? ' lead sesuai filter' : ' seluruh data Leads Customer').' berhasil dihapus.'
+            : 'Tidak ada data Leads Customer yang cocok untuk dihapus.';
+
+        return redirect()->route('leads.index')->with($count > 0 ? 'success' : 'error', $message);
     }
 
     /**
@@ -667,5 +711,41 @@ class LeadCustomerController extends Controller
         }
 
         return $maxSeq + 1;
+    }
+
+    /**
+     * Bersihkan data prediksi dummy hasil input manual Leads Customer jika sudah tidak dirujuk lead atau laporan broadcast lain.
+     *
+     * @param  list<int>  $predictionIds
+     */
+    private function cleanupOrphanedManualPredictions(array $predictionIds): void
+    {
+        if ($predictionIds === []) {
+            return;
+        }
+
+        foreach (array_chunk(array_values(array_unique($predictionIds)), 400) as $chunk) {
+            RepeatOrderPrediction::query()
+                ->whereIn('id', $chunk)
+                ->whereNull('cross_selling_import_id')
+                ->where(function (Builder $q): void {
+                    $q->where('customer_vendor_code', 'like', 'LEAD-%')
+                        ->orWhere('customer_vendor_code', 'like', 'IN-%')
+                        ->orWhere('customer_vendor_code', 'like', 'INM-%')
+                        ->orWhere('customer_vendor_code', 'like', 'INP-%')
+                        ->orWhere('customer_vendor_code', 'like', 'INX-%');
+                })
+                ->whereNotExists(function ($sub): void {
+                    $sub->selectRaw('1')
+                        ->from('lead_customers')
+                        ->whereColumn('lead_customers.repeat_order_prediction_id', 'repeat_order_predictions.id');
+                })
+                ->whereNotExists(function ($sub): void {
+                    $sub->selectRaw('1')
+                        ->from('broadcast_reports')
+                        ->whereColumn('broadcast_reports.repeat_order_prediction_id', 'repeat_order_predictions.id');
+                })
+                ->delete();
+        }
     }
 }

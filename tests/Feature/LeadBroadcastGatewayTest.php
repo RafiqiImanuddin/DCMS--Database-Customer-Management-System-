@@ -1001,4 +1001,61 @@ class LeadBroadcastGatewayTest extends TestCase
             'phone' => '081234567890',
         ])->assertForbidden();
     }
+
+    public function test_destroy_all_leads_supports_filtered_and_full_deletion_across_pages(): void
+    {
+        $user = $this->createAdminUser();
+        $otherUser = User::factory()->create(['role' => 'superadmin']);
+
+        // Import 25 leads via bulk paste (spanning >1 page of 20)
+        $lines = [];
+        for ($i = 1; $i <= 25; $i++) {
+            $tag = $i <= 5 ? 'TargetHapus' : 'LeadBiasa';
+            $lines[] = "{$tag} {$i}, 08120000".str_pad((string) $i, 4, '0', STR_PAD_LEFT);
+        }
+
+        $this->actingAs($user)->post(route('leads.store'), [
+            'input_mode' => 'bulk',
+            'bulk_text' => implode("\n", $lines),
+        ])->assertRedirect(route('leads.index'));
+
+        // Lead milik user lain tidak boleh ikut terhapus
+        $otherPred = $this->createPrediction('628999888777');
+        LeadCustomer::create([
+            'user_id' => $otherUser->id,
+            'repeat_order_prediction_id' => $otherPred->id,
+            'customer_vendor_code' => $otherPred->customer_vendor_code,
+            'customer_vendor_name' => 'Milik Admin Lain',
+            'no_hp_customer' => $otherPred->no_hp_customer,
+            'classification' => 'tinggi',
+            'status' => 'follow_up',
+            'assigned_at' => now(),
+        ]);
+
+        // Cek UI tombol Hapus Semua muncul dengan total 25
+        $this->followingRedirects()->actingAs($user)->get(route('leads.index'))
+            ->assertOk()
+            ->assertSee('Hapus Semua');
+
+        // 1. Hapus semua sesuai filter aktif ("TargetHapus" -> 5 leads)
+        $this->actingAs($user)->delete(route('leads.destroyAll'), [
+            'search' => 'TargetHapus',
+        ])->assertRedirect(route('leads.index'));
+
+        $this->assertSame(20, LeadCustomer::where('user_id', $user->id)->count());
+
+        // 2. Hapus seluruh sisa 20 leads sekaligus (tanpa filter)
+        $this->actingAs($user)->delete(route('leads.destroyAll'))
+            ->assertRedirect(route('leads.index'));
+
+        $this->assertSame(0, LeadCustomer::where('user_id', $user->id)->count());
+        // Orphaned manual predictions dibersihkan agar tidak mengotori Master Customer
+        $this->assertSame(0, RepeatOrderPrediction::where('customer_vendor_code', 'like', 'INP-%')->count());
+        // Lead user lain tetap aman
+        $this->assertSame(1, LeadCustomer::where('user_id', $otherUser->id)->count());
+
+        // 3. Guest diblokir
+        $guest = User::factory()->create(['role' => 'guest']);
+        $this->actingAs($guest)->deleteJson(route('leads.destroyAll'))->assertForbidden();
+    }
 }

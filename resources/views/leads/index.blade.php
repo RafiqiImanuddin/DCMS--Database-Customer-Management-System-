@@ -265,11 +265,20 @@
         <div class="text-xs text-slate-500">
             Daftar lead siap follow up. Menghapus lead akan mengembalikannya ke Master Customer.
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             <button id="lead-bulk-delete-button" type="button" disabled onclick="confirmBulkDeleteLeads()" class="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 shadow-xs transition hover:border-rose-300 hover:bg-rose-100 hover:text-rose-800 disabled:cursor-not-allowed disabled:opacity-50">
                 <svg class="size-3.5 text-rose-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                 Hapus <span id="lead-bulk-delete-count">(0)</span> Lead Terpilih
             </button>
+            @if($leads->total() > 0 && (!auth()->check() || !auth()->user()->isGuest()))
+                @php
+                    $hasActiveLeadFilter = request()->filled('search') || request()->filled('classification') || request()->filled('phone_status');
+                @endphp
+                <button id="lead-delete-all-button" type="button" onclick="confirmDeleteAllLeads({{ (int) $leads->total() }}, {{ $hasActiveLeadFilter ? 'true' : 'false' }})" class="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700">
+                    <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                    {{ $hasActiveLeadFilter ? 'Hapus Semua Hasil Filter' : 'Hapus Semua' }} ({{ number_format($leads->total(), 0, ',', '.') }})
+                </button>
+            @endif
         </div>
     </div>
 
@@ -401,6 +410,14 @@
     @method('DELETE')
 </form>
 
+<form id="delete-all-leads-form" method="POST" action="{{ route('leads.destroyAll') }}" class="hidden">
+    @csrf
+    @method('DELETE')
+    <input type="hidden" name="search" value="{{ request('search') }}">
+    <input type="hidden" name="classification" value="{{ request('classification') }}">
+    <input type="hidden" name="phone_status" value="{{ request('phone_status') }}">
+</form>
+
 <div class="mt-4">{{ $leads->links() }}</div>
 
 @if(!auth()->check() || !auth()->user()->isGuest())
@@ -426,6 +443,27 @@ function confirmDeleteSingleLead(leadId, customerName) {
         const form = document.getElementById('single-delete-lead-form');
         form.action = `{{ url('/leads') }}/${leadId}`;
         form.submit();
+    }
+}
+
+function confirmDeleteAllLeads(totalCount, hasFilter) {
+    const scopeLabel = hasFilter ? 'sesuai filter aktif saat ini' : 'pada seluruh daftar Leads Customer';
+    const submitDeleteAll = () => {
+        const form = document.getElementById('delete-all-leads-form');
+        if (form) form.submit();
+    };
+
+    if (typeof openConfirmModal === 'function') {
+        openConfirmModal({
+            title: hasFilter ? 'Hapus Semua Hasil Filter' : 'Hapus Semua Leads Customer',
+            message: `Sebanyak ${totalCount.toLocaleString('id-ID')} data lead ${scopeLabel} akan dihapus sekaligus dari antrean follow up. Data transaksi Master Customer dan riwayat Laporan Broadcast tetap aman.`,
+            itemName: `${totalCount.toLocaleString('id-ID')} Leads Customer`,
+            confirmText: 'Ya, Hapus Semua',
+            type: 'danger',
+            onConfirm: submitDeleteAll
+        });
+    } else {
+        submitDeleteAll();
     }
 }
 
