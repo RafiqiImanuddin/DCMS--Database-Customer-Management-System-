@@ -1086,5 +1086,6 @@ class LeadBroadcastGatewayTest extends TestCase
         $pageRes = $this->followingRedirects()->actingAs($user)->get(route('workspace-sosmed.index', ['tab' => 4]));
         $pageRes->assertOk();
         $pageRes->assertDontSee('value="November-26" selected', false);
+        $pageRes->assertSee('id="dcms-theme-toggle"', false);
     }
 }

@@ -108,3 +108,163 @@
         scrollbar-width: thin;
     }
 }
+
+/* ============================================================================
+   DCMS GLOBAL DARK THEME (html.dark)
+   ============================================================================ */
+html.dark {
+    color-scheme: dark;
+    --bg-main: #0b1120;
+    --bg-card: #111827;
+    --bg-subtle: #1e293b;
+    --ink: #f1f5f9;
+    --ink-secondary: #cbd5e1;
+    --text-muted: #94a3b8;
+    --text-dim: #64748b;
+    --card-border: 1px solid #1e293b;
+}
+
+html.dark body,
+html.dark main {
+    background-color: #0b1120 !important;
+    color: #f1f5f9;
+}
+
+html.dark header {
+    background-color: rgba(15, 23, 42, 0.92) !important;
+    border-color: #1e293b !important;
+}
+
+html.dark .dcms-card,
+html.dark .bg-white,
+html.dark .bg-white\/95,
+html.dark .bg-white\/90 {
+    background-color: #111827 !important;
+    border-color: #1f2937 !important;
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-slate-50\/90,
+html.dark .bg-slate-50\/80,
+html.dark .bg-slate-50\/70,
+html.dark .bg-slate-50\/60 {
+    background-color: #0f172a !important;
+}
+
+html.dark .bg-slate-100,
+html.dark .bg-slate-100\/90 {
+    background-color: #1e293b !important;
+}
+
+html.dark .border-slate-100,
+html.dark .border-slate-200,
+html.dark .border-slate-200\/80,
+html.dark .border-slate-300,
+html.dark .border-slate-300\/80,
+html.dark .divide-slate-100 > :not(:last-child) {
+    border-color: #1f2937 !important;
+}
+
+html.dark .text-slate-900,
+html.dark .text-slate-950,
+html.dark .text-slate-800 {
+    color: #f1f5f9 !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-slate-600 {
+    color: #cbd5e1 !important;
+}
+
+html.dark .text-slate-500,
+html.dark .text-slate-400 {
+    color: #94a3b8 !important;
+}
+
+html.dark .dcms-input,
+html.dark select.dcms-input,
+html.dark .dcms-select,
+html.dark .modern-filter-select,
+html.dark .form-input-sm,
+html.dark .dcms-dropdown-trigger {
+    background-color: #0f172a !important;
+    border-color: #334155 !important;
+    color: #f1f5f9 !important;
+}
+
+html.dark select.dcms-input,
+html.dark .dcms-select,
+html.dark .modern-filter-select {
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2394a3b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+}
+
+html.dark .dcms-input::placeholder {
+    color: #64748b !important;
+}
+
+html.dark .dcms-dropdown-menu {
+    background-color: #111827 !important;
+    border-color: #334155 !important;
+    box-shadow: 0 20px 45px rgba(0, 0, 0, 0.65) !important;
+}
+
+html.dark .dcms-dropdown-item {
+    color: #cbd5e1 !important;
+}
+
+html.dark .dcms-dropdown-item:hover {
+    background-color: #1e293b !important;
+    color: #ffffff !important;
+}
+
+html.dark .dcms-dropdown-item[aria-selected="true"] {
+    background-color: rgba(37, 99, 235, 0.22) !important;
+    color: #93c5fd !important;
+}
+
+html.dark thead tr,
+html.dark table th {
+    background-color: #0f172a !important;
+    color: #94a3b8 !important;
+}
+
+html.dark tbody tr:hover {
+    background-color: rgba(30, 41, 59, 0.55) !important;
+}
+
+html.dark .hover\:bg-slate-50:hover,
+html.dark .hover\:bg-slate-100:hover,
+html.dark .hover\:bg-slate-50\/80:hover {
+    background-color: #1e293b !important;
+}
+
+html.dark #dcms-confirm-panel {
+    background-color: #111827 !important;
+    border-color: #1f2937 !important;
+}
+
+html.dark .bg-emerald-50\/60,
+html.dark .bg-emerald-50\/70,
+html.dark .bg-indigo-50\/40,
+html.dark .bg-amber-50\/90 {
+    background-color: rgba(15, 23, 42, 0.75) !important;
+}
+
+/* Jaga kontras preview chat WhatsApp tetap terang seperti asli WhatsApp */
+html.dark .bg-\[\#efeae2\] {
+    background-color: #182229 !important;
+    background-image: radial-gradient(#2a3942 1px, transparent 1px) !important;
+}
+
+html.dark .bg-\[\#d9fdd3\],
+html.dark .bg-\[\#d9fdd3\] * {
+    color: #0f172a !important;
+}
+
+html.dark .dcms-dropdown-menu {
+    scrollbar-color: #334155 transparent;
+}
+
+html.dark .overflow-x-auto {
+    scrollbar-color: #334155 transparent;
+}

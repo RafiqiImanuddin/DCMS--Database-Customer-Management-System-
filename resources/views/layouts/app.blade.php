@@ -17,6 +17,9 @@
                 if (localStorage.getItem('dcms_sidebar_collapsed') === '1' && window.innerWidth >= 768) {
                     document.documentElement.classList.add('sidebar-collapsed');
                 }
+                if (localStorage.getItem('dcms_theme') === 'dark') {
+                    document.documentElement.classList.add('dark');
+                }
             } catch (e) {}
         })();
     </script>
@@ -35,6 +38,11 @@
                         <div><div class="text-sm font-bold text-slate-900">@yield('title')</div><div class="hidden text-xs text-slate-400 sm:block">DCMS - SOSMED</div></div>
                     </div>
                     <div class="flex items-center gap-2 sm:gap-3">
+                        <button id="dcms-theme-toggle" type="button" onclick="window.toggleDcmsTheme && window.toggleDcmsTheme()" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 cursor-pointer" title="Ganti Tema (Light / Dark Mode)" aria-label="Ganti Tema Light atau Dark Mode">
+                            <svg id="dcms-theme-icon-moon" class="size-4 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"/></svg>
+                            <svg id="dcms-theme-icon-sun" class="hidden size-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"/></svg>
+                            <span id="dcms-theme-label" class="hidden sm:inline">Dark</span>
+                        </button>
                         <form method="POST" action="{{ route('logout') }}">
                             @csrf
                             <button class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 shadow-sm hover:border-slate-300 hover:bg-slate-50"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 17l5-5-5-5m5 5H3m11 9h4a3 3 0 0 0 3-3V6a3 3 0 0 0-3-3h-4"/></svg><span class="hidden sm:inline">Keluar</span></button>
@@ -437,6 +445,36 @@
         sanitizeBrowserUrl();
         document.addEventListener('DOMContentLoaded', sanitizeBrowserUrl);
         window.addEventListener('load', sanitizeBrowserUrl);
+    })();
+    </script>
+
+    {{-- DCMS Theme Switcher (Light / Dark Mode) --}}
+    <script>
+    (function () {
+        function syncThemeToggleUi() {
+            const isDark = document.documentElement.classList.contains('dark');
+            const sun = document.getElementById('dcms-theme-icon-sun');
+            const moon = document.getElementById('dcms-theme-icon-moon');
+            const label = document.getElementById('dcms-theme-label');
+
+            if (sun) sun.classList.toggle('hidden', !isDark);
+            if (moon) moon.classList.toggle('hidden', isDark);
+            if (label) label.textContent = isDark ? 'Light' : 'Dark';
+        }
+
+        window.toggleDcmsTheme = function () {
+            const isDark = document.documentElement.classList.toggle('dark');
+            try {
+                localStorage.setItem('dcms_theme', isDark ? 'dark' : 'light');
+            } catch (e) {}
+            syncThemeToggleUi();
+        };
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', syncThemeToggleUi);
+        } else {
+            syncThemeToggleUi();
+        }
     })();
     </script>
 
