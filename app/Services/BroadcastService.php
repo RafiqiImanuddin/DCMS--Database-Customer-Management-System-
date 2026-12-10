@@ -251,27 +251,39 @@ class BroadcastService
     }
 
     /**
-     * Process Spintax formatting: {option1|option2|option3}
-     * Randomly picks one variation for each block to make every sent message unique and prevent WhatsApp anti-spam bans.
+     * Process Spintax formatting: {option1|option2|option3}, including nested blocks.
+     * Randomly picks one variation for each block while keeping system placeholders intact.
      */
     public function processSpintax(string $text): string
     {
-        return (string) preg_replace_callback('/\{([^{}]+)\}/', function ($matches) {
-            $content = $matches[1];
-            // Skip recognized system variables
-            if (in_array(strtolower($content), ['nama', 'nama_pelanggan', 'item', 'kode'], true)) {
-                return '{'.$content.'}';
-            }
-            if (str_contains($content, '|')) {
-                $options = array_map('trim', explode('|', $content));
-                $filtered = array_filter($options, fn ($opt) => $opt !== '');
-                if (! empty($filtered)) {
-                    $keys = array_keys($filtered);
-                    return $filtered[$keys[array_rand($keys)]];
+        $maxPasses = 10;
+        for ($pass = 0; $pass < $maxPasses; $pass++) {
+            $replaced = false;
+            $next = (string) preg_replace_callback('/\{([^{}]+)\}/', function (array $matches) use (&$replaced): string {
+                $content = $matches[1];
+                if (in_array(strtolower($content), ['nama', 'nama_pelanggan', 'item', 'kode'], true)) {
+                    return '{'.$content.'}';
                 }
+                if (str_contains($content, '|')) {
+                    $options = array_map('trim', explode('|', $content));
+                    $filtered = array_values(array_filter($options, fn (string $opt): bool => $opt !== ''));
+                    if (! empty($filtered)) {
+                        $replaced = true;
+
+                        return $filtered[array_rand($filtered)];
+                    }
+                }
+
+                return $matches[0];
+            }, $text);
+
+            $text = $next;
+            if (! $replaced) {
+                break;
             }
-            return $matches[0];
-        }, $text);
+        }
+
+        return $text;
     }
 
     /**

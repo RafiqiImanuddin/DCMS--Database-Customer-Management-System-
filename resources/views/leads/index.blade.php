@@ -129,21 +129,13 @@
                     </div>
                 </div>
 
-                <div class="space-y-2">
-                    <div class="flex items-center justify-between">
-                        <label for="lead-bulk-message" class="text-xs font-bold uppercase tracking-wide text-slate-700">Isi Pesan Broadcast <span class="text-rose-500">*</span></label>
-                        <span class="text-[11px] text-slate-400">Maks. 2500 karakter</span>
-                    </div>
-                    <textarea id="lead-bulk-message" name="message" required maxlength="2500" rows="5" class="dcms-input text-xs leading-relaxed" placeholder="Halo Kak {nama}, terima kasih telah setia berbelanja di Gadgetmart. Kami punya penawaran spesial untuk produk {item}..."></textarea>
-                    
-                    <div class="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
-                        <span class="font-bold text-slate-700">Variabel:</span>
-                        <button type="button" onclick="insertLeadPlaceholder('{nama}')" class="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-700 hover:bg-brand-100 transition">{nama}</button>
-                        <button type="button" onclick="insertLeadPlaceholder('{item}')" class="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-700 hover:bg-brand-100 transition">{item}</button>
-                        <button type="button" onclick="insertLeadPlaceholder('{kode}')" class="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-700 hover:bg-brand-100 transition">{kode}</button>
-                        <span class="text-slate-400 text-[10px] ml-1">(Otomatis diganti sesuai data pelanggan yang dipilih)</span>
-                    </div>
-                </div>
+                @include('broadcasts.partials.content-variants-composer', [
+                    'prefix' => 'lead',
+                    'textareaId' => 'lead-bulk-message',
+                    'rows' => 5,
+                    'placeholder' => 'Halo {Kak|Kakak} {nama}, terima kasih telah setia berbelanja di Gadgetmart. Kami punya penawaran spesial untuk produk {item}...',
+                    'onInputCallback' => 'updateLeadMessagePreview',
+                ])
 
                 <!-- Bagian Lampiran Gambar -->
                 <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
@@ -170,14 +162,17 @@
 
             <!-- Kolom WhatsApp Live Message Preview (5 Kolom) -->
             <div class="lg:col-span-5 flex flex-col">
-                <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center justify-between mb-2 gap-2">
                     <span class="text-xs font-bold uppercase tracking-wide text-slate-700 flex items-center gap-1.5">
                         <span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
                         Live Preview Pesan WhatsApp
                     </span>
-                    <span id="preview-target-hint" class="text-[10px] font-bold text-emerald-800 bg-emerald-100/70 px-2.5 py-0.5 rounded-full truncate max-w-[170px]" title="Target pratinjau">
-                        Contoh: Budi Santoso
-                    </span>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="updateLeadMessagePreview()" class="rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-[10px] font-bold text-purple-700 hover:bg-purple-100 transition" title="Acak ulang hasil Spintext">🎲 Acak Spintext</button>
+                        <span id="preview-target-hint" class="text-[10px] font-bold text-emerald-800 bg-emerald-100/70 px-2.5 py-0.5 rounded-full truncate max-w-[150px]" title="Target pratinjau">
+                            Contoh: Budi Santoso
+                        </span>
+                    </div>
                 </div>
 
                 <!-- Frame WhatsApp Chat Display -->
@@ -449,14 +444,29 @@ function updateLeadMessagePreview() {
         }
     }
 
-    let raw = textarea && textarea.value ? textarea.value : 'Halo Kak {nama}, kami punya promo khusus untuk produk {item}...';
+    const activeTab = (window.__dcmsComposerState && window.__dcmsComposerState.activeTab['lead']) || 'A';
+    const activeTextarea = typeof getActiveVariantTextarea === 'function'
+        ? getActiveVariantTextarea('lead')
+        : document.getElementById('lead-bulk-message');
+    const primaryTextarea = document.getElementById('lead-bulk-message');
 
-    // Replace placeholders dynamically
+    let raw = activeTextarea && activeTextarea.value
+        ? activeTextarea.value
+        : (primaryTextarea && primaryTextarea.value ? primaryTextarea.value : 'Halo {Kak|Kakak} {nama}, kami punya promo khusus untuk produk {item}...');
+
+    if (typeof processClientSpintax === 'function') {
+        raw = processClientSpintax(raw);
+    }
+
     let rendered = raw
         .replaceAll('{nama}', sampleName)
         .replaceAll('{nama_pelanggan}', sampleName)
         .replaceAll('{item}', sampleItem)
         .replaceAll('{kode}', sampleCode);
+
+    if (targetHint && activeTab !== 'A' && activeTextarea && activeTextarea.value.trim() !== '') {
+        targetHint.textContent = `${targetHint.textContent} · Konten ${activeTab}`;
+    }
 
     bubbleText.textContent = rendered;
 
@@ -481,9 +491,14 @@ function applyLeadTemplate(select) {
         }
     }
 
-    const textarea = document.getElementById('lead-bulk-message');
+    const textarea = typeof getActiveVariantTextarea === 'function'
+        ? getActiveVariantTextarea('lead')
+        : document.getElementById('lead-bulk-message');
     if (textarea && message) {
         textarea.value = message;
+        if (typeof syncComposerVariantIndicators === 'function') {
+            syncComposerVariantIndicators('lead');
+        }
     }
 
     const imageUrlInput = document.getElementById('lead-template-image-url');
@@ -503,18 +518,6 @@ function applyLeadTemplate(select) {
         }
     }
 
-    updateLeadMessagePreview();
-}
-
-function insertLeadPlaceholder(placeholder) {
-    const textarea = document.getElementById('lead-bulk-message');
-    if (!textarea) return;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const text = textarea.value;
-    textarea.value = text.substring(0, start) + placeholder + text.substring(end);
-    textarea.selectionStart = textarea.selectionEnd = start + placeholder.length;
-    textarea.focus();
     updateLeadMessagePreview();
 }
 
@@ -599,9 +602,12 @@ async function startLeadBroadcastWithProgress() {
         return;
     }
 
-    const message = (document.getElementById('lead-bulk-message')?.value || '').trim();
+    const { primary: message, variants: extraVariants } = typeof getBroadcastVariantMessages === 'function'
+        ? getBroadcastVariantMessages('lead')
+        : { primary: (document.getElementById('lead-bulk-message')?.value || '').trim(), variants: [] };
     if (!message) {
-        alert('Silakan masukkan isi pesan broadcast terlebih dahulu.');
+        alert('Silakan masukkan isi pesan broadcast (Konten A) terlebih dahulu.');
+        if (typeof switchBroadcastVariantTab === 'function') switchBroadcastVariantTab('lead', 'A');
         document.getElementById('lead-bulk-message')?.focus();
         return;
     }
@@ -612,7 +618,8 @@ async function startLeadBroadcastWithProgress() {
     const imageUrlInput = document.getElementById('lead-template-image-url');
 
     const count = predictionIds.length;
-    if (!confirm(`Mulai pengiriman broadcast ke ${count} pelanggan terpilih? Progres pengiriman akan ditampilkan langsung secara real-time.`)) {
+    const variantSummary = extraVariants.length > 0 ? ` menggunakan rotasi ${1 + extraVariants.length} konten (A/B/C)` : '';
+    if (!confirm(`Mulai pengiriman broadcast ke ${count} pelanggan terpilih${variantSummary}? Progres pengiriman akan ditampilkan langsung secara real-time.`)) {
         return;
     }
 
@@ -622,6 +629,7 @@ async function startLeadBroadcastWithProgress() {
     formData.append('gateway_target', gatewayTarget);
     formData.append('redirect_to', 'leads.index');
     formData.append('message', message);
+    extraVariants.forEach(v => formData.append('message_variants[]', v));
     predictionIds.forEach(id => formData.append('prediction_ids[]', id));
 
     if (imageInput && imageInput.files && imageInput.files[0]) {

@@ -283,6 +283,8 @@ class BroadcastReportController extends Controller
             'prediction_ids' => ['required', 'array', 'min:1'],
             'prediction_ids.*' => ['integer', 'distinct', 'exists:repeat_order_predictions,id'],
             'message' => ['required', 'string', 'max:2500'],
+            'message_variants' => ['nullable', 'array', 'max:5'],
+            'message_variants.*' => ['nullable', 'string', 'max:2500'],
             'image' => ['nullable', 'file', 'image', 'max:5120'],
             'image_url' => ['nullable', 'url', 'max:500'],
             'gateway_target' => ['nullable', 'in:broadcast,default'],
@@ -319,10 +321,13 @@ class BroadcastReportController extends Controller
             );
         }
 
+        $variants = $this->extractCleanMessageVariants($validated['message_variants'] ?? []);
+
         $batch = BroadcastBatch::create([
             'user_id' => $request->user()->id,
             'title' => $title,
             'message' => $validated['message'],
+            'message_variants' => $variants ?: null,
             'image_url' => $imageUrl,
             'total_recipients' => count($predictions),
             'total_sent' => 0,
@@ -348,7 +353,8 @@ class BroadcastReportController extends Controller
         $totalItems = count($predictions);
 
         foreach ($predictions as $index => $prediction) {
-            $report = $service->send($prediction, $validated['message'], $request->user()->id, $imageUrl, $batch->id, $gatewayTarget);
+            $variant = $batch->pickMessageVariant((int) $index);
+            $report = $service->send($prediction, $variant['message'], $request->user()->id, $imageUrl, $batch->id, $gatewayTarget);
             if ($report->status === 'sent') {
                 $sentCount++;
             } else {
@@ -409,6 +415,8 @@ class BroadcastReportController extends Controller
             'prediction_ids' => ['required', 'array', 'min:1'],
             'prediction_ids.*' => ['integer', 'distinct', 'exists:repeat_order_predictions,id'],
             'message' => ['required', 'string', 'max:2500'],
+            'message_variants' => ['nullable', 'array', 'max:5'],
+            'message_variants.*' => ['nullable', 'string', 'max:2500'],
             'image' => ['nullable', 'file', 'image', 'max:5120'],
             'image_url' => ['nullable', 'url', 'max:500'],
             'gateway_target' => ['nullable', 'in:broadcast,default'],
@@ -439,10 +447,13 @@ class BroadcastReportController extends Controller
         $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
         $redirectTo = $validated['redirect_to'] ?? null;
 
+        $variants = $this->extractCleanMessageVariants($validated['message_variants'] ?? []);
+
         $batch = BroadcastBatch::create([
             'user_id' => $request->user()->id,
             'title' => $title,
             'message' => $validated['message'],
+            'message_variants' => $variants ?: null,
             'image_url' => $imageUrl,
             'target_prediction_ids' => $predictions->pluck('id')->map(fn ($id): int => (int) $id)->values()->all(),
             'gateway_target' => $gatewayTarget,
@@ -461,6 +472,7 @@ class BroadcastReportController extends Controller
             'batch_title' => $batch->title,
             'gateway_target' => $gatewayTarget,
             'redirect_to' => $redirectTo,
+            'variants_count' => 1 + count($variants),
             'total' => $targetCount,
             'image_url' => $imageUrl,
         ], $this->buildBatchLoopPayload($predictions)));
@@ -518,6 +530,7 @@ class BroadcastReportController extends Controller
             'batch_title' => $batch->title,
             'gateway_target' => $batch->gateway_target ?: 'broadcast',
             'redirect_to' => $batch->redirect_to ?: 'leads.index',
+            'variants_count' => count($batch->getMessageVariantsWithLabels()),
             'total_recipients' => (int) $batch->total_recipients,
             'already_sent' => (int) $batch->total_sent,
             'already_failed' => (int) $batch->total_failed,
@@ -580,10 +593,13 @@ class BroadcastReportController extends Controller
 
         try {
             $prediction = RepeatOrderPrediction::findOrFail($validated['prediction_id']);
+            $sequenceIndex = (int) $batch->total_sent + (int) $batch->total_failed;
+            $variant = $batch->pickMessageVariant($sequenceIndex);
+            $variantsTotal = count($batch->getMessageVariantsWithLabels());
 
             $report = $service->send(
                 $prediction,
-                $batch->message,
+                $variant['message'],
                 $request->user()->id,
                 $batch->image_url,
                 $batch->id,
@@ -605,6 +621,7 @@ class BroadcastReportController extends Controller
             return response()->json([
                 'success' => true,
                 'status' => $report->status,
+                'variant_label' => $variantsTotal > 1 ? $variant['label'] : null,
                 'customer_name' => $prediction->customer_vendor_name ?: ($prediction->customer_vendor_code ?: 'Pelanggan'),
                 'phone' => $prediction->no_hp_customer ?: '-',
                 'provider_response' => $report->provider_response,
@@ -665,6 +682,20 @@ class BroadcastReportController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Filter out empty extra copy variants (Konten B/C).
+     *
+     * @param  array<int, ?string>  $rawVariants
+     * @return list<string>
+     */
+    private function extractCleanMessageVariants(array $rawVariants): array
+    {
+        return array_values(array_filter(
+            array_map(fn ($v): string => trim((string) $v), $rawVariants),
+            fn (string $v): bool => $v !== ''
+        ));
     }
 
     private function validateDailyQuota(BroadcastService $service, int $targetCount): ?JsonResponse

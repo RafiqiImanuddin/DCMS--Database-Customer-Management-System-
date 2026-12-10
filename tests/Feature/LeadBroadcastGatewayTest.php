@@ -377,4 +377,94 @@ class LeadBroadcastGatewayTest extends TestCase
         $this->assertDatabaseMissing('lead_customers', ['repeat_order_prediction_id' => $p1->id]);
         $this->assertDatabaseHas('lead_customers', ['repeat_order_prediction_id' => $p2->id]);
     }
+
+    public function test_broadcast_rotates_content_abc_and_resolves_nested_spintax(): void
+    {
+        $user = $this->createAdminUser();
+        $predictions = [];
+        for ($i = 1; $i <= 4; $i++) {
+            $predictions[] = RepeatOrderPrediction::create([
+                'customer_vendor_code' => 'CV00'.$i,
+                'customer_vendor_name' => 'Pelanggan '.$i,
+                'no_hp_customer' => '0812000000'.$i,
+                'item_code' => 'ITEM'.$i,
+                'dscription' => 'Produk '.$i,
+                'classification' => 'tinggi',
+            ]);
+        }
+
+        Setting::set('baileys_broadcast_enabled', '1');
+        Setting::set('baileys_broadcast_url', 'https://bot2.example.test');
+        Setting::set('baileys_broadcast_api_key', 'key2');
+        Setting::set('broadcast_spintax_enabled', '1');
+
+        $sentMessages = [];
+        Http::fake(function ($request) use (&$sentMessages) {
+            $sentMessages[] = $request['message'];
+
+            return Http::response(['success' => true, 'message_id' => 'msg_abc_'.count($sentMessages)], 200);
+        });
+
+        $initRes = $this->actingAs($user)->postJson(route('broadcasts.init_batch'), [
+            'title' => 'ABC SPINTAX TEST',
+            'message' => '[A] {Halo {Kak|Bos}|Hai} {nama}!',
+            'message_variants' => [
+                '[B] Promo {spesial|hemat} untuk {nama}',
+                '[C] Khusus {nama}, cek {item}',
+                '   ',
+            ],
+            'prediction_ids' => array_map(fn ($p) => $p->id, $predictions),
+            'gateway_target' => 'broadcast',
+        ]);
+
+        $initRes->assertOk()->assertJson([
+            'success' => true,
+            'variants_count' => 3,
+        ]);
+        $batchId = (int) $initRes->json('batch_id');
+
+        $expectedLabels = ['A', 'B', 'C', 'A'];
+        foreach ($predictions as $idx => $pred) {
+            // Pause after sending the 2nd recipient, then resume cleanly before sending 3rd & 4th
+            if ($idx === 2) {
+                $this->actingAs($user)->postJson(route('broadcasts.pause_batch'), [
+                    'batch_id' => $batchId,
+                ])->assertOk();
+
+                $this->actingAs($user)->getJson(route('broadcasts.batches.resume_data', $batchId))
+                    ->assertOk()
+                    ->assertJson(['variants_count' => 3, 'remaining_count' => 2]);
+            }
+
+            $res = $this->actingAs($user)->postJson(route('broadcasts.send_item'), [
+                'batch_id' => $batchId,
+                'prediction_id' => $pred->id,
+            ]);
+            $res->assertOk()->assertJson([
+                'success' => true,
+                'status' => 'sent',
+                'variant_label' => $expectedLabels[$idx],
+            ]);
+        }
+
+        $this->assertCount(4, $sentMessages);
+        $this->assertStringStartsWith('[A] ', $sentMessages[0]);
+        $this->assertStringContainsString('Pelanggan 1!', $sentMessages[0]);
+        $this->assertStringNotContainsString('{', $sentMessages[0]);
+
+        $this->assertStringStartsWith('[B] Promo ', $sentMessages[1]);
+        $this->assertStringContainsString('Pelanggan 2', $sentMessages[1]);
+
+        $this->assertSame('[C] Khusus Pelanggan 3, cek Produk 3', $sentMessages[2]);
+        $this->assertStringStartsWith('[A] ', $sentMessages[3]);
+        $this->assertStringContainsString('Pelanggan 4!', $sentMessages[3]);
+
+        // Verify composer UI renders on Leads Customer
+        $this->followingRedirects()->actingAs($user)->get(route('leads.index'))
+            ->assertOk()
+            ->assertSee('Konten A')
+            ->assertSee('Konten B')
+            ->assertSee('Konten C')
+            ->assertSee('Acak Spintext');
+    }
 }

@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'user_id',
     'title',
     'message',
+    'message_variants',
     'image_url',
     'target_prediction_ids',
     'gateway_target',
@@ -28,6 +29,7 @@ class BroadcastBatch extends Model
     {
         return [
             'sent_at' => 'datetime',
+            'message_variants' => 'array',
             'target_prediction_ids' => 'array',
             'delivery_rate' => 'float',
             'total_recipients' => 'integer',
@@ -66,6 +68,50 @@ class BroadcastBatch extends Model
             ->all();
 
         return array_values(array_diff($targetIds, $processedIds));
+    }
+
+    /**
+     * Get all configured broadcast copy variants labeled A, B, C, etc.
+     *
+     * @return list<array{label: string, message: string}>
+     */
+    public function getMessageVariantsWithLabels(): array
+    {
+        $candidates = [(string) $this->message];
+        foreach (($this->message_variants ?? []) as $extra) {
+            $trimmed = trim((string) $extra);
+            if ($trimmed !== '') {
+                $candidates[] = $trimmed;
+            }
+        }
+
+        $variants = [];
+        foreach (array_values($candidates) as $idx => $content) {
+            $variants[] = [
+                'label' => chr(65 + $idx),
+                'message' => $content,
+            ];
+        }
+
+        return $variants;
+    }
+
+    /**
+     * Rotate evenly through configured A/B/C message variants based on sequence index.
+     *
+     * @return array{label: string, message: string}
+     */
+    public function pickMessageVariant(int $sequenceIndex = 0): array
+    {
+        $variants = $this->getMessageVariantsWithLabels();
+        $count = count($variants);
+        if ($count <= 1) {
+            return $variants[0] ?? ['label' => 'A', 'message' => (string) $this->message];
+        }
+
+        $idx = abs($sequenceIndex) % $count;
+
+        return $variants[$idx];
     }
 }
 

@@ -466,6 +466,7 @@ async function startBroadcastBatchFromFormData(formData, opts = {}) {
             targets: initData.targets || [],
             gatewayTarget: initData.gateway_target || gatewayTarget,
             redirectTo: initData.redirect_to || redirectTo,
+            variantsCount: initData.variants_count || 1,
             predictionIds: predictionIds,
             isResume: false
         });
@@ -521,6 +522,7 @@ async function resumeBroadcastBatch(batchId) {
             targets: data.targets || [],
             gatewayTarget: data.gateway_target || 'broadcast',
             redirectTo: data.redirect_to || 'leads.index',
+            variantsCount: data.variants_count || 1,
             predictionIds: (data.targets || []).map(t => t.id),
             isResume: true
         });
@@ -558,10 +560,11 @@ async function executeBroadcastTargetsLoop(cfg) {
     document.getElementById('bp-stat-failed').textContent = sentFailedCount;
     updateBpProgressBar(processedSoFar, totalRecipients, totalRecipients > 0 ? Math.round((processedSoFar / totalRecipients) * 100) : 0);
 
+    const variantNote = (cfg.variantsCount || 1) > 1 ? ` · Rotasi ${cfg.variantsCount} Konten (A/B/C)` : '';
     if (cfg.isResume) {
-        appendBpLog(`[Lanjut] Batch #${currentBatchId} dilanjutkan. Sudah diproses: ${processedSoFar}/${totalRecipients}, sisa: ${remainingTargets} kontak.`);
+        appendBpLog(`[Lanjut] Batch #${currentBatchId} dilanjutkan. Sudah diproses: ${processedSoFar}/${totalRecipients}, sisa: ${remainingTargets} kontak${variantNote}.`);
     } else {
-        appendBpLog(`[Sukses] Batch #${currentBatchId} dibuat. Total: ${totalRecipients} kontak. Jeda anti-banned: ${delayMin}-${delayMax} detik.`);
+        appendBpLog(`[Sukses] Batch #${currentBatchId} dibuat. Total: ${totalRecipients} kontak. Jeda anti-banned: ${delayMin}-${delayMax} detik${variantNote}.`);
     }
 
     for (let i = 0; i < remainingTargets; i++) {
@@ -606,9 +609,10 @@ async function executeBroadcastTargetsLoop(cfg) {
                 itemData = { message: `HTTP ${itemRes.status}: Respons server bukan JSON (${rawText.slice(0, 120)})` };
             }
 
+            const variantTag = itemData.variant_label ? `[Konten ${itemData.variant_label}] ` : '';
             if (itemRes.ok && itemData.success && itemData.status === 'sent') {
                 sentSuccessCount++;
-                appendBpLog(`  ✅ Berhasil terkirim ke ${target.phone}`);
+                appendBpLog(`  ✅ ${variantTag}Berhasil terkirim ke ${target.phone}`);
             } else {
                 sentFailedCount++;
                 const errErrors = itemData.errors ? Object.values(itemData.errors).flat().join(', ') : '';

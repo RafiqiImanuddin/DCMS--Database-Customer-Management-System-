@@ -719,18 +719,13 @@
                 </select>
             </div>
 
-            <!-- Isi Pesan -->
-            <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Pesan WhatsApp <span class="text-rose-500">*</span></label>
-                <textarea id="modal-message-input" name="message" required rows="4" maxlength="2500" class="dcms-input text-xs leading-relaxed" placeholder="Halo Kak {nama}, promo repeat order menarik untuk Anda..."></textarea>
-                
-                <div class="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
-                    <span class="font-bold">Variabel:</span>
-                    <button type="button" onclick="insertModalPlaceholder('{nama}')" class="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-700 hover:bg-brand-100">{nama}</button>
-                    <button type="button" onclick="insertModalPlaceholder('{item}')" class="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-700 hover:bg-brand-100">{item}</button>
-                    <button type="button" onclick="insertModalPlaceholder('{kode}')" class="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-700 hover:bg-brand-100">{kode}</button>
-                </div>
-            </div>
+            <!-- Isi Pesan + Multi Konten A/B/C & Spintext -->
+            @include('broadcasts.partials.content-variants-composer', [
+                'prefix' => 'modal',
+                'textareaId' => 'modal-message-input',
+                'rows' => 4,
+                'placeholder' => 'Halo {Kak|Kakak} {nama}, promo repeat order menarik untuk Anda...',
+            ])
 
             <!-- Lampiran Gambar -->
             <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
@@ -855,9 +850,14 @@ function applyModalTemplate(select) {
         }
     }
 
-    const textarea = document.getElementById('modal-message-input');
+    const textarea = typeof getActiveVariantTextarea === 'function'
+        ? getActiveVariantTextarea('modal')
+        : document.getElementById('modal-message-input');
     if (textarea && message) {
         textarea.value = message;
+        if (typeof syncComposerVariantIndicators === 'function') {
+            syncComposerVariantIndicators('modal');
+        }
     }
 
     const imageUrlInput = document.getElementById('modal-template-image-url');
@@ -869,17 +869,6 @@ function applyModalTemplate(select) {
         previewEl.src = image;
         previewBox.classList.remove('hidden');
     }
-}
-
-function insertModalPlaceholder(placeholder) {
-    const textarea = document.getElementById('modal-message-input');
-    if (!textarea) return;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const text = textarea.value;
-    textarea.value = text.substring(0, start) + placeholder + text.substring(end);
-    textarea.selectionStart = textarea.selectionEnd = start + placeholder.length;
-    textarea.focus();
 }
 
 function previewModalUploadImage(input) {
@@ -923,9 +912,12 @@ async function startPredictionBroadcastWithProgress() {
         return;
     }
 
-    const message = (document.getElementById('modal-message-input')?.value || '').trim();
+    const { primary: message, variants: extraVariants } = typeof getBroadcastVariantMessages === 'function'
+        ? getBroadcastVariantMessages('modal')
+        : { primary: (document.getElementById('modal-message-input')?.value || '').trim(), variants: [] };
     if (!message) {
-        alert('Silakan masukkan isi pesan broadcast.');
+        alert('Silakan masukkan isi pesan broadcast (Konten A).');
+        if (typeof switchBroadcastVariantTab === 'function') switchBroadcastVariantTab('modal', 'A');
         document.getElementById('modal-message-input')?.focus();
         return;
     }
@@ -944,6 +936,7 @@ async function startPredictionBroadcastWithProgress() {
     formData.append('gateway_target', gatewayTarget);
     formData.append('redirect_to', 'predictions.index');
     formData.append('message', message);
+    extraVariants.forEach(v => formData.append('message_variants[]', v));
     predictionIds.forEach(id => formData.append('prediction_ids[]', id));
 
     if (imageInput && imageInput.files && imageInput.files[0]) {
