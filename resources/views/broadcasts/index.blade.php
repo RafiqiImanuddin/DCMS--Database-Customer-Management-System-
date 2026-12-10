@@ -3,40 +3,27 @@
 @section('content')
 
 <!-- Header Section (Manage Broadcast) -->
-<div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+<div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
     <div>
-        <div class="flex items-center gap-2">
-            <h1 class="text-2xl font-black text-slate-900 tracking-tight">Manage Broadcast</h1>
-            <span class="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 shadow-xs">
-                <svg class="size-3 text-amber-600 fill-amber-500" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-                Unlimited Broadcasts
-            </span>
-        </div>
+        <h1 class="text-2xl font-black text-slate-900 tracking-tight">Manage Broadcast</h1>
         <p class="mt-0.5 text-xs text-slate-500">Pantau performa pengiriman broadcast WhatsApp per batch kampanye outreach.</p>
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
-        @if(!\App\Support\DataMasker::isGuest())
-        <button type="button" onclick="openAntiBlockSettingsModal()" class="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs font-bold text-amber-900 shadow-2xs transition hover:bg-amber-100 hover:border-amber-300">
-            <svg class="size-4 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m0-10.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.75c0 5.592 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.57-.598-3.75h-.152c-3.196 0-6.1-1.249-8.25-3.286zm0 13.036h.008v.008H12v-.008z"/></svg>
-            <span>⚡ Setting Delay & Anti-Banned</span>
-        </button>
-        @endif
-
-        <a href="{{ route('broadcasts.templates.index') }}" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-50">
+        <a href="{{ route('broadcasts.templates.index') }}" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-50">
             <svg class="size-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/></svg>
             Kelola Template
         </a>
 
         @if($tab === 'all' && !\App\Support\DataMasker::isGuest())
-            <a href="{{ route('broadcasts.download', request()->only('status')) }}" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-50">
+            <a href="{{ route('broadcasts.download', request()->only('status')) }}" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-50">
                 <svg class="size-4 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0 5-5m-5 5-5-5M4 21h16"/></svg>
                 Download Excel (.xlsx)
             </a>
         @endif
 
         @if(!\App\Support\DataMasker::isGuest())
-        <button type="button" onclick="openNewBroadcastModal()" class="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-rose-500 focus:ring-2 focus:ring-rose-500/20">
+        <button type="button" onclick="openNewBroadcastModal()" class="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-rose-500 focus:ring-2 focus:ring-rose-500/20">
             <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
             + New Broadcast
         </button>
@@ -45,7 +32,7 @@
 </div>
 
 <!-- KPI Mini Summary Cards -->
-<div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+<div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
     <div class="dcms-card p-4">
         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Batch</p>
         <p class="mt-1 text-2xl font-black text-slate-900">{{ number_format($totalBatches) }}</p>
@@ -68,50 +55,48 @@
     </div>
 </div>
 
-<!-- Banner Status Proteksi Anti-Banned & Delay -->
-<div class="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-2xs">
-    <div class="flex items-start sm:items-center gap-3">
-        <div class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
-            <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.75c0 5.592 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.57-.598-3.75h-.152c-3.196 0-6.1-1.249-8.25-3.286zm0 13.036h.008v.008H12v-.008z"/></svg>
+<!-- Banner Status Proteksi Anti-Banned & Delay (Ringkas) -->
+<div class="mb-4 flex flex-col gap-3 rounded-2xl border border-emerald-200/90 bg-emerald-50/60 px-4 py-3 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
+    <div class="flex items-start gap-3 sm:items-center">
+        <div class="flex size-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+            <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.75c0 5.592 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.57-.598-3.75h-.152c-3.196 0-6.1-1.249-8.25-3.286zm0 13.036h.008v.008H12v-.008z"/></svg>
         </div>
-        <div>
-            <div class="flex items-center gap-2">
-                <span class="text-xs font-black text-emerald-950">Proteksi Anti-Banned & Delay WhatsApp: Aktif</span>
-                <span class="inline-flex items-center gap-1 rounded-full bg-emerald-200/60 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                    <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Safe Mode
+        <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-black text-emerald-950">Proteksi Anti-Banned &amp; Delay</span>
+                <span class="inline-flex items-center gap-1 rounded-full bg-emerald-200/70 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
+                    <span class="size-1.5 rounded-full bg-emerald-600"></span> Safe Mode
                 </span>
             </div>
-            <p class="mt-0.5 text-xs text-emerald-800 leading-relaxed">
-                Jeda acak antar pesan: <strong>{{ $safetySettings['delay_min'] }} - {{ $safetySettings['delay_max'] }} detik</strong> &middot; 
-                Istirahat tiap <strong>{{ $safetySettings['batch_size'] }} pesan ({{ $safetySettings['batch_cooldown'] }}s)</strong> &middot; 
-                Spintax Acak: <strong>{{ $safetySettings['spintax_enabled'] ? 'ON' : 'OFF' }}</strong> &middot; 
-                Limit 1x24 Jam: <strong>{{ $cycleInfo['sent_count'] }} / {{ $safetySettings['daily_limit'] }}</strong>
-                &middot; 
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-emerald-900">
+                <span class="rounded-md bg-white/80 px-2 py-0.5 border border-emerald-200/70">Jeda <strong>{{ $safetySettings['delay_min'] }}-{{ $safetySettings['delay_max'] }}s</strong></span>
+                <span class="rounded-md bg-white/80 px-2 py-0.5 border border-emerald-200/70">Istirahat tiap <strong>{{ $safetySettings['batch_size'] }}</strong> pesan (<strong>{{ $safetySettings['batch_cooldown'] }}s</strong>)</span>
+                <span class="rounded-md bg-white/80 px-2 py-0.5 border border-emerald-200/70">Spintax: <strong>{{ $safetySettings['spintax_enabled'] ? 'ON' : 'OFF' }}</strong></span>
+                <span class="rounded-md bg-white/80 px-2 py-0.5 border border-emerald-200/70">Kuota 24j: <strong>{{ $cycleInfo['sent_count'] }}/{{ $safetySettings['daily_limit'] }}</strong></span>
                 @if($cycleInfo['is_active'])
-                    <span class="inline-flex items-center gap-1 font-semibold text-emerald-950 bg-emerald-200/70 px-2 py-0.5 rounded-md border border-emerald-300">
+                    <span class="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-100/90 px-2 py-0.5 font-semibold text-emerald-950">
                         <svg class="size-3 text-emerald-700 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-                        Reset dalam: <span id="cycle-countdown-timer" data-reset-ts="{{ $cycleInfo['reset_at']?->timestamp ?? 0 }}">{{ $cycleInfo['remaining_text'] }}</span> ({{ $cycleInfo['reset_time_formatted'] }})
+                        Reset: <span id="cycle-countdown-timer" data-reset-ts="{{ $cycleInfo['reset_at']?->timestamp ?? 0 }}">{{ $cycleInfo['remaining_text'] }}</span> ({{ $cycleInfo['reset_time_formatted'] }})
                     </span>
                 @else
-                    <span class="inline-flex items-center gap-1 font-medium text-emerald-800 bg-emerald-100/70 px-2 py-0.5 rounded-md border border-emerald-200/80">
-                        <svg class="size-3 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                        Durasi Reset: 1x24 jam sejak broadcast pertama
-                    </span>
+                    <span class="rounded-md bg-white/80 px-2 py-0.5 border border-emerald-200/70 text-emerald-800">Reset otomatis: 24 jam sejak broadcast ke-1</span>
                 @endif
-            </p>
+            </div>
         </div>
     </div>
+    @if(!\App\Support\DataMasker::isGuest())
     <button type="button" onclick="openAntiBlockSettingsModal()" class="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-bold text-emerald-800 shadow-2xs transition hover:bg-emerald-50 hover:border-emerald-400 self-start sm:self-center">
         <svg class="size-3.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75"/></svg>
-        <span>Atur Delay & Proteksi</span>
+        <span>Atur Delay &amp; Proteksi</span>
     </button>
+    @endif
 </div>
 
-<!-- Tabs & Filter Bar -->
-<div class="dcms-card mb-5 p-3.5">
-    <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+<!-- Tabs & Filter Bar (1 Baris Rapi) -->
+<div class="dcms-card mb-4 p-3">
+    <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <!-- Tab Switcher -->
-        <div class="flex items-center rounded-xl bg-slate-100 p-1 text-xs font-bold text-slate-600">
+        <div class="inline-flex w-fit items-center rounded-xl bg-slate-100 p-1 text-xs font-bold text-slate-600 shrink-0">
             <a href="{{ route('broadcasts.index', ['tab' => 'batches']) }}" class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition {{ $tab !== 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900' }}">
                 <svg class="size-4 {{ $tab !== 'all' ? 'text-purple-600' : 'text-slate-400' }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
                 Laporan Per Batch
@@ -125,32 +110,36 @@
         </div>
 
         <!-- Search & Filter Controls -->
-        <form method="GET" action="{{ route('broadcasts.index') }}" class="flex flex-wrap items-center gap-2">
+        <form method="GET" action="{{ route('broadcasts.index') }}" class="flex flex-col gap-2 sm:flex-row sm:items-center sm:flex-nowrap">
             <input type="hidden" name="tab" value="{{ $tab }}">
             
-            <div class="relative min-w-[240px] flex-1 sm:w-64">
-                <input type="text" name="search" value="{{ request('search') }}" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="Search Broadcast..." class="dcms-input py-2 pl-9 pr-3 text-xs w-full">
+            <div class="relative w-full sm:w-56">
+                <input type="text" name="search" value="{{ request('search') }}" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="Cari judul atau pesan..." class="dcms-input py-2 pl-9 pr-3 text-xs w-full">
                 <svg class="pointer-events-none absolute left-3 top-2.5 size-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
             </div>
 
-            <select name="status" onchange="this.form.submit()" class="dcms-input py-2 text-xs font-medium">
-                <option value="">Semua Status</option>
-                @if($tab !== 'all')
-                    <option value="completed" @selected(request('status') === 'completed')>Completed</option>
-                    <option value="paused" @selected(request('status') === 'paused')>Dijeda (Paused)</option>
-                    <option value="failed" @selected(request('status') === 'failed')>Failed</option>
-                    <option value="processing" @selected(request('status') === 'processing')>Processing</option>
-                @else
-                    <option value="sent" @selected(request('status') === 'sent')>Terkirim (Sent)</option>
-                    <option value="failed" @selected(request('status') === 'failed')>Gagal (Failed)</option>
-                    <option value="queued" @selected(request('status') === 'queued')>Queued</option>
-                @endif
-            </select>
+            <div class="w-full sm:w-44 shrink-0">
+                <select name="status" onchange="this.form.submit()" class="dcms-input py-2 text-xs font-medium w-full">
+                    <option value="">Semua Status</option>
+                    @if($tab !== 'all')
+                        <option value="completed" @selected(request('status') === 'completed')>Completed</option>
+                        <option value="paused" @selected(request('status') === 'paused')>Dijeda (Paused)</option>
+                        <option value="failed" @selected(request('status') === 'failed')>Failed</option>
+                        <option value="processing" @selected(request('status') === 'processing')>Processing</option>
+                    @else
+                        <option value="sent" @selected(request('status') === 'sent')>Terkirim (Sent)</option>
+                        <option value="failed" @selected(request('status') === 'failed')>Gagal (Failed)</option>
+                        <option value="queued" @selected(request('status') === 'queued')>Queued</option>
+                    @endif
+                </select>
+            </div>
 
-            <button type="submit" class="dcms-primary-button px-3.5 py-2 text-xs font-bold">Filter</button>
-            @if(request()->hasAny(['search', 'status']))
-                <a href="{{ route('broadcasts.index', ['tab' => $tab]) }}" class="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50">Reset</a>
-            @endif
+            <div class="flex items-center gap-2 shrink-0">
+                <button type="submit" class="dcms-primary-button px-4 py-2 text-xs font-bold shrink-0">Filter</button>
+                @if(request()->hasAny(['search', 'status']))
+                    <a href="{{ route('broadcasts.index', ['tab' => $tab]) }}" class="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 shrink-0">Reset</a>
+                @endif
+            </div>
         </form>
     </div>
 </div>
@@ -162,14 +151,8 @@
             <table class="w-full min-w-[900px] text-left text-sm">
                 <thead class="border-b border-slate-200 bg-slate-50/90 text-xs font-bold uppercase tracking-wider text-slate-500">
                     <tr>
-                        <th class="w-12 px-4 py-3.5 text-center">
-                            <input type="checkbox" disabled class="rounded border-slate-300 text-rose-600 focus:ring-rose-500">
-                        </th>
-                        <th class="px-4 py-3.5">
-                            <div class="flex items-center gap-1.5 cursor-pointer select-none">
-                                <span>Broadcast Title</span>
-                                <span class="text-slate-400 text-[10px]">⇕</span>
-                            </div>
+                        <th class="px-5 py-3.5">
+                            <span>Broadcast Title</span>
                         </th>
                         <th class="px-4 py-3.5 text-center">Sent / Recipient</th>
                         <th class="px-4 py-3.5 text-center">Delivery Rate</th>
@@ -185,10 +168,7 @@
                         $rateColor = $rate >= 80 ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : ($rate >= 50 ? 'text-amber-700 bg-amber-50 border-amber-200' : 'text-rose-700 bg-rose-50 border-rose-200');
                     @endphp
                     <tr class="transition hover:bg-slate-50/80">
-                        <td class="px-4 py-4 text-center">
-                            <input type="checkbox" class="rounded border-slate-300 text-rose-600 focus:ring-rose-500">
-                        </td>
-                        <td class="px-4 py-4">
+                        <td class="px-5 py-4">
                             <div class="flex items-start gap-3">
                                 @if($batch->image_url)
                                     <a href="{{ route('broadcasts.batches.show', $batch) }}" onclick="return handleBatchClick(event, {{ $batch->id }})" class="group shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white p-0.5 hover:border-purple-500 transition w-10 h-10 text-center shadow-2xs" title="Lihat detail campaign & lampiran">
@@ -277,7 +257,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="7" class="px-5 py-12 text-center">
+                        <td colspan="6" class="px-5 py-12 text-center">
                             <div class="mx-auto max-w-sm text-center">
                                 <div class="mx-auto flex size-12 items-center justify-center rounded-2xl bg-purple-50 text-purple-600 mb-3">
                                     <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/></svg>
