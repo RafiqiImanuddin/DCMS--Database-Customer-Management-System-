@@ -890,6 +890,7 @@ class LeadBroadcastGatewayTest extends TestCase
         $manualLead = LeadCustomer::where('user_id', $user->id)
             ->where('no_hp_customer', '6281234567890')
             ->firstOrFail();
+        $this->assertSame('IN-'.now()->format('dmY'), $manualLead->customer_vendor_code);
         $this->assertSame('Rafi Manual', $manualLead->customer_vendor_name);
         $this->assertSame('tinggi', $manualLead->classification);
         $this->assertNotNull($manualLead->repeat_order_prediction_id);

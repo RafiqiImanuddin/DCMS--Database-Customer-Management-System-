@@ -564,6 +564,8 @@ class LeadCustomerController extends Controller
                 ->get()
                 ->keyBy('no_hp_customer');
 
+            $manualCode = 'IN-'.now()->format('dmY');
+
             foreach ($normalizedEntries as $phone => $entry) {
                 $cleanName = $entry['name'] !== '' ? $entry['name'] : 'Pelanggan';
                 $cleanItem = $entry['item'] !== '' ? $entry['item'] : 'Penawaran Promo Gadgetmart';
@@ -593,7 +595,7 @@ class LeadCustomerController extends Controller
                 if (! $prediction) {
                     $prediction = RepeatOrderPrediction::create([
                         'cross_selling_import_id' => null,
-                        'customer_vendor_code' => 'LEAD-'.strtoupper(Str::random(6)),
+                        'customer_vendor_code' => $manualCode,
                         'customer_vendor_name' => $cleanName,
                         'no_hp_customer' => $phone,
                         'item_code' => $itemCode,
