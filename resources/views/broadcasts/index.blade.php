@@ -415,7 +415,7 @@
                 <div class="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5">
                     <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">Pesan Terkirim</span>
                     <span id="modalKpiSent" class="mt-1 text-xl sm:text-2xl font-black text-emerald-600 block">0</span>
-                    <span class="text-[10px] text-emerald-600 font-medium">Sukses diterima WatZap</span>
+                    <span class="text-[10px] text-emerald-600 font-medium">Sukses terkirim via WhatsApp</span>
                 </div>
                 <div class="rounded-xl border border-rose-200 bg-rose-50/40 p-3.5">
                     <span class="text-[10px] font-bold uppercase tracking-wider text-rose-700 block">Pesan Gagal</span>

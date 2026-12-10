@@ -938,9 +938,35 @@ async function refreshBroadcastDeviceRow(deviceId) {
     }
 }
 
-async function editBroadcastDeviceLabel(deviceId, currentLabel) {
-    const nextLabel = prompt('Ubah nama label nomor broadcast:', currentLabel);
-    if (!nextLabel || nextLabel.trim() === '' || nextLabel.trim() === currentLabel) return;
+function editBroadcastDeviceLabel(deviceId, currentLabel) {
+    const modal = document.getElementById('edit-device-label-modal');
+    const idInput = document.getElementById('edit-device-id');
+    const labelInput = document.getElementById('edit-device-label-input');
+    if (!modal || !idInput || !labelInput) return;
+
+    idInput.value = deviceId;
+    labelInput.value = currentLabel || '';
+    modal.classList.remove('hidden');
+    modal.style.display = 'flex';
+    setTimeout(() => labelInput.focus(), 50);
+}
+
+function closeEditBroadcastDeviceModal() {
+    const modal = document.getElementById('edit-device-label-modal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.style.display = 'none';
+}
+
+async function submitEditBroadcastDeviceLabel(event) {
+    event.preventDefault();
+    const deviceId = document.getElementById('edit-device-id')?.value;
+    const nextLabel = (document.getElementById('edit-device-label-input')?.value || '').trim();
+    if (!deviceId || nextLabel === '') return;
+
+    const btn = document.getElementById('edit-device-submit-btn');
+    if (btn) btn.disabled = true;
+
     try {
         const res = await fetch(`{{ url('/settings/watzap/devices') }}/${encodeURIComponent(deviceId)}`, {
             method: 'PATCH',
@@ -949,15 +975,20 @@ async function editBroadcastDeviceLabel(deviceId, currentLabel) {
                 'Content-Type': 'application/json',
                 'X-CSRF-TOKEN': '{{ csrf_token() }}'
             },
-            body: JSON.stringify({ label: nextLabel.trim() })
+            body: JSON.stringify({ label: nextLabel })
         });
         const data = await res.json();
         if (data.success) {
             const labelEl = document.getElementById(`bc-device-label-${deviceId}`);
             if (labelEl) labelEl.textContent = data.device.label;
+            closeEditBroadcastDeviceModal();
+        } else {
+            dcmsAlert(data.message || 'Gagal memperbarui label.', { type: 'danger' });
         }
     } catch (err) {
         dcmsAlert('Gagal memperbarui label: ' + err.message, { type: 'danger' });
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }
 
@@ -1035,6 +1066,29 @@ async function deleteBroadcastDevice(deviceId, label) {
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <button type="button" onclick="closeAddBroadcastDeviceModal()" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Batal</button>
             <button type="submit" id="add-device-submit-btn" class="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-rose-500">Simpan &amp; Scan QR</button>
+        </div>
+    </form>
+</div>
+
+<!-- Modal: Ubah Label Nomor Broadcast -->
+<div id="edit-device-label-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4" style="display: none;">
+    <div class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs" onclick="closeEditBroadcastDeviceModal()"></div>
+    <form onsubmit="submitEditBroadcastDeviceLabel(event)" class="relative z-10 w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl border border-slate-100 space-y-4">
+        <input type="hidden" id="edit-device-id" value="">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+                <h3 class="text-sm font-black text-slate-900">Ubah Nama / Label Nomor</h3>
+                <p class="text-[11px] text-slate-500">Perbarui label identitas nomor pengirim broadcast</p>
+            </div>
+            <button type="button" onclick="closeEditBroadcastDeviceModal()" class="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100">&times;</button>
+        </div>
+        <div>
+            <label for="edit-device-label-input" class="block text-xs font-bold text-slate-700 mb-1">Label Nomor <span class="text-rose-500">*</span></label>
+            <input type="text" id="edit-device-label-input" required maxlength="100" class="dcms-input text-xs font-semibold" placeholder="Contoh: Promo Sosmed 2">
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onclick="closeEditBroadcastDeviceModal()" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Batal</button>
+            <button type="submit" id="edit-device-submit-btn" class="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-slate-800">Simpan Label</button>
         </div>
     </form>
 </div>

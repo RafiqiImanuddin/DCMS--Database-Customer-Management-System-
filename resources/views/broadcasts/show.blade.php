@@ -69,7 +69,7 @@
     <div class="dcms-card p-4">
         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Pesan Terkirim</p>
         <p class="mt-1 text-2xl font-black text-emerald-600">{{ number_format($batch->total_sent) }}</p>
-        <p class="mt-0.5 text-[10px] text-slate-400">Sukses diterima WatZap</p>
+        <p class="mt-0.5 text-[10px] text-slate-400">Sukses terkirim via WhatsApp</p>
     </div>
     <div class="dcms-card p-4">
         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Pesan Gagal</p>
