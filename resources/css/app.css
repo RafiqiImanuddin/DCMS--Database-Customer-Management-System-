@@ -643,6 +643,198 @@ html.dark .data-table td {
     border-color: #1e293b !important;
 }
 
+/* Report 1 Matrix & Report 2 Summary (Tab 2) */
+html.dark .report1-card-wrapper,
+html.dark .report1-scroll-area,
+html.dark #matrixTable,
+html.dark .ar-checker-card {
+    background-color: #111827 !important;
+    border-color: #1e293b !important;
+}
+
+html.dark .report1-scroll-area {
+    scrollbar-color: #334155 #0f172a !important;
+}
+
+html.dark .report1-scroll-area::-webkit-scrollbar-track {
+    background: #0f172a !important;
+}
+
+html.dark .report1-scroll-area::-webkit-scrollbar-thumb {
+    background: #334155 !important;
+}
+
+html.dark .turnover-report-banner,
+html.dark .toolbar-crimson {
+    background-color: #0f172a !important;
+    border-color: #1e293b !important;
+    color: #e2e8f0 !important;
+}
+
+html.dark .turnover-report-banner .banner-text,
+html.dark .toolbar-title h2 {
+    color: #f1f5f9 !important;
+}
+
+html.dark .turnover-report-banner .banner-icon,
+html.dark .btn-target-action,
+html.dark .table-meta-tag {
+    background-color: rgba(37, 99, 235, 0.20) !important;
+    border-color: rgba(59, 130, 246, 0.35) !important;
+    color: #93c5fd !important;
+}
+
+html.dark .btn-reset-action {
+    background-color: #1e293b !important;
+    border-color: #334155 !important;
+    color: #cbd5e1 !important;
+}
+
+html.dark .timegone-tag {
+    background-color: #2563eb !important;
+    color: #ffffff !important;
+}
+
+html.dark #matrixTable tbody td {
+    color: #cbd5e1 !important;
+    border-right-color: #1e293b !important;
+    border-bottom-color: #1e293b !important;
+}
+
+html.dark #matrixTable tbody tr:nth-child(odd) td,
+html.dark #matrixTable tbody tr:nth-child(odd) td.col-sticky {
+    background-color: #111827 !important;
+}
+
+html.dark #matrixTable tbody tr:nth-child(even) td,
+html.dark #matrixTable tbody tr:nth-child(even) td.col-sticky {
+    background-color: #0f172a !important;
+}
+
+html.dark #matrixTable tbody td.col-sticky {
+    color: #cbd5e1 !important;
+    border-right-color: #334155 !important;
+}
+
+html.dark #matrixTable tbody td.cell-value {
+    color: #f8fafc !important;
+}
+
+html.dark #matrixTable tbody td .val-dash {
+    color: #475569 !important;
+}
+
+html.dark #matrixTable tbody td.col-achieve {
+    background-color: rgba(185, 28, 28, 0.22) !important;
+    color: #fca5a5 !important;
+    border-right-color: rgba(239, 68, 68, 0.30) !important;
+}
+
+html.dark #matrixTable tbody td.col-week,
+html.dark #matrixTable tbody td.col-avg {
+    color: #94a3b8 !important;
+}
+
+html.dark #matrixTable tbody td .week-pill {
+    background-color: #1e293b !important;
+    color: #cbd5e1 !important;
+    border-color: #334155 !important;
+}
+
+html.dark #matrixTable tbody tr:hover td,
+html.dark #matrixTable tbody tr:hover td.col-sticky {
+    background-color: #1e293b !important;
+    color: #ffffff !important;
+}
+
+html.dark #matrixTable tbody tr:hover td.col-achieve {
+    background-color: rgba(185, 28, 28, 0.34) !important;
+    color: #fecaca !important;
+}
+
+html.dark #matrixTable tbody tr.row-today td,
+html.dark #matrixTable tbody tr.row-today td.col-sticky {
+    background-color: rgba(6, 78, 59, 0.36) !important;
+    color: #6ee7b7 !important;
+}
+
+html.dark #matrixTable tbody tr.row-today td.col-achieve {
+    background-color: rgba(185, 28, 28, 0.32) !important;
+    color: #fca5a5 !important;
+}
+
+html.dark #matrixTable tbody tr.row-today td.col-week,
+html.dark #matrixTable tbody tr.row-today td.col-avg {
+    color: #6ee7b7 !important;
+}
+
+html.dark #matrixTable tfoot tr.row-sisa td,
+html.dark #matrixTable tfoot tr.row-sisa td.col-sticky {
+    background-color: #161f30 !important;
+    color: #cbd5e1 !important;
+    border-color: #1e293b !important;
+}
+
+html.dark #matrixTable tfoot tr.row-sisa td.text-negative {
+    color: #fca5a5 !important;
+}
+
+html.dark #matrixTable tfoot tr.row-sisa td.text-positive {
+    color: #6ee7b7 !important;
+}
+
+html.dark #matrixTable tfoot tr.row-sisa td.col-achieve {
+    background-color: rgba(153, 27, 27, 0.28) !important;
+}
+
+html.dark #matrixTable tfoot tr.row-target td,
+html.dark #matrixTable tfoot tr.row-target td.col-sticky {
+    background-color: rgba(120, 53, 15, 0.30) !important;
+    color: #fcd34d !important;
+    border-color: rgba(245, 158, 11, 0.25) !important;
+}
+
+html.dark #matrixTable tfoot tr.row-target td.col-achieve {
+    background-color: rgba(146, 64, 14, 0.42) !important;
+    color: #fde68a !important;
+}
+
+html.dark #matrixTable tfoot tr.row-progress td,
+html.dark #matrixTable tfoot tr.row-progress td.col-sticky,
+html.dark #matrixTable tfoot tr.row-progress td.col-achieve {
+    background-color: rgba(6, 78, 59, 0.32) !important;
+    color: #6ee7b7 !important;
+    border-color: rgba(16, 185, 129, 0.25) !important;
+}
+
+html.dark #matrixTable tfoot tr.row-progress .progress-val {
+    color: #6ee7b7 !important;
+}
+
+html.dark #matrixTable tfoot tr.row-progress .mini-progress-track {
+    background-color: rgba(16, 185, 129, 0.22) !important;
+}
+
+html.dark .matrix-intern-badge {
+    background-color: rgba(139, 92, 246, 0.24) !important;
+    color: #ddd6fe !important;
+    border-color: rgba(167, 139, 250, 0.35) !important;
+}
+
+html.dark .table-summary tbody td {
+    background-color: #111827 !important;
+    color: #e2e8f0 !important;
+    border-color: #1e293b !important;
+}
+
+html.dark .table-summary tbody tr:nth-child(even) td {
+    background-color: #0f172a !important;
+}
+
+html.dark .table-summary tbody tr:hover td {
+    background-color: #1e293b !important;
+}
+
 /* Override Inline Styles (Log Render Baileys, Dynamic Cards di client.js) */
 html.dark main [style*="background-color: #ffffff"],
 html.dark main [style*="background-color:#ffffff"],
