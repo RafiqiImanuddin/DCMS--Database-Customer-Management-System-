@@ -872,4 +872,118 @@ class LeadBroadcastGatewayTest extends TestCase
                 && ($request['session'] ?? null) === 'promo_b';
         });
     }
+
+    public function test_manual_single_bulk_paste_and_file_input_on_leads_customer_work_for_broadcast(): void
+    {
+        $user = $this->createAdminUser();
+
+        // 1. Input Satuan
+        $singleRes = $this->actingAs($user)->post(route('leads.store'), [
+            'input_mode' => 'single',
+            'customer_name' => 'Rafi Manual',
+            'phone' => '0812-3456-7890',
+            'item_name' => 'iPhone 15 Pro',
+            'classification' => 'tinggi',
+        ]);
+        $singleRes->assertRedirect(route('leads.index'));
+
+        $manualLead = LeadCustomer::where('user_id', $user->id)
+            ->where('no_hp_customer', '6281234567890')
+            ->firstOrFail();
+        $this->assertSame('Rafi Manual', $manualLead->customer_vendor_name);
+        $this->assertSame('tinggi', $manualLead->classification);
+        $this->assertNotNull($manualLead->repeat_order_prediction_id);
+
+        // Bisa langsung dibroadcast dari Leads Customer
+        Setting::set('baileys_broadcast_enabled', '1');
+        Setting::set('baileys_broadcast_url', 'https://bot-lead-manual.example.test');
+        Setting::set('baileys_broadcast_api_key', 'manual-key');
+
+        Http::fake([
+            'https://bot-lead-manual.example.test/api/send-message' => Http::response([
+                'success' => true,
+                'message_id' => 'msg_manual_1',
+            ], 200),
+        ]);
+
+        $batchRes = $this->actingAs($user)->postJson(route('broadcasts.init_batch'), [
+            'title' => 'MANUAL LEAD TEST',
+            'message' => 'Halo Kak {nama}, promo {item}',
+            'prediction_ids' => [$manualLead->repeat_order_prediction_id],
+            'gateway_target' => 'broadcast',
+            'redirect_to' => 'leads.index',
+        ])->assertOk();
+
+        $this->actingAs($user)->postJson(route('broadcasts.send_item'), [
+            'batch_id' => (int) $batchRes->json('batch_id'),
+            'prediction_id' => $manualLead->repeat_order_prediction_id,
+            'gateway_target' => 'broadcast',
+        ])->assertOk()->assertJson(['status' => 'sent']);
+
+        // 2. Paste Massal (mixed delimiter, reversed order, phone-only, invalid, duplicate)
+        $bulkRes = $this->actingAs($user)->post(route('leads.store'), [
+            'input_mode' => 'bulk',
+            'default_item' => 'Promo Akhir Tahun',
+            'classification' => 'baru',
+            'bulk_text' => implode("\n", [
+                '085151207273',
+                'Sinta Dewi, 081345678901, Samsung A55',
+                '082198765432 | Agus Salim | Realme C63',
+                'nomor-ngawur-123',
+            ]),
+        ]);
+        $bulkRes->assertRedirect(route('leads.index'));
+
+        $this->assertDatabaseHas('lead_customers', ['user_id' => $user->id, 'no_hp_customer' => '6285151207273']);
+        $this->assertDatabaseHas('lead_customers', [
+            'user_id' => $user->id,
+            'no_hp_customer' => '6281345678901',
+            'customer_vendor_name' => 'Sinta Dewi',
+            'dscription' => 'Samsung A55',
+        ]);
+        $this->assertDatabaseHas('lead_customers', [
+            'user_id' => $user->id,
+            'no_hp_customer' => '6282198765432',
+            'customer_vendor_name' => 'Agus Salim',
+        ]);
+
+        // 3. Download Template & Upload CSV File
+        $this->followingRedirects()->actingAs($user)->get(route('leads.import_template'))->assertOk();
+
+        $csvContent = "Nama Pelanggan,No HP WhatsApp,Produk / Item,Klasifikasi\n"
+            ."Dewi Sartika,087712345678,Vivo V40,tinggi\n"
+            ."Bambang,628991122334,Oppo Reno 12,sedang\n";
+        $csvFile = UploadedFile::fake()->createWithContent('kontak-promo.csv', $csvContent);
+
+        $fileRes = $this->actingAs($user)->post(route('leads.store'), [
+            'input_mode' => 'file',
+            'classification' => 'baru',
+            'import_file' => $csvFile,
+        ]);
+        $fileRes->assertRedirect(route('leads.index'));
+
+        $this->assertDatabaseHas('lead_customers', [
+            'user_id' => $user->id,
+            'no_hp_customer' => '6287712345678',
+            'customer_vendor_name' => 'Dewi Sartika',
+            'classification' => 'tinggi',
+        ]);
+        $this->assertDatabaseHas('lead_customers', [
+            'user_id' => $user->id,
+            'no_hp_customer' => '628991122334',
+            'customer_vendor_name' => 'Bambang',
+            'classification' => 'sedang',
+        ]);
+
+        // 4. Guest forbidden & UI button visible for admin
+        $this->followingRedirects()->actingAs($user)->get(route('leads.index'))
+            ->assertOk()
+            ->assertSee('Input Data Broadcast');
+
+        $guest = User::factory()->create(['role' => 'guest']);
+        $this->actingAs($guest)->postJson(route('leads.store'), [
+            'input_mode' => 'single',
+            'phone' => '081234567890',
+        ])->assertForbidden();
+    }
 }

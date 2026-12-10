@@ -13,8 +13,13 @@ use App\Support\PhoneNumberSql;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Throwable;
 
 class LeadCustomerController extends Controller
 {
@@ -229,5 +234,403 @@ class LeadCustomerController extends Controller
             'success',
             $count.' lead berhasil dihapus dan dikembalikan ke Master Customer.'
         );
+    }
+
+    /**
+     * Tambahkan data pelanggan baru (satuan, paste massal, atau file Excel/CSV) langsung ke Leads Customer untuk broadcast.
+     */
+    public function store(Request $request, WatzapService $watzap): RedirectResponse
+    {
+        abort_if(
+            ! $request->user() || $request->user()->isGuest() || ! $request->user()->canAccessFeature('leads'),
+            403,
+            'Akses terbatas: Anda tidak memiliki izin untuk menambah data Leads Customer.'
+        );
+
+        $validated = $request->validate([
+            'input_mode' => ['required', 'in:single,bulk,file'],
+            'classification' => ['nullable', 'in:tinggi,sedang,rendah,baru'],
+            'default_item' => ['nullable', 'string', 'max:255'],
+            'customer_name' => ['nullable', 'string', 'max:150'],
+            'phone' => ['required_if:input_mode,single', 'nullable', 'string', 'max:50'],
+            'item_name' => ['nullable', 'string', 'max:255'],
+            'bulk_text' => ['required_if:input_mode,bulk', 'nullable', 'string', 'max:500000'],
+            'import_file' => ['required_if:input_mode,file', 'nullable', 'file', 'mimes:xlsx,xls,csv,txt', 'max:10240'],
+        ]);
+
+        $mode = (string) $validated['input_mode'];
+        $defaultClassification = (string) ($validated['classification'] ?? 'baru');
+        $defaultItem = trim((string) ($validated['default_item'] ?? ''));
+
+        $rawRows = match ($mode) {
+            'single' => [[
+                'name' => trim((string) ($validated['customer_name'] ?? '')),
+                'phone' => trim((string) ($validated['phone'] ?? '')),
+                'item' => trim((string) ($validated['item_name'] ?? $defaultItem)),
+                'classification' => $defaultClassification,
+            ]],
+            'bulk' => $this->parseBulkTextRows((string) ($validated['bulk_text'] ?? ''), $defaultItem, $defaultClassification),
+            'file' => $this->parseUploadedRows($request->file('import_file'), $defaultItem, $defaultClassification),
+        };
+
+        if ($rawRows === []) {
+            return redirect()->back()
+                ->withInput()
+                ->with('error', 'Tidak ada baris data kontak yang ditemukan untuk diimpor.');
+        }
+
+        $stats = $this->persistLeadRows($rawRows, (int) $request->user()->id, $watzap);
+
+        if ($stats['created'] === 0 && $stats['updated'] === 0) {
+            return redirect()->back()
+                ->withInput()
+                ->with('error', 'Semua nomor yang dimasukkan tidak valid (pastikan format nomor Indonesia 08xx / 628xx dengan minimal 10 digit).');
+        }
+
+        $parts = [];
+        if ($stats['created'] > 0) {
+            $parts[] = "{$stats['created']} data lead baru ditambahkan & siap broadcast";
+        }
+        if ($stats['updated'] > 0) {
+            $parts[] = "{$stats['updated']} nomor yang sudah ada diperbarui";
+        }
+        if ($stats['invalid'] > 0) {
+            $parts[] = "{$stats['invalid']} baris tidak valid dilewati";
+        }
+
+        return redirect()->route('leads.index')->with('success', implode(', ', $parts).'.');
+    }
+
+    /**
+     * Unduh contoh file template Excel untuk import data Leads Broadcast.
+     */
+    public function downloadImportTemplate(Request $request): BinaryFileResponse
+    {
+        abort_if(
+            ! $request->user() || $request->user()->isGuest() || ! $request->user()->canAccessFeature('leads'),
+            403,
+            'Akses terbatas: Anda tidak memiliki izin mengunduh template import.'
+        );
+
+        return FastXlsxWriter::download(
+            'template-input-leads-broadcast.xlsx',
+            ['Nama Pelanggan', 'No HP WhatsApp', 'Produk / Item', 'Klasifikasi'],
+            [
+                ['Budi Santoso', '081234567890', 'iPhone 15 128GB', 'baru'],
+                ['Siti Aminah', '6285151207273', 'Samsung Galaxy A55', 'tinggi'],
+                ['Andi Wijaya', '08115115775', 'Realme C63', 'sedang'],
+            ]
+        );
+    }
+
+    /**
+     * Parse input teks copy-paste multi-baris menjadi daftar baris kontak.
+     *
+     * @return list<array{name: string, phone: string, item: string, classification: string}>
+     */
+    private function parseBulkTextRows(string $text, string $defaultItem, string $defaultClassification): array
+    {
+        $lines = preg_split('/\r\n|\r|\n/', $text) ?: [];
+        $rows = [];
+
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                continue;
+            }
+
+            $fields = $this->splitLineByDelimiter($trimmed);
+            $parsed = $this->parseDelimitedFields($fields, $defaultItem, $defaultClassification);
+            if ($parsed !== null) {
+                $rows[] = $parsed;
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Parse file unggahan (.xlsx, .xls, .csv, .txt) menjadi daftar baris kontak.
+     *
+     * @return list<array{name: string, phone: string, item: string, classification: string}>
+     */
+    private function parseUploadedRows(?UploadedFile $file, string $defaultItem, string $defaultClassification): array
+    {
+        if (! $file) {
+            return [];
+        }
+
+        $extension = strtolower($file->getClientOriginalExtension());
+        $sheetRows = [];
+
+        if (in_array($extension, ['csv', 'txt'], true)) {
+            $content = file_get_contents($file->getRealPath());
+            if ($content === false) {
+                return [];
+            }
+            $lines = preg_split('/\r\n|\r|\n/', $content) ?: [];
+            foreach ($lines as $line) {
+                $trimmed = trim($line);
+                if ($trimmed === '') {
+                    continue;
+                }
+                $sheetRows[] = $this->splitLineByDelimiter($trimmed);
+            }
+        } else {
+            try {
+                $reader = IOFactory::createReaderForFile($file->getRealPath());
+                $reader->setReadDataOnly(true);
+                $spreadsheet = $reader->load($file->getRealPath());
+                $sheetRows = $spreadsheet->getActiveSheet()->toArray(null, true, false, false);
+            } catch (Throwable) {
+                return [];
+            }
+        }
+
+        if ($sheetRows === []) {
+            return [];
+        }
+
+        $firstRow = array_map(fn ($v): string => strtolower(trim((string) $v)), $sheetRows[0]);
+        $colMap = $this->detectHeaderColumns($firstRow);
+        $hasHeader = $colMap['phone'] !== null;
+        $startIndex = $hasHeader ? 1 : 0;
+        $rows = [];
+
+        for ($i = $startIndex, $total = count($sheetRows); $i < $total; $i++) {
+            $raw = array_map(fn ($v): string => trim((string) $v), $sheetRows[$i]);
+            if (implode('', $raw) === '') {
+                continue;
+            }
+
+            if ($hasHeader) {
+                $phone = $raw[$colMap['phone']] ?? '';
+                if ($phone === '') {
+                    continue;
+                }
+                $name = $colMap['name'] !== null ? ($raw[$colMap['name']] ?? '') : '';
+                $item = $colMap['item'] !== null ? ($raw[$colMap['item']] ?? '') : '';
+                $cls = $colMap['classification'] !== null ? strtolower($raw[$colMap['classification']] ?? '') : '';
+
+                $rows[] = [
+                    'name' => $name,
+                    'phone' => $phone,
+                    'item' => $item !== '' ? $item : $defaultItem,
+                    'classification' => in_array($cls, ['tinggi', 'sedang', 'rendah', 'baru'], true) ? $cls : $defaultClassification,
+                ];
+            } else {
+                $parsed = $this->parseDelimitedFields($raw, $defaultItem, $defaultClassification);
+                if ($parsed !== null) {
+                    $rows[] = $parsed;
+                }
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Pecah satu baris teks menggunakan delimiter tab, pipe, titik koma, atau koma.
+     *
+     * @return list<string>
+     */
+    private function splitLineByDelimiter(string $line): array
+    {
+        foreach (["\t", '|', ';', ','] as $delimiter) {
+            if (str_contains($line, $delimiter)) {
+                return array_map(fn (string $part): string => trim($part, " \t\"'"), explode($delimiter, $line));
+            }
+        }
+
+        return [trim($line, " \t\"'")];
+    }
+
+    /**
+     * Inferensi otomatis posisi kolom nomor HP, nama, dan produk pada baris tanpa header.
+     *
+     * @param  list<string>  $fields
+     * @return array{name: string, phone: string, item: string, classification: string}|null
+     */
+    private function parseDelimitedFields(array $fields, string $defaultItem, string $defaultClassification): ?array
+    {
+        $cleanFields = array_values(array_filter($fields, fn (string $v): bool => $v !== ''));
+        if ($cleanFields === []) {
+            return null;
+        }
+
+        $phoneIndex = null;
+        foreach ($cleanFields as $idx => $value) {
+            $digits = preg_replace('/[^0-9]/', '', $value) ?? '';
+            $stripped = preg_replace('/[\s\-\+\(\)\.]/', '', $value) ?? '';
+            if (strlen($digits) >= 9 && strlen($digits) <= 16 && preg_match('/^[0-9]+$/', $stripped)) {
+                $phoneIndex = $idx;
+                break;
+            }
+        }
+
+        if ($phoneIndex === null) {
+            $phoneIndex = 0;
+        }
+
+        $phone = $cleanFields[$phoneIndex] ?? '';
+        $others = [];
+        foreach ($cleanFields as $idx => $value) {
+            if ($idx !== $phoneIndex) {
+                $others[] = $value;
+            }
+        }
+
+        $name = $others[0] ?? '';
+        $item = $others[1] ?? $defaultItem;
+        $cls = strtolower($others[2] ?? '');
+
+        return [
+            'name' => $name,
+            'phone' => $phone,
+            'item' => $item !== '' ? $item : $defaultItem,
+            'classification' => in_array($cls, ['tinggi', 'sedang', 'rendah', 'baru'], true) ? $cls : $defaultClassification,
+        ];
+    }
+
+    /**
+     * Deteksi indeks kolom berdasarkan nama header umum pada Excel/CSV.
+     *
+     * @param  list<string>  $headers
+     * @return array{name: int|null, phone: int|null, item: int|null, classification: int|null}
+     */
+    private function detectHeaderColumns(array $headers): array
+    {
+        $map = ['name' => null, 'phone' => null, 'item' => null, 'classification' => null];
+
+        foreach ($headers as $idx => $header) {
+            if ($header === '') {
+                continue;
+            }
+            if ($map['phone'] === null && preg_match('/\b(hp|wa|whatsapp|phone|telp|telepon|nomor|no_hp|no hp)\b/', $header)) {
+                $map['phone'] = $idx;
+            } elseif ($map['name'] === null && preg_match('/\b(nama|name|pelanggan|customer|konsumen)\b/', $header)) {
+                $map['name'] = $idx;
+            } elseif ($map['item'] === null && preg_match('/\b(item|produk|product|barang|unit|promo)\b/', $header)) {
+                $map['item'] = $idx;
+            } elseif ($map['classification'] === null && preg_match('/\b(klasifikasi|classification|kategori|prioritas)\b/', $header)) {
+                $map['classification'] = $idx;
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Simpan baris kontak valid ke RepeatOrderPrediction & LeadCustomer secara batch tanpa duplikasi nomor HP.
+     *
+     * @param  list<array{name: string, phone: string, item: string, classification: string}>  $rawRows
+     * @return array{created: int, updated: int, invalid: int}
+     */
+    private function persistLeadRows(array $rawRows, int $userId, WatzapService $watzap): array
+    {
+        $created = 0;
+        $updated = 0;
+        $invalid = 0;
+        $normalizedEntries = [];
+
+        foreach ($rawRows as $row) {
+            $normalizedPhone = $watzap->normalizePhone($row['phone']);
+            if ($normalizedPhone === null) {
+                $invalid++;
+                continue;
+            }
+
+            // Hindari duplikat dalam satu unggahan yang sama
+            $normalizedEntries[$normalizedPhone] = [
+                'name' => $row['name'],
+                'phone' => $normalizedPhone,
+                'item' => $row['item'],
+                'classification' => $row['classification'],
+            ];
+        }
+
+        if ($normalizedEntries === []) {
+            return ['created' => 0, 'updated' => 0, 'invalid' => $invalid];
+        }
+
+        DB::transaction(function () use ($normalizedEntries, $userId, &$created, &$updated): void {
+            $phones = array_keys($normalizedEntries);
+            $existingLeads = LeadCustomer::where('user_id', $userId)
+                ->whereIn('no_hp_customer', $phones)
+                ->get()
+                ->keyBy('no_hp_customer');
+
+            $existingPredictions = RepeatOrderPrediction::whereIn('no_hp_customer', $phones)
+                ->get()
+                ->keyBy('no_hp_customer');
+
+            foreach ($normalizedEntries as $phone => $entry) {
+                $cleanName = $entry['name'] !== '' ? $entry['name'] : 'Pelanggan';
+                $cleanItem = $entry['item'] !== '' ? $entry['item'] : 'Penawaran Promo Gadgetmart';
+                $itemCode = $entry['item'] !== '' ? Str::upper(Str::limit(preg_replace('/[^A-Za-z0-9.\-_]/', '-', $entry['item']) ?? 'BROADCAST', 32, '')) : 'BROADCAST';
+                $existingLead = $existingLeads->get($phone);
+
+                if ($existingLead) {
+                    $existingLead->update([
+                        'customer_vendor_name' => $entry['name'] !== '' ? $cleanName : $existingLead->getRawOriginal('customer_vendor_name'),
+                        'item_code' => $entry['item'] !== '' ? $itemCode : $existingLead->item_code,
+                        'dscription' => $entry['item'] !== '' ? $cleanItem : $existingLead->dscription,
+                        'classification' => $entry['classification'],
+                        'status' => 'follow_up',
+                        'assigned_at' => now(),
+                    ]);
+                    if ($existingLead->prediction) {
+                        $existingLead->prediction->update([
+                            'customer_vendor_name' => $entry['name'] !== '' ? $cleanName : $existingLead->prediction->getRawOriginal('customer_vendor_name'),
+                            'dscription' => $entry['item'] !== '' ? $cleanItem : $existingLead->prediction->dscription,
+                        ]);
+                    }
+                    $updated++;
+                    continue;
+                }
+
+                $prediction = $existingPredictions->get($phone);
+                if (! $prediction) {
+                    $prediction = RepeatOrderPrediction::create([
+                        'cross_selling_import_id' => null,
+                        'customer_vendor_code' => 'LEAD-'.strtoupper(Str::random(6)),
+                        'customer_vendor_name' => $cleanName,
+                        'no_hp_customer' => $phone,
+                        'item_code' => $itemCode,
+                        'dscription' => $cleanItem,
+                        'classification' => $entry['classification'],
+                        'transaction_count' => 0,
+                        'total_quantity' => 0,
+                        'total_value' => 0,
+                        'confidence' => 0,
+                    ]);
+                    $existingPredictions->put($phone, $prediction);
+                }
+
+                LeadCustomer::updateOrCreate(
+                    [
+                        'user_id' => $userId,
+                        'repeat_order_prediction_id' => $prediction->id,
+                    ],
+                    [
+                        'customer_vendor_code' => $prediction->customer_vendor_code,
+                        'customer_vendor_name' => $entry['name'] !== '' ? $cleanName : ($prediction->getRawOriginal('customer_vendor_name') ?: $cleanName),
+                        'no_hp_customer' => $phone,
+                        'classification' => $entry['classification'],
+                        'item_code' => $entry['item'] !== '' ? $itemCode : ($prediction->item_code ?: $itemCode),
+                        'dscription' => $entry['item'] !== '' ? $cleanItem : ($prediction->dscription ?: $cleanItem),
+                        'status' => 'follow_up',
+                        'assigned_at' => now(),
+                    ]
+                );
+                $created++;
+            }
+        });
+
+        return [
+            'created' => $created,
+            'updated' => $updated,
+            'invalid' => $invalid,
+        ];
     }
 }
