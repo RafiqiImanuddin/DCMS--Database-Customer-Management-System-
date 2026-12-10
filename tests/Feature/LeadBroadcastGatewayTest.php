@@ -871,6 +871,29 @@ class LeadBroadcastGatewayTest extends TestCase
             return $request->url() === 'https://bot-rotate.example.test/api/send-message'
                 && ($request['session'] ?? null) === 'promo_b';
         });
+
+        // Verifikasi Daftar Penerima Campaign menampilkan pengirim per item (Promo A & Promo B)
+        $detailJson = $this->actingAs($user)->getJson(route('broadcasts.batches.show', ['batch' => $batchId, 'format' => 'json']));
+        $detailJson->assertOk()->assertJsonPath('success', true);
+        $detailReports = collect($detailJson->json('reports'));
+        $this->assertTrue($detailReports->contains(fn ($r) => ($r['sender_label'] ?? null) === 'Promo A' && ($r['sender_phone'] ?? null) === '628111100001'));
+        $this->assertTrue($detailReports->contains(fn ($r) => ($r['sender_label'] ?? null) === 'Promo B' && ($r['sender_phone'] ?? null) === '628222200002'));
+
+        $this->followingRedirects()->actingAs($user)->get(route('broadcasts.batches.show', $batchId))
+            ->assertOk()
+            ->assertSee('Pengirim')
+            ->assertSee('Promo A')
+            ->assertSee('+628111100001')
+            ->assertSee('Promo B');
+
+        $this->followingRedirects()->actingAs($user)->get(route('broadcasts.index', ['tab' => 'all']))
+            ->assertOk()
+            ->assertSee('Promo A')
+            ->assertSee('+628111100001');
+
+        $dlRes = $this->actingAs($user)->get(route('broadcasts.batches.download', $batchId));
+        $dlRes->assertOk();
+        $this->assertStringContainsString('spreadsheetml.sheet', (string) $dlRes->headers->get('Content-Type'));
     }
 
     public function test_manual_single_bulk_paste_and_file_input_on_leads_customer_work_for_broadcast(): void

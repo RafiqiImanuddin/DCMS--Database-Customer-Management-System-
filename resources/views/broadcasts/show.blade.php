@@ -140,6 +140,7 @@
                 <tr>
                     <th class="px-5 py-3.5">Pelanggan</th>
                     <th class="px-3 py-3.5">Nomor WhatsApp</th>
+                    <th class="px-3 py-3.5">Pengirim</th>
                     <th class="px-3 py-3.5">Status</th>
                     <th class="px-3 py-3.5">Waktu</th>
                     <th class="px-3 py-3.5">Pesan Terpersonalisasi</th>
@@ -148,6 +149,9 @@
             </thead>
             <tbody class="divide-y divide-slate-100">
             @forelse($reports as $report)
+                @php
+                    $senderInfo = $report->resolveSenderInfo($broadcastDeviceMap ?? []);
+                @endphp
                 <tr class="align-top transition hover:bg-slate-50/70">
                     <td class="px-5 py-4">
                         <div class="font-bold text-slate-900">{{ $report->customer_vendor_code ?: '-' }}</div>
@@ -155,6 +159,12 @@
                     </td>
                     <td class="px-3 py-4 font-mono text-xs text-slate-700 whitespace-nowrap">
                         {{ \App\Support\DataMasker::maskPhone($report->phone_number) ?: 'Tidak ada No HP' }}
+                    </td>
+                    <td class="px-3 py-4 whitespace-nowrap">
+                        <div class="text-xs font-bold text-slate-800">{{ $senderInfo['label'] }}</div>
+                        @if($senderInfo['phone'])
+                            <div class="text-[11px] font-mono text-indigo-600">+{{ $senderInfo['phone'] }}</div>
+                        @endif
                     </td>
                     <td class="px-3 py-4 whitespace-nowrap">
                         <span class="inline-flex rounded-full px-2.5 py-1 text-xs font-bold {{ $report->status === 'sent' ? 'bg-emerald-100 text-emerald-700' : ($report->status === 'failed' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700') }}" title="{{ $report->provider_response }}">
@@ -187,7 +197,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="6" class="px-5 py-8 text-center text-slate-500">Belum ada penerima pada batch ini.</td></tr>
+                <tr><td colspan="7" class="px-5 py-8 text-center text-slate-500">Belum ada penerima pada batch ini.</td></tr>
             @endforelse
             </tbody>
         </table>

@@ -286,6 +286,7 @@
                     <tr>
                         <th class="px-5 py-3.5">Pelanggan</th>
                         <th class="px-3 py-3.5">Batch / Campaign</th>
+                        <th class="px-3 py-3.5">Pengirim</th>
                         <th class="px-3 py-3.5">Lampiran</th>
                         <th class="px-3 py-3.5">Pesan</th>
                         <th class="px-3 py-3.5">Status</th>
@@ -295,6 +296,9 @@
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                 @forelse($reports as $report)
+                    @php
+                        $senderInfo = $report->resolveSenderInfo($broadcastDeviceMap ?? []);
+                    @endphp
                     <tr class="align-top transition hover:bg-slate-50/70">
                         <td class="px-5 py-4">
                             <div class="font-bold text-slate-900">{{ $report->customer_vendor_code ?: '-' }}</div>
@@ -311,6 +315,12 @@
                                 </a>
                             @else
                                 <span class="text-xs text-slate-400">Direct Broadcast</span>
+                            @endif
+                        </td>
+                        <td class="px-3 py-4 whitespace-nowrap">
+                            <div class="text-xs font-bold text-slate-800">{{ $senderInfo['label'] }}</div>
+                            @if($senderInfo['phone'])
+                                <div class="text-[11px] font-mono text-indigo-600">+{{ $senderInfo['phone'] }}</div>
                             @endif
                         </td>
                         <td class="px-3 py-4">
@@ -354,7 +364,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="px-5 py-12 text-center text-slate-500">Belum ada laporan pesan broadcast.</td></tr>
+                    <tr><td colspan="8" class="px-5 py-12 text-center text-slate-500">Belum ada laporan pesan broadcast.</td></tr>
                 @endforelse
                 </tbody>
             </table>
@@ -469,6 +479,7 @@
                             <tr>
                                 <th class="py-2.5 px-3">Pelanggan</th>
                                 <th class="py-2.5 px-3">No WhatsApp</th>
+                                <th class="py-2.5 px-3">Pengirim</th>
                                 <th class="py-2.5 px-3 text-center">Status</th>
                                 <th class="py-2.5 px-3 whitespace-nowrap">Waktu</th>
                                 <th class="py-2.5 px-3">Pesan Terkirim</th>
@@ -699,7 +710,10 @@ function renderBatchDetailModal(data) {
     const contentEl = document.getElementById('modalBatchContent');
     const errorEl = document.getElementById('modalBatchError');
 
-    if (loadingEl) loadingEl.classList.add('hidden');
+    if (loadingEl) {
+        loadingEl.style.display = 'none';
+        loadingEl.classList.add('hidden');
+    }
     if (errorEl) errorEl.classList.add('hidden');
     if (contentEl) contentEl.classList.remove('hidden');
 
@@ -803,6 +817,7 @@ function applyModalRecipientFilter() {
             (r.customer_vendor_code && r.customer_vendor_code.toLowerCase().includes(query)) ||
             (r.customer_name && r.customer_name.toLowerCase().includes(query)) ||
             (r.phone_number && r.phone_number.includes(query)) ||
+            (r.sender_display && r.sender_display.toLowerCase().includes(query)) ||
             (r.message && r.message.toLowerCase().includes(query));
 
         const matchStatus = !status || r.status === status;
@@ -829,7 +844,7 @@ function renderRecipientRows(list) {
     if (list.length === 0) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="5" class="py-8 text-center text-slate-400">
+                <td colspan="6" class="py-8 text-center text-slate-400">
                     <div class="text-xs">Tidak ada data penerima yang cocok dengan filter pencarian.</div>
                 </td>
             </tr>
@@ -853,6 +868,10 @@ function renderRecipientRows(list) {
                 </td>
                 <td class="py-2.5 px-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
                     ${r.phone_number}
+                </td>
+                <td class="py-2.5 px-3 whitespace-nowrap">
+                    <div class="font-semibold text-[11px] text-slate-800">${r.sender_label || '-'}</div>
+                    ${r.sender_phone ? `<div class="font-mono text-[10px] text-indigo-600">+${r.sender_phone}</div>` : ''}
                 </td>
                 <td class="py-2.5 px-3 text-center whitespace-nowrap">
                     <span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${badgeClass}">

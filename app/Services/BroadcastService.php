@@ -183,9 +183,21 @@ class BroadcastService
 
             $senderLabel = trim((string) ($res['sender_label'] ?? ($targetDevice?->label ?? '')));
             $senderPhone = trim((string) ($res['sender_phone'] ?? ($targetDevice?->phone ?? '')));
+
+            if ($senderLabel === '') {
+                if ($gatewayTarget === 'default') {
+                    $senderLabel = 'QR 1 — Gateway Utama';
+                    $senderPhone = (string) (cache()->get('baileys_bot_phone') ?: ($this->watzap->getBaileysStatus()['phone'] ?? ''));
+                } else {
+                    $senderLabel = 'QR 2 — Broadcast';
+                    $senderPhone = (string) (cache()->get('baileys_broadcast_phone') ?: ($this->watzap->getBaileysBroadcastStatus()['phone'] ?? ''));
+                }
+            }
+
+            $cleanSenderPhone = preg_replace('/\D/', '', $senderPhone) ?? '';
             $senderTag = '';
             if ($senderLabel !== '') {
-                $senderDisplay = $senderPhone !== '' ? "{$senderLabel} (+{$senderPhone})" : $senderLabel;
+                $senderDisplay = $cleanSenderPhone !== '' ? "{$senderLabel} (+{$cleanSenderPhone})" : $senderLabel;
                 $senderTag = "[Pengirim: {$senderDisplay}] ";
             }
 

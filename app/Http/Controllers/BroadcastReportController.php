@@ -91,6 +91,9 @@ class BroadcastReportController extends Controller
         ];
 
         $cycleInfo = $broadcastService->getCycleInfo();
+        $deviceMap = \Illuminate\Support\Facades\Schema::hasTable('broadcast_devices')
+            ? \App\Models\BroadcastDevice::all()->keyBy('id')->all()
+            : [];
 
         return view('broadcasts.index', [
             'tab' => $tab,
@@ -104,6 +107,7 @@ class BroadcastReportController extends Controller
             'safetySettings' => $safetySettings,
             'cycleInfo' => $cycleInfo,
             'todaySentCount' => $cycleInfo['sent_count'],
+            'broadcastDeviceMap' => $deviceMap,
         ]);
     }
 
@@ -130,6 +134,10 @@ class BroadcastReportController extends Controller
             $reportsQuery->where('status', $status);
         }
 
+        $deviceMap = \Illuminate\Support\Facades\Schema::hasTable('broadcast_devices')
+            ? \App\Models\BroadcastDevice::all()->keyBy('id')->all()
+            : [];
+
         if ($request->wantsJson() || $request->ajax() || $request->query('format') === 'json') {
             $reports = $reportsQuery->latest()->get();
             return response()->json([
@@ -150,12 +158,17 @@ class BroadcastReportController extends Controller
                 ],
                 'download_url' => route('broadcasts.batches.download', $batchModel),
                 'full_url' => route('broadcasts.batches.show', $batchModel),
-                'reports' => $reports->map(function ($r) {
+                'reports' => $reports->map(function ($r) use ($deviceMap) {
+                    $sender = $r->resolveSenderInfo($deviceMap);
+
                     return [
                         'id' => $r->id,
                         'customer_vendor_code' => $r->customer_vendor_code ?: '-',
                         'customer_name' => $r->prediction?->customer_vendor_name ?: ($r->customer_vendor_code ?: '-'),
                         'phone_number' => \App\Support\DataMasker::maskPhone($r->phone_number) ?: ($r->phone_number ?: '-'),
+                        'sender_label' => $sender['label'],
+                        'sender_phone' => $sender['phone'],
+                        'sender_display' => $sender['display'],
                         'status' => $r->status,
                         'status_label' => $r->status === 'sent' ? 'Terkirim' : ($r->status === 'failed' ? 'Gagal' : ucfirst($r->status)),
                         'provider_response' => $r->provider_response,
@@ -171,6 +184,7 @@ class BroadcastReportController extends Controller
         return view('broadcasts.show', [
             'batch' => $batchModel,
             'reports' => $reports,
+            'broadcastDeviceMap' => $deviceMap,
         ]);
     }
 
@@ -182,15 +196,21 @@ class BroadcastReportController extends Controller
             abort(404);
         }
 
-        $query = $batchModel->reports()->latest();
-        $filename = 'laporan-batch-'.Str::slug($batchModel->title).'-'.now()->format('Y-m-d').'.xlsx';
-        $headers = ['Kode Pelanggan', 'No HP', 'Channel', 'Status', 'Pesan', 'Lampiran Gambar', 'Waktu'];
+        $deviceMap = \Illuminate\Support\Facades\Schema::hasTable('broadcast_devices')
+            ? \App\Models\BroadcastDevice::all()->keyBy('id')->all()
+            : [];
 
-        $rowsGenerator = function () use ($query) {
+        $query = $batchModel->reports()->with(['user', 'batch'])->latest();
+        $filename = 'laporan-batch-'.Str::slug($batchModel->title).'-'.now()->format('Y-m-d').'.xlsx';
+        $headers = ['Kode Pelanggan', 'No HP Penerima', 'Pengirim', 'Channel', 'Status', 'Pesan', 'Lampiran Gambar', 'Waktu'];
+
+        $rowsGenerator = function () use ($query, $deviceMap) {
             foreach ($query->cursor() as $report) {
+                $sender = $report->resolveSenderInfo($deviceMap);
                 yield [
                     $report->customer_vendor_code,
                     $report->phone_number,
+                    $sender['display'],
                     $report->channel,
                     $report->status,
                     $report->message,
@@ -865,20 +885,26 @@ class BroadcastReportController extends Controller
 
     public function download(Request $request): BinaryFileResponse
     {
-        $query = BroadcastReport::query()->where('user_id', $request->user()->id);
+        $deviceMap = \Illuminate\Support\Facades\Schema::hasTable('broadcast_devices')
+            ? \App\Models\BroadcastDevice::all()->keyBy('id')->all()
+            : [];
+
+        $query = BroadcastReport::query()->with(['user', 'batch'])->where('user_id', $request->user()->id);
         if (($status = $request->string('status')->toString()) && in_array($status, ['sent', 'failed', 'logged', 'queued'], true)) {
             $query->where('status', $status);
         }
 
         $filename = 'laporan-broadcast-'.now()->format('Y-m-d').'.xlsx';
 
-        $headers = ['Kode Pelanggan', 'No HP', 'Channel', 'Status', 'Pesan', 'Lampiran Gambar', 'Waktu'];
+        $headers = ['Kode Pelanggan', 'No HP Penerima', 'Pengirim', 'Channel', 'Status', 'Pesan', 'Lampiran Gambar', 'Waktu'];
 
-        $rowsGenerator = function () use ($query) {
+        $rowsGenerator = function () use ($query, $deviceMap) {
             foreach ($query->latest()->cursor() as $report) {
+                $sender = $report->resolveSenderInfo($deviceMap);
                 yield [
                     $report->customer_vendor_code,
                     $report->phone_number,
+                    $sender['display'],
                     $report->channel,
                     $report->status,
                     $report->message,
