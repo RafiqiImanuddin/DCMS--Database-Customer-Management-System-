@@ -587,6 +587,13 @@ class LeadBroadcastGatewayTest extends TestCase
             'source_label' => 'xiaomi.xlsx (Data PM)',
         ]);
 
+        $formattedCaption = (string) $feedRes->json('products.0.formatted_caption');
+        $this->assertStringStartsWith('Hallo kaka, kami dari Gadgetmart Official', $formattedCaption);
+        $this->assertStringContainsString('Untuk harga XIAOMI 17 ada di 14.999.000.', $formattedCaption);
+        $this->assertStringContainsString('08115115775', $formattedCaption);
+        $this->assertStringContainsString('085151207273', $formattedCaption);
+        $this->assertStringContainsString('Sinar Jaya', $formattedCaption);
+
         $proxyUrl = $feedRes->json('products.0.proxy_photo_url');
         $this->assertStringContainsString('/broadcasts/template-feed/photo?path=', $proxyUrl);
 

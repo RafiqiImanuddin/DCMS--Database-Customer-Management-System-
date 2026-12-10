@@ -118,6 +118,7 @@ class GadgetmartTemplateService
                 'harga_promo' => trim((string) ($item['hargaPromoStr'] ?? '')),
                 'promo_text' => trim((string) ($item['teksPromo'] ?? '')),
                 'caption' => $caption,
+                'formatted_caption' => $this->formatBroadcastCaption($caption),
                 'photo_path' => $photoPath,
                 'proxy_photo_url' => $photoPath !== null
                     ? route('broadcasts.template_feed.photo', ['path' => $photoPath], false)
@@ -135,6 +136,33 @@ class GadgetmartTemplateService
         Cache::put($cacheKey, $result, now()->addMinutes(10));
 
         return $result;
+    }
+
+    /**
+     * Wrap a product caption with the mandatory Gadgetmart Official greeting,
+     * official contact numbers, and anti-fraud bank transfer notice.
+     */
+    public function formatBroadcastCaption(string $rawCaption): string
+    {
+        $caption = trim($rawCaption);
+        $greeting = 'Hallo kaka, kami dari Gadgetmart Official';
+        $footer = "Kontak Resmi Gadgetmart: 08115115775 atau 085151207273\n⚠️ Himbauan: Hindari transaksi / transfer ke rekening pribadi atau bukan atas nama Sinar Jaya.";
+
+        $hasGreeting = stripos($caption, 'kami dari gadgetmart official') !== false;
+        $hasFooter = str_contains($caption, '08115115775') && stripos($caption, 'Sinar Jaya') !== false;
+
+        $parts = [];
+        if (! $hasGreeting) {
+            $parts[] = $greeting;
+        }
+        if ($caption !== '') {
+            $parts[] = $caption;
+        }
+        if (! $hasFooter) {
+            $parts[] = $footer;
+        }
+
+        return implode("\n\n", $parts);
     }
 
     /**

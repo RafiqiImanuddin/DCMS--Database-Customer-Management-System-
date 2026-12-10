@@ -167,7 +167,7 @@
                             <input type="checkbox" id="lead-feed-include-image" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
                             <span>Ambil gambar produk dari template (jika kosong/ingin ganti, unggah manual di bawah)</span>
                         </label>
-                        <span class="text-[10px] text-slate-400">Otomatis diawali sapaan <code class="font-mono text-indigo-700">Halo {Kak|Kakak} {nama}</code></span>
+                        <span class="text-[10px] text-slate-400">Otomatis memakai sapaan <code class="font-mono text-indigo-700">Hallo kaka, kami dari Gadgetmart Official</code> + kontak resmi &amp; himbauan Sinar Jaya</span>
                     </div>
                 </div>
 
@@ -175,7 +175,7 @@
                     'prefix' => 'lead',
                     'textareaId' => 'lead-bulk-message',
                     'rows' => 5,
-                    'placeholder' => 'Halo {Kak|Kakak} {nama}, terima kasih telah setia berbelanja di Gadgetmart. Kami punya penawaran spesial untuk produk {item}...',
+                    'placeholder' => 'Hallo kaka, kami dari Gadgetmart Official...',
                     'onInputCallback' => 'updateLeadMessagePreview',
                 ])
 
@@ -628,16 +628,17 @@ function applyLeadFeedProduct() {
         titleInput.value = product.name;
     }
 
-    const rawCaption = (product.caption || '').trim();
-    const withGreeting = (rawCaption.includes('{nama}') || rawCaption.includes('{nama_pelanggan}'))
-        ? rawCaption
-        : `Halo {Kak|Kakak} {nama},\n\n${rawCaption}`;
+    const formattedCaption = (product.formatted_caption || '').trim() || [
+        'Hallo kaka, kami dari Gadgetmart Official',
+        (product.caption || '').trim(),
+        "Kontak Resmi Gadgetmart: 08115115775 atau 085151207273\n⚠️ Himbauan: Hindari transaksi / transfer ke rekening pribadi atau bukan atas nama Sinar Jaya."
+    ].filter(Boolean).join('\n\n');
 
     const textarea = typeof getActiveVariantTextarea === 'function'
         ? getActiveVariantTextarea('lead')
         : document.getElementById('lead-bulk-message');
     if (textarea) {
-        textarea.value = withGreeting;
+        textarea.value = formattedCaption;
         if (typeof syncComposerVariantIndicators === 'function') {
             syncComposerVariantIndicators('lead');
         }
