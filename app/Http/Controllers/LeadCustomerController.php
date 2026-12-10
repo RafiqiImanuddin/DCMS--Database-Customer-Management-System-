@@ -7,6 +7,7 @@ use App\Models\BroadcastTemplate;
 use App\Models\LeadCustomer;
 use App\Models\RepeatOrderPrediction;
 use App\Services\FastXlsxWriter;
+use App\Services\GadgetmartTemplateService;
 use App\Services\WatzapService;
 use App\Support\PhoneNumberSql;
 use Illuminate\Database\Eloquent\Builder;
@@ -38,6 +39,8 @@ class LeadCustomerController extends Controller
         return view('leads.index', [
             'leads' => $query->latest('assigned_at')->paginate(20)->withQueryString(),
             'templates' => BroadcastTemplate::orderBy('id')->get(),
+            'templateFeedBrands' => GadgetmartTemplateService::BRANDS,
+            'templateFeedConfigured' => app(GadgetmartTemplateService::class)->isConfigured(),
             'pausedBatches' => $pausedBatches,
             'primaryGateway' => [
                 'enabled' => $watzap->isBaileysEnabled(),

@@ -11,9 +11,11 @@ use App\Models\RepeatOrderPrediction;
 use App\Models\Setting;
 use App\Services\BroadcastService;
 use App\Services\FastXlsxWriter;
+use App\Services\GadgetmartTemplateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -286,7 +288,7 @@ class BroadcastReportController extends Controller
             'message_variants' => ['nullable', 'array', 'max:5'],
             'message_variants.*' => ['nullable', 'string', 'max:2500'],
             'image' => ['nullable', 'file', 'image', 'max:5120'],
-            'image_url' => ['nullable', 'url', 'max:500'],
+            'image_url' => ['nullable', 'string', 'max:1000'],
             'gateway_target' => ['nullable', 'in:broadcast,default'],
         ]);
         $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
@@ -418,7 +420,7 @@ class BroadcastReportController extends Controller
             'message_variants' => ['nullable', 'array', 'max:5'],
             'message_variants.*' => ['nullable', 'string', 'max:2500'],
             'image' => ['nullable', 'file', 'image', 'max:5120'],
-            'image_url' => ['nullable', 'url', 'max:500'],
+            'image_url' => ['nullable', 'string', 'max:1000'],
             'gateway_target' => ['nullable', 'in:broadcast,default'],
             'redirect_to' => ['nullable', 'string', 'max:60'],
         ]);
@@ -930,6 +932,42 @@ class BroadcastReportController extends Controller
         );
     }
 
+    public function templateFeedProducts(Request $request, GadgetmartTemplateService $feed): JsonResponse
+    {
+        $brand = strtolower(trim((string) $request->query('brand', '')));
+        $refresh = $request->boolean('refresh');
+        $result = $feed->fetchBrandProducts($brand, $refresh);
+
+        if (! $result['ok']) {
+            return response()->json([
+                'success' => false,
+                'message' => $result['error'] ?? 'Gagal memuat template produk.',
+                'products' => [],
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'brand' => $brand,
+            'source_label' => $result['source_label'],
+            'products' => $result['products'],
+        ]);
+    }
+
+    public function templateFeedPhoto(Request $request, GadgetmartTemplateService $feed): Response
+    {
+        $photoPath = (string) $request->query('path', '');
+        $binary = $feed->fetchPhotoBinary($photoPath);
+        if (! $binary) {
+            abort(404, 'Gambar produk template tidak ditemukan.');
+        }
+
+        return response($binary['content'], 200, [
+            'Content-Type' => $binary['mime_type'],
+            'Cache-Control' => 'private, max-age=1800',
+        ]);
+    }
+
     private function resolveImageUrl(Request $request, ?string $fallbackUrl): ?string
     {
         if ($request->hasFile('image') && $request->file('image')->isValid()) {
@@ -953,6 +991,26 @@ class BroadcastReportController extends Controller
                 'media' => $media->id,
                 'filename' => $safeName,
             ], true);
+        }
+
+        if ($fallbackUrl && (str_contains($fallbackUrl, '/broadcasts/template-feed/photo') || str_starts_with($fallbackUrl, '/api/photo-file'))) {
+            $binary = app(GadgetmartTemplateService::class)->fetchPhotoBinary($fallbackUrl);
+            if ($binary) {
+                $media = BroadcastMedia::create([
+                    'user_id' => $request->user()->id,
+                    'filename' => $binary['filename'],
+                    'mime_type' => $binary['mime_type'],
+                    'file_size' => strlen($binary['content']),
+                    'data' => base64_encode($binary['content']),
+                ]);
+
+                return route('broadcasts.media.show', [
+                    'media' => $media->id,
+                    'filename' => $binary['filename'],
+                ], true);
+            }
+
+            return null;
         }
 
         return $fallbackUrl ?: null;

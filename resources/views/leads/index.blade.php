@@ -129,6 +129,48 @@
                     </div>
                 </div>
 
+                <!-- Rekomendasi Caption & Gambar dari Web Template (Per Brand) -->
+                <div class="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-[11px] font-bold uppercase tracking-wide text-indigo-900 flex items-center gap-1.5">
+                            <span>✨ Rekomendasi Caption Web Template</span>
+                        </span>
+                        <span id="lead-feed-status" class="text-[10px] font-medium text-indigo-700">
+                            {{ !empty($templateFeedConfigured) ? 'Pilih brand untuk memuat daftar promo' : 'API Key belum diisi di .env' }}
+                        </span>
+                    </div>
+
+                    <div class="grid gap-2 sm:grid-cols-[150px_1fr_auto]">
+                        <div class="flex items-center gap-1">
+                            <select id="lead-feed-brand" onchange="loadLeadFeedProducts(this.value, false)" class="dcms-input py-1.5 px-2.5 text-xs font-semibold bg-white" @disabled(empty($templateFeedConfigured))>
+                                <option value="">Pilih Brand...</option>
+                                @foreach(($templateFeedBrands ?? []) as $feedBrand)
+                                    <option value="{{ $feedBrand }}">{{ strtoupper($feedBrand) }}</option>
+                                @endforeach
+                            </select>
+                            <button type="button" onclick="refreshLeadFeedProducts()" class="shrink-0 rounded-lg border border-indigo-200 bg-white p-1.5 text-indigo-700 hover:bg-indigo-50 transition" title="Muat ulang daftar produk terbaru dari server template" @disabled(empty($templateFeedConfigured))>
+                                <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182"/></svg>
+                            </button>
+                        </div>
+
+                        <select id="lead-feed-product" disabled class="dcms-input py-1.5 px-2.5 text-xs bg-white disabled:bg-slate-100">
+                            <option value="">Pilih brand terlebih dahulu...</option>
+                        </select>
+
+                        <button type="button" id="lead-feed-apply-btn" disabled onclick="applyLeadFeedProduct()" class="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 transition">
+                            Pakai Caption
+                        </button>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 cursor-pointer select-none">
+                            <input type="checkbox" id="lead-feed-include-image" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                            <span>Ambil gambar produk dari template (jika kosong/ingin ganti, unggah manual di bawah)</span>
+                        </label>
+                        <span class="text-[10px] text-slate-400">Otomatis diawali sapaan <code class="font-mono text-indigo-700">Halo {Kak|Kakak} {nama}</code></span>
+                    </div>
+                </div>
+
                 @include('broadcasts.partials.content-variants-composer', [
                     'prefix' => 'lead',
                     'textareaId' => 'lead-bulk-message',
@@ -479,6 +521,140 @@ function updateLeadMessagePreview() {
     }
 }
 
+function setLeadRemoteImage(imageUrl, labelText) {
+    const fileInput = document.getElementById('lead-broadcast-image');
+    const imageUrlInput = document.getElementById('lead-template-image-url');
+    const bubbleImgContainer = document.getElementById('live-bubble-image-container');
+    const bubbleImg = document.getElementById('live-bubble-image');
+    const filenameBox = document.getElementById('lead-image-filename-box');
+    const filenameText = document.getElementById('lead-image-filename-text');
+
+    if (fileInput) fileInput.value = '';
+
+    if (imageUrl && imageUrlInput && bubbleImgContainer && bubbleImg) {
+        imageUrlInput.value = imageUrl;
+        bubbleImg.src = imageUrl;
+        bubbleImgContainer.classList.remove('hidden');
+
+        if (filenameBox && filenameText) {
+            filenameText.textContent = labelText || 'Gambar dari Template';
+            filenameBox.classList.remove('hidden');
+        }
+    }
+}
+
+let cachedLeadFeedProducts = [];
+
+async function loadLeadFeedProducts(brand, forceRefresh = false) {
+    const productSelect = document.getElementById('lead-feed-product');
+    const applyBtn = document.getElementById('lead-feed-apply-btn');
+    const statusEl = document.getElementById('lead-feed-status');
+
+    cachedLeadFeedProducts = [];
+    if (!brand) {
+        if (productSelect) {
+            productSelect.innerHTML = '<option value="">Pilih brand terlebih dahulu...</option>';
+            productSelect.disabled = true;
+        }
+        if (applyBtn) applyBtn.disabled = true;
+        if (statusEl) statusEl.textContent = 'Pilih brand untuk memuat daftar promo';
+        return;
+    }
+
+    if (productSelect) {
+        productSelect.innerHTML = '<option value="">Memuat produk...</option>';
+        productSelect.disabled = true;
+    }
+    if (applyBtn) applyBtn.disabled = true;
+    if (statusEl) statusEl.textContent = `Mengambil data ${brand.toUpperCase()}...`;
+
+    try {
+        const url = "{{ route('broadcasts.template_feed.products') }}?brand=" + encodeURIComponent(brand) + (forceRefresh ? '&refresh=1' : '');
+        const res = await fetch(url, {
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            }
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.message || 'Gagal memuat daftar caption.');
+        }
+
+        cachedLeadFeedProducts = data.products || [];
+        if (!productSelect) return;
+
+        if (cachedLeadFeedProducts.length === 0) {
+            productSelect.innerHTML = '<option value="">Belum ada caption tersedia untuk brand ini</option>';
+            productSelect.disabled = true;
+            if (applyBtn) applyBtn.disabled = true;
+            if (statusEl) statusEl.textContent = `${brand.toUpperCase()}: 0 produk`;
+            return;
+        }
+
+        productSelect.innerHTML = cachedLeadFeedProducts.map((p, idx) => {
+            const priceLabel = p.harga_promo || p.harga_normal || '';
+            const imgTag = p.proxy_photo_url ? ' [Gambar]' : '';
+            const label = priceLabel ? `${p.name} (${priceLabel})${imgTag}` : `${p.name}${imgTag}`;
+            return `<option value="${idx}">${label}</option>`;
+        }).join('');
+        productSelect.disabled = false;
+        if (applyBtn) applyBtn.disabled = false;
+        if (statusEl) statusEl.textContent = `${cachedLeadFeedProducts.length} produk (${data.source_label || brand})`;
+    } catch (err) {
+        if (productSelect) {
+            productSelect.innerHTML = '<option value="">Gagal memuat data</option>';
+            productSelect.disabled = true;
+        }
+        if (applyBtn) applyBtn.disabled = true;
+        if (statusEl) statusEl.textContent = err.message || 'Gagal memuat API';
+    }
+}
+
+function refreshLeadFeedProducts() {
+    const brand = document.getElementById('lead-feed-brand')?.value || '';
+    if (brand) loadLeadFeedProducts(brand, true);
+}
+
+function applyLeadFeedProduct() {
+    const productSelect = document.getElementById('lead-feed-product');
+    if (!productSelect || productSelect.value === '') return;
+
+    const product = cachedLeadFeedProducts[parseInt(productSelect.value, 10)];
+    if (!product) return;
+
+    const titleInput = document.getElementById('lead-broadcast-title');
+    if (titleInput && (!titleInput.value || titleInput.value.startsWith('Broadcast -'))) {
+        titleInput.value = product.name;
+    }
+
+    const rawCaption = (product.caption || '').trim();
+    const withGreeting = (rawCaption.includes('{nama}') || rawCaption.includes('{nama_pelanggan}'))
+        ? rawCaption
+        : `Halo {Kak|Kakak} {nama},\n\n${rawCaption}`;
+
+    const textarea = typeof getActiveVariantTextarea === 'function'
+        ? getActiveVariantTextarea('lead')
+        : document.getElementById('lead-bulk-message');
+    if (textarea) {
+        textarea.value = withGreeting;
+        if (typeof syncComposerVariantIndicators === 'function') {
+            syncComposerVariantIndicators('lead');
+        }
+    }
+
+    const includeImage = document.getElementById('lead-feed-include-image')?.checked ?? true;
+    const manualFileSelected = !!(document.getElementById('lead-broadcast-image')?.files?.[0]);
+
+    if (includeImage && product.proxy_photo_url) {
+        setLeadRemoteImage(product.proxy_photo_url, `Gambar Web Template: ${product.name}`);
+    } else if (!includeImage && !manualFileSelected) {
+        removeLeadUploadImage();
+    }
+
+    updateLeadMessagePreview();
+}
+
 function applyLeadTemplate(select) {
     const selectedOption = select.options[select.selectedIndex];
     const message = selectedOption.getAttribute('data-message') || '';
@@ -501,21 +677,8 @@ function applyLeadTemplate(select) {
         }
     }
 
-    const imageUrlInput = document.getElementById('lead-template-image-url');
-    const bubbleImgContainer = document.getElementById('live-bubble-image-container');
-    const bubbleImg = document.getElementById('live-bubble-image');
-    const filenameBox = document.getElementById('lead-image-filename-box');
-    const filenameText = document.getElementById('lead-image-filename-text');
-
-    if (image && imageUrlInput && bubbleImgContainer && bubbleImg) {
-        imageUrlInput.value = image;
-        bubbleImg.src = image;
-        bubbleImgContainer.classList.remove('hidden');
-
-        if (filenameBox && filenameText) {
-            filenameText.textContent = 'Gambar dari Template';
-            filenameBox.classList.remove('hidden');
-        }
+    if (image) {
+        setLeadRemoteImage(image, 'Gambar dari Template');
     }
 
     updateLeadMessagePreview();

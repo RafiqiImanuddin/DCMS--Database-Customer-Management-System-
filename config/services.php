@@ -52,4 +52,9 @@ return [
         'enabled' => env('BAILEYS_BOT_ENABLED', true),
     ],
 
+    'gadgetmart_template' => [
+        'base_url' => env('GADGETMART_TEMPLATE_URL', 'https://template.gadgetmart.workers.dev'),
+        'api_key' => env('GADGETMART_TEMPLATE_API_KEY'),
+    ],
+
 ];

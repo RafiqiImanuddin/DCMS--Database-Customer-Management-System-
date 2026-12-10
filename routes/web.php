@@ -80,6 +80,8 @@ Route::middleware('auth')->group(function () {
     Route::delete('/leads/{lead}', [LeadCustomerController::class, 'destroy'])->name('leads.destroy');
 
     // Fitur Broadcast, Template & Download
+    Route::get('/broadcasts/template-feed/products', [BroadcastReportController::class, 'templateFeedProducts'])->name('broadcasts.template_feed.products');
+    Route::get('/broadcasts/template-feed/photo', [BroadcastReportController::class, 'templateFeedPhoto'])->name('broadcasts.template_feed.photo');
     Route::get('/broadcasts/templates', [BroadcastTemplateController::class, 'index'])->name('broadcasts.templates.index');
     Route::post('/broadcasts/templates', [BroadcastTemplateController::class, 'store'])->name('broadcasts.templates.store');
     Route::put('/broadcasts/templates/{template}', [BroadcastTemplateController::class, 'update'])->name('broadcasts.templates.update');

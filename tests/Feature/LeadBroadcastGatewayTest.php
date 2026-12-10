@@ -547,4 +547,69 @@ class LeadBroadcastGatewayTest extends TestCase
         ]);
         $this->assertSame([$unsentPred->id], array_column($confirmRes->json('targets'), 'id'));
     }
+
+    public function test_template_feed_products_proxy_and_init_batch_with_worker_photo(): void
+    {
+        $user = $this->createAdminUser();
+        $prediction = $this->createPrediction('081234567890');
+
+        config([
+            'services.gadgetmart_template.base_url' => 'https://template.example.test',
+            'services.gadgetmart_template.api_key' => 'gm_ro_test_key',
+        ]);
+
+        $fakePng = "\x89PNG\r\n\x1a\nfakebinary";
+        Http::fake([
+            'https://template.example.test/api/default*' => Http::response([
+                'ok' => true,
+                'sourceLabel' => 'xiaomi.xlsx (Data PM)',
+                'products' => [
+                    [
+                        'namaProduk' => 'XIAOMI 17 12GB/256GB',
+                        'hargaNormalStr' => '14.999.000',
+                        'hargaPromoStr' => '14.999.000',
+                        'teksPromo' => 'FREE BAND 11 ACTIVE',
+                        'caption' => 'Untuk harga XIAOMI 17 ada di 14.999.000.',
+                        'photoUrl' => '/api/photo-file?key=photo%3Axiaomi%3Axiaomi-17&v=1',
+                        'rejected' => false,
+                    ],
+                ],
+            ], 200),
+            'https://template.example.test/api/photo-file*' => Http::response($fakePng, 200, [
+                'Content-Type' => 'image/png',
+            ]),
+        ]);
+
+        $feedRes = $this->actingAs($user)->getJson(route('broadcasts.template_feed.products', ['brand' => 'xiaomi']));
+        $feedRes->assertOk()->assertJson([
+            'success' => true,
+            'brand' => 'xiaomi',
+            'source_label' => 'xiaomi.xlsx (Data PM)',
+        ]);
+
+        $proxyUrl = $feedRes->json('products.0.proxy_photo_url');
+        $this->assertStringContainsString('/broadcasts/template-feed/photo?path=', $proxyUrl);
+
+        $photoRes = $this->actingAs($user)->get($proxyUrl);
+        $photoRes->assertOk();
+        $this->assertStringContainsString('image/png', (string) $photoRes->headers->get('Content-Type'));
+
+        $initRes = $this->actingAs($user)->postJson(route('broadcasts.init_batch'), [
+            'title' => 'XIAOMI 17',
+            'message' => "Halo {Kak|Kakak} {nama},\n\nUntuk harga XIAOMI 17 ada di 14.999.000.",
+            'prediction_ids' => [$prediction->id],
+            'image_url' => $proxyUrl,
+            'redirect_to' => 'leads.index',
+        ]);
+        $initRes->assertOk()->assertJson(['success' => true]);
+        $this->assertStringContainsString('/media/broadcasts/', (string) $initRes->json('image_url'));
+
+        // UI appears on Leads Customer only (not Master Customer)
+        $this->followingRedirects()->actingAs($user)->get(route('leads.index'))
+            ->assertOk()
+            ->assertSee('Rekomendasi Caption Web Template');
+        $this->followingRedirects()->actingAs($user)->get(route('predictions.index'))
+            ->assertOk()
+            ->assertDontSee('Rekomendasi Caption Web Template');
+    }
 }
