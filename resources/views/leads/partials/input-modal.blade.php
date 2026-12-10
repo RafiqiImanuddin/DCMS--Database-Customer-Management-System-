@@ -95,7 +95,7 @@
                             <div class="text-xs font-bold text-slate-800">Upload File Excel atau CSV (.xlsx, .xls, .csv)</div>
                             <p class="mt-0.5 text-[11px] text-slate-500">Cukup siapkan kolom <strong>No HP</strong> (wajib), serta <strong>Nama</strong> &amp; <strong>Produk</strong> (opsional).</p>
                         </div>
-                        <a href="{{ route('leads.import_template') }}" class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 transition">
+                        <a href="{{ route('leads.import_template') }}" download="template-input-leads-broadcast.xlsx" class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 transition">
                             <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16"/></svg>
                             Download Template (.xlsx)
                         </a>

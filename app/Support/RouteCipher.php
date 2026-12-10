@@ -57,6 +57,10 @@ class RouteCipher
             'controller' => \App\Http\Controllers\LeadCustomerController::class,
             'method' => 'download',
         ],
+        'leads.import_template' => [
+            'controller' => \App\Http\Controllers\LeadCustomerController::class,
+            'method' => 'downloadImportTemplate',
+        ],
         'broadcasts.index' => [
             'controller' => \App\Http\Controllers\BroadcastReportController::class,
             'method' => 'index',

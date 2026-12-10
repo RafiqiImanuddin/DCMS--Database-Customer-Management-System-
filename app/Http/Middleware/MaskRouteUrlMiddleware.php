@@ -46,14 +46,15 @@ class MaskRouteUrlMiddleware
             return $next($request);
         }
 
-        // Skip download, export, and campaign batch detail endpoints
+        // Skip download, export, template import, and campaign batch detail endpoints
         if ($request->is(
             '*/download*',
             '*/template*',
+            '*/import-template*',
             '*/print*',
             'broadcasts/batches*',
             '*/batches*'
-        )) {
+        ) || $request->routeIs('*.download', '*.import_template')) {
             return $next($request);
         }
 

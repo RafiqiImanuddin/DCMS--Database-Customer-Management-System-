@@ -947,8 +947,13 @@ class LeadBroadcastGatewayTest extends TestCase
             'customer_vendor_name' => 'Agus Salim',
         ]);
 
-        // 3. Download Template & Upload CSV File
-        $this->followingRedirects()->actingAs($user)->get(route('leads.import_template'))->assertOk();
+        // 3. Download Template & Upload CSV File (harus langsung 200 file .xlsx tanpa 302 redirect)
+        $templateRes = $this->actingAs($user)->get(route('leads.import_template'));
+        $templateRes->assertOk();
+        $this->assertStringContainsString(
+            'spreadsheetml.sheet',
+            (string) $templateRes->headers->get('Content-Type')
+        );
 
         $csvContent = "Nama Pelanggan,No HP WhatsApp,Produk / Item,Klasifikasi\n"
             ."Dewi Sartika,087712345678,Vivo V40,tinggi\n"
