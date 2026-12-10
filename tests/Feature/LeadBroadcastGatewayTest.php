@@ -887,10 +887,11 @@ class LeadBroadcastGatewayTest extends TestCase
         ]);
         $singleRes->assertRedirect(route('leads.index'));
 
+        $todayStamp = now()->format('dmY');
         $manualLead = LeadCustomer::where('user_id', $user->id)
             ->where('no_hp_customer', '6281234567890')
             ->firstOrFail();
-        $this->assertSame('IN-'.now()->format('dmY'), $manualLead->customer_vendor_code);
+        $this->assertSame("INM-{$todayStamp}-001", $manualLead->customer_vendor_code);
         $this->assertSame('Rafi Manual', $manualLead->customer_vendor_name);
         $this->assertSame('tinggi', $manualLead->classification);
         $this->assertNotNull($manualLead->repeat_order_prediction_id);
@@ -935,16 +936,22 @@ class LeadBroadcastGatewayTest extends TestCase
         ]);
         $bulkRes->assertRedirect(route('leads.index'));
 
-        $this->assertDatabaseHas('lead_customers', ['user_id' => $user->id, 'no_hp_customer' => '6285151207273']);
+        $this->assertDatabaseHas('lead_customers', [
+            'user_id' => $user->id,
+            'no_hp_customer' => '6285151207273',
+            'customer_vendor_code' => "INP-{$todayStamp}-001",
+        ]);
         $this->assertDatabaseHas('lead_customers', [
             'user_id' => $user->id,
             'no_hp_customer' => '6281345678901',
+            'customer_vendor_code' => "INP-{$todayStamp}-002",
             'customer_vendor_name' => 'Sinta Dewi',
             'dscription' => 'Samsung A55',
         ]);
         $this->assertDatabaseHas('lead_customers', [
             'user_id' => $user->id,
             'no_hp_customer' => '6282198765432',
+            'customer_vendor_code' => "INP-{$todayStamp}-003",
             'customer_vendor_name' => 'Agus Salim',
         ]);
 
@@ -971,12 +978,14 @@ class LeadBroadcastGatewayTest extends TestCase
         $this->assertDatabaseHas('lead_customers', [
             'user_id' => $user->id,
             'no_hp_customer' => '6287712345678',
+            'customer_vendor_code' => "INX-{$todayStamp}-001",
             'customer_vendor_name' => 'Dewi Sartika',
             'classification' => 'tinggi',
         ]);
         $this->assertDatabaseHas('lead_customers', [
             'user_id' => $user->id,
             'no_hp_customer' => '628991122334',
+            'customer_vendor_code' => "INX-{$todayStamp}-002",
             'customer_vendor_name' => 'Bambang',
             'classification' => 'sedang',
         ]);

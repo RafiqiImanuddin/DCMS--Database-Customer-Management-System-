@@ -279,7 +279,7 @@ class LeadCustomerController extends Controller
                 ->with('error', 'Tidak ada baris data kontak yang ditemukan untuk diimpor.');
         }
 
-        $stats = $this->persistLeadRows($rawRows, (int) $request->user()->id, $watzap);
+        $stats = $this->persistLeadRows($rawRows, (int) $request->user()->id, $watzap, $mode);
 
         if ($stats['created'] === 0 && $stats['updated'] === 0) {
             return redirect()->back()
@@ -526,7 +526,7 @@ class LeadCustomerController extends Controller
      * @param  list<array{name: string, phone: string, item: string, classification: string}>  $rawRows
      * @return array{created: int, updated: int, invalid: int}
      */
-    private function persistLeadRows(array $rawRows, int $userId, WatzapService $watzap): array
+    private function persistLeadRows(array $rawRows, int $userId, WatzapService $watzap, string $inputMode = 'single'): array
     {
         $created = 0;
         $updated = 0;
@@ -553,7 +553,15 @@ class LeadCustomerController extends Controller
             return ['created' => 0, 'updated' => 0, 'invalid' => $invalid];
         }
 
-        DB::transaction(function () use ($normalizedEntries, $userId, &$created, &$updated): void {
+        $codePrefix = match ($inputMode) {
+            'single' => 'INM',
+            'bulk' => 'INP',
+            'file' => 'INX',
+            default => 'INM',
+        };
+        $dayPrefix = "{$codePrefix}-".now()->format('dmY').'-';
+
+        DB::transaction(function () use ($normalizedEntries, $userId, $dayPrefix, &$created, &$updated): void {
             $phones = array_keys($normalizedEntries);
             $existingLeads = LeadCustomer::where('user_id', $userId)
                 ->whereIn('no_hp_customer', $phones)
@@ -564,7 +572,7 @@ class LeadCustomerController extends Controller
                 ->get()
                 ->keyBy('no_hp_customer');
 
-            $manualCode = 'IN-'.now()->format('dmY');
+            $nextSequence = $this->resolveNextDailyCodeSequence($dayPrefix);
 
             foreach ($normalizedEntries as $phone => $entry) {
                 $cleanName = $entry['name'] !== '' ? $entry['name'] : 'Pelanggan';
@@ -593,9 +601,12 @@ class LeadCustomerController extends Controller
 
                 $prediction = $existingPredictions->get($phone);
                 if (! $prediction) {
+                    $generatedCode = $dayPrefix.str_pad((string) $nextSequence, 3, '0', STR_PAD_LEFT);
+                    $nextSequence++;
+
                     $prediction = RepeatOrderPrediction::create([
                         'cross_selling_import_id' => null,
-                        'customer_vendor_code' => $manualCode,
+                        'customer_vendor_code' => $generatedCode,
                         'customer_vendor_name' => $cleanName,
                         'no_hp_customer' => $phone,
                         'item_code' => $itemCode,
@@ -634,5 +645,27 @@ class LeadCustomerController extends Controller
             'updated' => $updated,
             'invalid' => $invalid,
         ];
+    }
+
+    /**
+     * Ambil nomor urut berikutnya untuk prefix kode lead harian (mis. INM-10122026-001).
+     */
+    private function resolveNextDailyCodeSequence(string $dayPrefix): int
+    {
+        $maxSeq = 0;
+        $codes = RepeatOrderPrediction::where('customer_vendor_code', 'like', $dayPrefix.'%')
+            ->pluck('customer_vendor_code')
+            ->merge(
+                LeadCustomer::where('customer_vendor_code', 'like', $dayPrefix.'%')
+                    ->pluck('customer_vendor_code')
+            );
+
+        foreach ($codes as $code) {
+            if (preg_match('/-(\d+)$/', (string) $code, $matches)) {
+                $maxSeq = max($maxSeq, (int) $matches[1]);
+            }
+        }
+
+        return $maxSeq + 1;
     }
 }
