@@ -7,14 +7,14 @@
 @endphp
 
 <div id="input-leads-modal"
-    class="fixed inset-0 z-50 {{ $hasLeadInputErrors ? 'flex' : 'hidden' }} items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+    class="fixed inset-0 z-50 {{ $hasLeadInputErrors ? 'flex' : 'hidden' }} items-center justify-center overflow-y-auto bg-slate-900/60 p-4 backdrop-blur-xs"
     role="dialog"
     aria-modal="true"
     aria-labelledby="input-leads-modal-title"
     onclick="if (event.target === this) closeInputLeadsModal()">
-    <div class="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+    <div class="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <!-- Header -->
-        <div class="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-6 py-4">
+        <div class="flex items-center justify-between rounded-t-2xl border-b border-slate-100 bg-slate-50/70 px-6 py-4">
             <div>
                 <div class="flex items-center gap-2">
                     <span class="inline-flex size-7 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
