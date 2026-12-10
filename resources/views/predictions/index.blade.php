@@ -417,7 +417,11 @@
     <select name="cabang" class="dcms-input py-2.5 text-xs font-medium">
         <option value="">🏢 Semua Cabang</option>
         @foreach($branches as $b)
-            <option value="{{ $b }}" @selected($selectedCabang === $b)>Cabang {{ $b }}</option>
+            @php
+                $branchVal = is_array($b) ? trim((string) ($b['cabang'] ?? reset($b) ?? '')) : trim((string) $b);
+            @endphp
+            @continue($branchVal === '')
+            <option value="{{ $branchVal }}" @selected($selectedCabang === $branchVal)>Cabang {{ $branchVal }}</option>
         @endforeach
     </select>
 
@@ -438,9 +442,11 @@
         @endphp
         @foreach($periods as $period)
             @php
-                $monthNumber = (int) substr((string) $period, 5, 2);
+                $periodVal = is_array($period) ? trim((string) ($period['period_label'] ?? reset($period) ?? '')) : trim((string) $period);
+                $monthNumber = (int) substr($periodVal, 5, 2);
             @endphp
-            <option value="{{ $period }}" @selected(request('period') === $period)>{{ $monthNames[$monthNumber] ?? $period }}</option>
+            @continue($periodVal === '')
+            <option value="{{ $periodVal }}" @selected(request('period') === $periodVal)>{{ $monthNames[$monthNumber] ?? $periodVal }}</option>
         @endforeach
     </select>
 

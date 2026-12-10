@@ -160,13 +160,25 @@ class LeadBroadcastGatewayTest extends TestCase
     public function test_master_customer_index_renders_clean_summary_and_gateway_selector(): void
     {
         $user = $this->createAdminUser();
-        $this->createPrediction('6281234567890');
+        RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'C002',
+            'customer_vendor_name' => 'Budi',
+            'no_hp_customer' => '6281234567890',
+            'cabang' => 'BJM',
+            'item_code' => 'IPHONE15',
+            'dscription' => 'iPhone 15 128GB',
+            'classification' => 'tinggi',
+            'period_label' => '2026-12',
+        ]);
 
+        // Hit 1: populate cache; Hit 2: read from cache
+        $this->followingRedirects()->actingAs($user)->get(route('predictions.index'))->assertOk();
         $response = $this->followingRedirects()
             ->actingAs($user)
-            ->get(route('predictions.index'));
+            ->get(route('predictions.index', ['classification' => 'tinggi']));
 
         $response->assertOk();
+        $response->assertSee('Cabang BJM');
         $response->assertSee('Tampilkan Analitik &amp; Filter Cepat', false);
         $response->assertSee('QR 2 — Broadcast Outbound');
         $response->assertSee('QR 1 — Gateway Utama');

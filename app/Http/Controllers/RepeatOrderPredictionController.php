@@ -129,20 +129,30 @@ class RepeatOrderPredictionController extends Controller
         // 6. Broadcast Templates & Cached Filter Options
         $templates = BroadcastTemplate::orderBy('id')->get();
 
-        $branches = cache()->remember('repeat_order_branches_v1', now()->addMinutes(10), function () {
+        $branches = collect(cache()->remember('repeat_order_branches_v2', now()->addMinutes(10), function () {
             return RepeatOrderPrediction::whereNotNull('cabang')
                 ->whereRaw("TRIM(cabang) <> ''")
                 ->distinct()
                 ->orderBy('cabang')
-                ->pluck('cabang');
-        });
+                ->pluck('cabang')
+                ->map(fn ($v) => is_scalar($v) ? trim((string) $v) : '')
+                ->filter(fn (string $v) => $v !== '')
+                ->unique()
+                ->values()
+                ->all();
+        }));
 
-        $periods = cache()->remember('repeat_order_periods_v1', now()->addMinutes(10), function () {
+        $periods = collect(cache()->remember('repeat_order_periods_v2', now()->addMinutes(10), function () {
             return RepeatOrderPrediction::whereNotNull('period_label')
                 ->distinct()
                 ->orderByDesc('period_label')
-                ->pluck('period_label');
-        });
+                ->pluck('period_label')
+                ->map(fn ($v) => is_scalar($v) ? trim((string) $v) : '')
+                ->filter(fn (string $v) => $v !== '')
+                ->unique()
+                ->values()
+                ->all();
+        }));
 
         $selectedCabang = $request->string('cabang')->trim()->toString();
         if ($selectedCabang !== '' && ! $branches->contains($selectedCabang)) {
@@ -444,7 +454,9 @@ class RepeatOrderPredictionController extends Controller
         $predictor->rebuild();
         cache()->forget('repeat_order_executive_summary_stats_v2');
         cache()->forget('repeat_order_branches_v1');
+        cache()->forget('repeat_order_branches_v2');
         cache()->forget('repeat_order_periods_v1');
+        cache()->forget('repeat_order_periods_v2');
         cache()->forget('dashboard_default_payload_v2');
         $count = RepeatOrderPrediction::count();
         $msg = "Analisis Prediksi Repeat Order AI berhasil diperbarui! Total {$count} data pelanggan.";
