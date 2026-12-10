@@ -102,7 +102,7 @@
                                                 </svg>
                                             </span>
                                             <input type="text" id="omniSearchInput" name="search_chat_filter_unique" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" class="omni-search-input w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-slate-400 focus:bg-white transition"
-                                                placeholder="Search name, phone, message..." oninput="filterOmniChats()">
+                                                placeholder="Search name, phone, message..." oninput="if(window.dcmsDebounce){dcmsDebounce('omni-chat-search', filterOmniChats, 130)}else{filterOmniChats()}">
                                         </div>
 
                                         <!-- Bulk Action Bar untuk Checklist Hapus Chat -->
@@ -148,7 +148,7 @@
                                         <div class="omni-master-search-wrap">
                                             <input type="text" id="omniMasterSearchInput" name="search_master_pic_unique" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" class="omni-master-search-input text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none"
                                                 placeholder="Cari nama PIC, no WA, atau cabang..."
-                                                oninput="renderOmniMasterTable()">
+                                                oninput="if(window.dcmsDebounce){dcmsDebounce('omni-master-search', renderOmniMasterTable, 120)}else{renderOmniMasterTable()}">
                                         </div>
                                         <button type="button" class="omni-btn-secondary text-xs px-3 py-1.5 rounded-lg font-bold border border-slate-200 hover:bg-slate-50"
                                             onclick="syncMasterDataFromKeepCSV()"

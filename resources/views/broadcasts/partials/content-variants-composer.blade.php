@@ -171,10 +171,20 @@ function syncComposerVariantIndicators(prefix) {
     }
 }
 
-function onComposerVariantInput(prefix, _label) {
+function runComposerVariantSync(prefix) {
     syncComposerVariantIndicators(prefix);
     const cb = window.__dcmsComposerState.callbacks[prefix];
     if (typeof cb === 'function') cb();
+}
+
+function onComposerVariantInput(prefix, _label) {
+    if (typeof window.dcmsDebounce === 'function') {
+        window.dcmsDebounce('composer-' + prefix, function() {
+            runComposerVariantSync(prefix);
+        }, 80);
+    } else {
+        runComposerVariantSync(prefix);
+    }
 }
 
 function clearBroadcastVariant(prefix, label) {
@@ -193,7 +203,7 @@ function insertComposerToken(prefix, token) {
     textarea.value = text.substring(0, start) + token + text.substring(end);
     textarea.selectionStart = textarea.selectionEnd = start + token.length;
     textarea.focus();
-    onComposerVariantInput(prefix, window.__dcmsComposerState.activeTab[prefix] || 'A');
+    runComposerVariantSync(prefix);
 }
 
 function insertComposerSpintax(prefix, snippet) {
@@ -212,7 +222,7 @@ function insertComposerSpintax(prefix, snippet) {
     textarea.value = text.substring(0, start) + toInsert + text.substring(end);
     textarea.selectionStart = textarea.selectionEnd = start + toInsert.length;
     textarea.focus();
-    onComposerVariantInput(prefix, window.__dcmsComposerState.activeTab[prefix] || 'A');
+    runComposerVariantSync(prefix);
 }
 
 function getBroadcastVariantMessages(prefix) {

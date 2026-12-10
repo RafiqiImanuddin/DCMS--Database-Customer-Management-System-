@@ -89,7 +89,7 @@
                         <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
                     </span>
                     <input type="search" id="csSearchInput" name="search_cs_segmentation_unique" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" class="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-10 pr-10 text-xs font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:border-brand-500 focus:outline-none transition shadow-2xs"
-                        placeholder="Cari Customer, No WA, Barang, PIC..." oninput="applyCustomerSegmentationFilters(); toggleCsClearBtn();">
+                        placeholder="Cari Customer, No WA, Barang, PIC..." oninput="toggleCsClearBtn(); if(window.dcmsDebounce){dcmsDebounce('cs-seg-search', applyCustomerSegmentationFilters, 130)}else{applyCustomerSegmentationFilters()}">
                     <button type="button" id="btnCsClearSearch" class="hidden absolute inset-y-0 right-0 items-center pr-3 text-slate-400 hover:text-slate-600 transition" onclick="clearCsSearch();" title="Hapus pencarian">
                         <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
                     </button>

@@ -82,7 +82,7 @@
                         <label for="bulk-lead-text" class="block text-xs font-bold text-slate-700">Daftar Kontak (1 baris = 1 kontak) <span class="text-rose-500">*</span></label>
                         <span id="bulk-lead-counter" class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">0 nomor terdeteksi</span>
                     </div>
-                    <textarea id="bulk-lead-text" name="bulk_text" rows="6" oninput="updateBulkLeadCounter()" class="dcms-input font-mono text-xs leading-relaxed" placeholder="Tempel nomor HP saja atau beserta nama/produk, contoh:&#10;081234567890&#10;Budi Santoso, 081298765432, iPhone 15&#10;Ani | 6285151207273 | Samsung A55">{{ old('bulk_text') }}</textarea>
+                    <textarea id="bulk-lead-text" name="bulk_text" rows="6" oninput="if(window.dcmsDebounce){dcmsDebounce('bulk-lead-counter', updateBulkLeadCounter, 120)}else{updateBulkLeadCounter()}" class="dcms-input font-mono text-xs leading-relaxed" placeholder="Tempel nomor HP saja atau beserta nama/produk, contoh:&#10;081234567890&#10;Budi Santoso, 081298765432, iPhone 15&#10;Ani | 6285151207273 | Samsung A55">{{ old('bulk_text') }}</textarea>
                     <p class="mt-1.5 text-[11px] text-slate-500">Mendukung pemisah koma (<code class="rounded bg-slate-100 px-1">,</code>), titik koma (<code class="rounded bg-slate-100 px-1">;</code>), tab (copy langsung dari Excel), atau <code class="rounded bg-slate-100 px-1">|</code>.</p>
                 </div>
             </div>

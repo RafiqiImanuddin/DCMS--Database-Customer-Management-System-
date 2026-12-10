@@ -2,7 +2,7 @@
 @section('title', 'Log Render Baileys & Cron H+1')
 
 @section('content')
-<div class="space-y-5" style="font-family: inherit;">
+<div id="baileysLogsRoot" class="space-y-5" style="font-family: inherit;">
     <!-- 1. Header & Unified Action Toolbar -->
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-1">
         <div>
@@ -238,7 +238,7 @@
                         <input type="search" 
                                id="logSearchInput" 
                                placeholder="Cari kata kunci log..." 
-                               oninput="renderLogs()"
+                               oninput="if(window.dcmsDebounce){dcmsDebounce('baileys-log-search', renderLogs, 120)}else{renderLogs()}"
                                class="dcms-input py-1.5 pl-8 pr-3 text-xs"
                                style="border-radius: 0.75rem; border: 1px solid #cbd5e1; background: #ffffff; padding: 6px 12px 6px 30px; font-size: 12px; width: 100%;">
                     </div>

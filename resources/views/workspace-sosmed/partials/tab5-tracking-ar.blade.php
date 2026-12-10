@@ -133,7 +133,7 @@
                         <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
                     </span>
                     <input type="search" id="auditSearchInput" name="search_audit_query_unique" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" class="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-10 pr-12 text-xs font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:border-brand-500 focus:outline-none transition shadow-2xs"
-                        placeholder="Cari nama customer, nomor WA, barang keep, atau nomor AR..." oninput="window._userExplicitTypedAuditSearch = true; applyAuditFilters()">
+                        placeholder="Cari nama customer, nomor WA, barang keep, atau nomor AR..." oninput="window._userExplicitTypedAuditSearch = true; if(window.dcmsDebounce){dcmsDebounce('audit-ar-search', applyAuditFilters, 130)}else{applyAuditFilters()}">
                     <span class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-[10px] font-bold text-slate-400">⌘K</span>
                 </div>
                 <div class="flex items-center gap-2">

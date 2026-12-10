@@ -464,7 +464,7 @@
                     </div>
                     <div class="flex items-center gap-2">
                         <div class="relative">
-                            <input type="search" id="modalRecipientSearch" placeholder="Cari nomor / nama..." oninput="applyModalRecipientFilter()" class="dcms-input py-1 px-2.5 text-xs w-44 rounded-lg">
+                            <input type="search" id="modalRecipientSearch" placeholder="Cari nomor / nama..." oninput="if(window.dcmsDebounce){dcmsDebounce('modal-recipient-search', applyModalRecipientFilter, 120)}else{applyModalRecipientFilter()}" class="dcms-input py-1 px-2.5 text-xs w-44 rounded-lg">
                         </div>
                         <select id="modalRecipientStatusFilter" onchange="applyModalRecipientFilter()" class="dcms-input py-1 text-xs rounded-lg">
                             <option value="">Semua Status</option>

@@ -22,6 +22,11 @@
                 }
             } catch (e) {}
         })();
+        window.__dcmsDebounceTimers = window.__dcmsDebounceTimers || {};
+        window.dcmsDebounce = function(key, fn, wait) {
+            clearTimeout(window.__dcmsDebounceTimers[key]);
+            window.__dcmsDebounceTimers[key] = setTimeout(fn, typeof wait === 'number' ? wait : 120);
+        };
     </script>
 </head>
 <body class="min-h-screen bg-slate-50 text-slate-900">
@@ -29,7 +34,7 @@
         @include('layouts.sidebar')
         <div id="sidebar-overlay" onclick="if(window.toggleDcmsSidebar){window.toggleDcmsSidebar(false)}" class="fixed inset-0 z-30 hidden bg-slate-950/50 backdrop-blur-sm md:hidden"></div>
         <main class="min-w-0 flex-1">
-            <header class="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur md:px-8">
+            <header class="sticky top-0 z-50 border-b border-slate-200/80 bg-white px-4 py-3 md:px-8">
                 <div class="flex items-center justify-between gap-3">
                     <div class="flex items-center gap-3">
                         <button id="sidebar-toggle" onclick="if(window.toggleDcmsSidebar){window.toggleDcmsSidebar()}" type="button" class="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition shadow-2xs cursor-pointer" aria-label="Toggle Sidebar" title="Sembunyikan / Tampilkan Sidebar (Ctrl+B)">

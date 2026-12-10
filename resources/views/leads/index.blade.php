@@ -1093,7 +1093,6 @@ function removeLeadUploadImage() {
 document.addEventListener('DOMContentLoaded', () => {
     const textarea = document.getElementById('lead-bulk-message');
     if (textarea) {
-        textarea.addEventListener('input', updateLeadMessagePreview);
         textarea.addEventListener('change', updateLeadMessagePreview);
     }
 

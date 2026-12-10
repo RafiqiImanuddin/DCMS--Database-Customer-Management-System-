@@ -132,7 +132,7 @@ html.dark main {
 }
 
 html.dark header {
-    background-color: rgba(15, 23, 42, 0.92) !important;
+    background-color: #0f172a !important;
     border-color: #1e293b !important;
 }
 
@@ -837,81 +837,121 @@ html.dark .table-summary tbody tr:hover td {
     background-color: #1e293b !important;
 }
 
-/* Override Inline Styles (Log Render Baileys, Dynamic Cards di client.js) */
-html.dark main [style*="background-color: #ffffff"],
-html.dark main [style*="background-color:#ffffff"],
-html.dark main [style*="background: #ffffff"],
-html.dark main [style*="background:#ffffff"],
-html.dark main [style*="background: white"],
-html.dark main [style*="background:white"],
-html.dark main [style*="background: #fff"],
-html.dark main [style*="background:#fff"] {
+/* Override Inline Styles (Hanya pada area Workspace Sosmed & Log Baileys agar tidak membebani ketikan form di menu lain) */
+html.dark #dropZone [style*="background-color: #ffffff"]:not(input):not(textarea),
+html.dark #dropZone [style*="background-color:#ffffff"]:not(input):not(textarea),
+html.dark #dropZone [style*="background: #ffffff"]:not(input):not(textarea),
+html.dark #dropZone [style*="background:#ffffff"]:not(input):not(textarea),
+html.dark #dropZone [style*="background: white"]:not(input):not(textarea),
+html.dark #dropZone [style*="background:white"]:not(input):not(textarea),
+html.dark #dropZone [style*="background: #fff"]:not(input):not(textarea),
+html.dark #dropZone [style*="background:#fff"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background-color: #ffffff"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background-color:#ffffff"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background: #ffffff"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background:#ffffff"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background: white"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background:white"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background: #fff"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background:#fff"]:not(input):not(textarea) {
     background-color: #111827 !important;
     border-color: #1e293b !important;
 }
 
-html.dark main [style*="background-color: #f8fafc"],
-html.dark main [style*="background-color:#f8fafc"],
-html.dark main [style*="background: #f8fafc"],
-html.dark main [style*="background:#f8fafc"],
-html.dark main [style*="background: #f1f5f9"],
-html.dark main [style*="background:#f1f5f9"] {
+html.dark #dropZone [style*="background-color: #f8fafc"]:not(input):not(textarea),
+html.dark #dropZone [style*="background-color:#f8fafc"]:not(input):not(textarea),
+html.dark #dropZone [style*="background: #f8fafc"]:not(input):not(textarea),
+html.dark #dropZone [style*="background:#f8fafc"]:not(input):not(textarea),
+html.dark #dropZone [style*="background: #f1f5f9"]:not(input):not(textarea),
+html.dark #dropZone [style*="background:#f1f5f9"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background-color: #f8fafc"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background-color:#f8fafc"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background: #f8fafc"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background:#f8fafc"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background: #f1f5f9"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="background:#f1f5f9"]:not(input):not(textarea) {
     background-color: #0f172a !important;
 }
 
-html.dark main [style*="background-color: #e2e8f0"] {
+html.dark #dropZone [style*="background-color: #e2e8f0"],
+html.dark #baileysLogsRoot [style*="background-color: #e2e8f0"] {
     background-color: #1e293b !important;
 }
 
-html.dark main [style*="background-color: #fefce8"],
-html.dark main [style*="background-color: #fef3c7"],
-html.dark main [style*="background-color: #fde68a"] {
+html.dark #dropZone [style*="background-color: #fefce8"],
+html.dark #dropZone [style*="background-color: #fef3c7"],
+html.dark #dropZone [style*="background-color: #fde68a"],
+html.dark #baileysLogsRoot [style*="background-color: #fefce8"],
+html.dark #baileysLogsRoot [style*="background-color: #fef3c7"],
+html.dark #baileysLogsRoot [style*="background-color: #fde68a"] {
     background-color: rgba(245, 158, 11, 0.16) !important;
 }
 
-html.dark main [style*="background-color: #ecfdf5"] {
+html.dark #dropZone [style*="background-color: #ecfdf5"],
+html.dark #baileysLogsRoot [style*="background-color: #ecfdf5"] {
     background-color: rgba(16, 185, 129, 0.16) !important;
 }
 
-html.dark main [style*="background-color: #eef2ff"] {
+html.dark #dropZone [style*="background-color: #eef2ff"],
+html.dark #baileysLogsRoot [style*="background-color: #eef2ff"] {
     background-color: rgba(79, 70, 229, 0.18) !important;
 }
 
-html.dark main [style*="background-color: #f5f3ff"],
-html.dark main [style*="background:#f3e8ff"] {
+html.dark #dropZone [style*="background-color: #f5f3ff"],
+html.dark #dropZone [style*="background:#f3e8ff"],
+html.dark #baileysLogsRoot [style*="background-color: #f5f3ff"],
+html.dark #baileysLogsRoot [style*="background:#f3e8ff"] {
     background-color: rgba(147, 51, 234, 0.18) !important;
 }
 
-html.dark main [style*="color: #0f172a"],
-html.dark main [style*="color:#0f172a"],
-html.dark main [style*="color: #1e293b"],
-html.dark main [style*="color:#1e293b"] {
+html.dark #dropZone [style*="color: #0f172a"]:not(input):not(textarea),
+html.dark #dropZone [style*="color:#0f172a"]:not(input):not(textarea),
+html.dark #dropZone [style*="color: #1e293b"]:not(input):not(textarea),
+html.dark #dropZone [style*="color:#1e293b"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="color: #0f172a"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="color:#0f172a"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="color: #1e293b"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="color:#1e293b"]:not(input):not(textarea) {
     color: #f1f5f9 !important;
 }
 
-html.dark main [style*="color: #334155"],
-html.dark main [style*="color:#334155"],
-html.dark main [style*="color: #475569"],
-html.dark main [style*="color:#475569"] {
+html.dark #dropZone [style*="color: #334155"]:not(input):not(textarea),
+html.dark #dropZone [style*="color:#334155"]:not(input):not(textarea),
+html.dark #dropZone [style*="color: #475569"]:not(input):not(textarea),
+html.dark #dropZone [style*="color:#475569"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="color: #334155"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="color:#334155"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="color: #475569"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="color:#475569"]:not(input):not(textarea) {
     color: #cbd5e1 !important;
 }
 
-html.dark main [style*="color: #64748b"],
-html.dark main [style*="color:#64748b"] {
+html.dark #dropZone [style*="color: #64748b"]:not(input):not(textarea),
+html.dark #dropZone [style*="color:#64748b"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="color: #64748b"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="color:#64748b"]:not(input):not(textarea) {
     color: #94a3b8 !important;
 }
 
-html.dark main [style*="color: #78350f"] {
+html.dark #dropZone [style*="color: #78350f"],
+html.dark #baileysLogsRoot [style*="color: #78350f"] {
     color: #fcd34d !important;
 }
 
-html.dark main [style*="border: 1px solid #e2e8f0"],
-html.dark main [style*="border:1px solid #e2e8f0"],
-html.dark main [style*="border: 1.5px solid #e2e8f0"],
-html.dark main [style*="border-bottom: 1px solid #e2e8f0"],
-html.dark main [style*="border-bottom: 1px solid #f1f5f9"],
-html.dark main [style*="border-top: 1px solid #f1f5f9"],
-html.dark main [style*="border: 1px solid #cbd5e1"] {
+html.dark #dropZone [style*="border: 1px solid #e2e8f0"]:not(input):not(textarea),
+html.dark #dropZone [style*="border:1px solid #e2e8f0"]:not(input):not(textarea),
+html.dark #dropZone [style*="border: 1.5px solid #e2e8f0"]:not(input):not(textarea),
+html.dark #dropZone [style*="border-bottom: 1px solid #e2e8f0"],
+html.dark #dropZone [style*="border-bottom: 1px solid #f1f5f9"],
+html.dark #dropZone [style*="border-top: 1px solid #f1f5f9"],
+html.dark #dropZone [style*="border: 1px solid #cbd5e1"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="border: 1px solid #e2e8f0"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="border:1px solid #e2e8f0"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="border: 1.5px solid #e2e8f0"]:not(input):not(textarea),
+html.dark #baileysLogsRoot [style*="border-bottom: 1px solid #e2e8f0"],
+html.dark #baileysLogsRoot [style*="border-bottom: 1px solid #f1f5f9"],
+html.dark #baileysLogsRoot [style*="border-top: 1px solid #f1f5f9"],
+html.dark #baileysLogsRoot [style*="border: 1px solid #cbd5e1"]:not(input):not(textarea) {
     border-color: #1e293b !important;
 }
 

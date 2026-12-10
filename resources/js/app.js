@@ -404,7 +404,7 @@ function initCustomDropdowns(root = document) {
         trigger.appendChild(chevron);
 
         const menu = document.createElement('div');
-        menu.className = 'dcms-dropdown-menu absolute left-0 top-[calc(100%+6px)] z-[80] hidden w-full min-w-[200px] max-h-60 overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-2xl backdrop-blur-md transition-all duration-150';
+        menu.className = 'dcms-dropdown-menu absolute left-0 top-[calc(100%+6px)] z-[80] hidden w-full min-w-[200px] max-h-60 overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-2xl transition-opacity duration-150';
         menu.setAttribute('role', 'listbox');
 
         function buildOptions() {
