@@ -424,4 +424,42 @@ class FonnteWebhookAndSettingsTest extends TestCase
             'cabang' => 'BANJARBARU',
         ]);
     }
+
+    public function test_fonnte_webhook_marks_revoked_group_keep_as_dihapus_grup_and_excludes_from_h1_followup(): void
+    {
+        $keep = SosmedKeep::create([
+            'message_id' => 'WA_REVOKED_MSG_123',
+            'keep_timestamp' => now()->subDay(),
+            'grup_id' => '120363327671212528@g.us',
+            'nama' => 'Rafiqa Test',
+            'nomor_wa' => '6281234560001',
+            'barang_keep' => 'iPhone 15 128GB',
+            'status' => 'PENDING',
+            'periode' => 'Desember-26',
+        ]);
+
+        $response = $this->postJson(route('api.fonnte_webhook'), [
+            'action' => 'MARK_KEEP_DELETED_IN_GROUP',
+            'message_id' => 'WA_REVOKED_MSG_123',
+            'group_id' => '120363327671212528@g.us',
+        ]);
+
+        $response->assertOk()
+            ->assertJson([
+                'success' => true,
+                'marked_deleted_in_group' => true,
+                'row' => $keep->id,
+                'status' => 'DIHAPUS GRUP',
+            ]);
+
+        $this->assertDatabaseHas('sosmed_keeps', [
+            'id' => $keep->id,
+            'status' => 'DIHAPUS GRUP',
+        ]);
+
+        $h1Service = app(\App\Services\KeepAutoFollowUpService::class);
+        $this->assertFalse(
+            $h1Service->getH1KeepsQuery(now()->subDay()->toDateString())->where('id', $keep->id)->exists()
+        );
+    }
 }

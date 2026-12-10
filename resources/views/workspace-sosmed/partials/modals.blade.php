@@ -619,6 +619,15 @@
                     </span>
                     <span class="text-[10px] text-slate-500 font-medium">Dikeluarkan</span>
                 </button>
+
+                <!-- DIHAPUS GRUP (NON-KPI) -->
+                <button type="button" onclick="selectQuickKeepStatus('DIHAPUS GRUP')" class="w-full flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50/40 px-3.5 py-2.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 hover:border-rose-300 cursor-pointer">
+                    <span class="flex items-center gap-2">
+                        <span class="size-2 rounded-full bg-rose-500"></span>
+                        <span>Dihapus dari Grup</span>
+                    </span>
+                    <span class="text-[10px] text-rose-600 font-medium">Dikecualikan KPI</span>
+                </button>
             </div>
 
             <div class="mt-4 pt-3 border-t border-slate-100 flex justify-end">

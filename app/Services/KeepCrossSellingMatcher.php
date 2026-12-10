@@ -118,9 +118,10 @@ class KeepCrossSellingMatcher
             ];
         }
 
-        // Ambil data format keep yang memiliki nomor WA
+        // Ambil data format keep aktif yang memiliki nomor WA (kecualikan keep yang dihapus dari grup)
         $activeKeeps = SosmedKeep::whereNotNull('nomor_wa')
             ->where('nomor_wa', '!=', '')
+            ->whereRaw("UPPER(TRIM(COALESCE(status, ''))) NOT IN ('DIHAPUS GRUP', 'HAPUS GRUP', 'DELETED_IN_GROUP', 'HAPUS')")
             ->get();
 
         if ($activeKeeps->isEmpty()) {

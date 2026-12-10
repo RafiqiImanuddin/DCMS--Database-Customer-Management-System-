@@ -175,6 +175,7 @@
                         <option value="ON PROGRESS LOW">On Progress Low</option>
                         <option value="LOSE">Lose / Take Out / Cancel</option>
                         <option value="TAKE OUT">Take Out</option>
+                        <option value="DIHAPUS GRUP">🗑️ Dihapus dari Grup (Non-KPI)</option>
                         <option value="BELUM DIINPUT">Belum diinput</option>
                     </select>
                     <button type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 shrink-0 cursor-pointer" onclick="if(window.refreshAndResetKeepFilters){window.refreshAndResetKeepFilters();}else{resetKeepFilters();}" title="Muat Ulang Data &amp; Reset Filter">

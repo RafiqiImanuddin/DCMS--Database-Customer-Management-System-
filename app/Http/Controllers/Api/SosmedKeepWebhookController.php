@@ -86,6 +86,17 @@ class SosmedKeepWebhookController extends Controller
         }
 
         // =========================================================================
+        // 4C. FITUR TANDAI FORMAT KEEP DIHAPUS DARI GRUP WA (NON-KPI)
+        // =========================================================================
+        if (in_array($action, ['MARK_KEEP_DELETED_IN_GROUP', 'KEEP_REVOKED', 'REVOKE_KEEP'], true)) {
+            $messageId = $request->input('message_id') ?? $request->input('messageId');
+            $custPhone = $request->input('customerPhone') ?? $request->input('customer_phone') ?? $request->input('nomorWA');
+            $groupId = $request->input('group_id') ?? $request->input('groupId');
+
+            return response()->json($this->markKeepDeletedInGroup($messageId, $custPhone, $groupId));
+        }
+
+        // =========================================================================
         // 5. FORMAT KEEP / KREDIT DARI FONNTE + INPUT MESSAGE ID
         // =========================================================================
         $message = trim((string) $request->input('message', ''));
@@ -938,6 +949,69 @@ class SosmedKeepWebhookController extends Controller
             'success' => true,
             'message' => "Data keep ID {$rowId} berhasil dihapus dari database SQL.",
             'deletedId' => $rowId,
+        ];
+    }
+
+    /**
+     * Tandai baris Format Keep yang ditarik/dihapus dari grup WhatsApp agar mendapat label hapus & dikecualikan dari KPI.
+     */
+    private function markKeepDeletedInGroup(?string $messageId, ?string $customerPhone = null, ?string $groupId = null): array
+    {
+        $cleanMessageId = trim((string) $messageId);
+        $cleanPhone = preg_replace('/\D/', '', (string) $customerPhone);
+        $cleanGroupId = trim((string) $groupId);
+
+        $keep = null;
+        if ($cleanMessageId !== '') {
+            $keep = SosmedKeep::where('message_id', $cleanMessageId)->first();
+        }
+
+        if (! $keep && $cleanPhone !== '') {
+            $last9 = substr($cleanPhone, -9);
+            $fallbackQuery = SosmedKeep::where(function ($q) {
+                $q->whereNull('message_id')->orWhere('message_id', '');
+            })->where(function ($q) use ($cleanPhone, $last9) {
+                $q->where('nomor_wa', $cleanPhone)
+                    ->orWhere('nomor_wa', 'like', "%{$last9}");
+            });
+
+            if ($cleanGroupId !== '') {
+                $fallbackQuery->where('grup_id', $cleanGroupId);
+            }
+
+            $keep = $fallbackQuery->latest('id')->first();
+        }
+
+        if (! $keep) {
+            return [
+                'success' => false,
+                'found' => false,
+                'message' => 'Data format keep tidak ditemukan (bukan pesan keep atau sudah tidak ada).',
+            ];
+        }
+
+        $currentStatus = strtoupper(trim((string) $keep->status));
+        if (in_array($currentStatus, ['DIHAPUS GRUP', 'HAPUS GRUP', 'DELETED_IN_GROUP', 'HAPUS'], true)) {
+            return [
+                'success' => true,
+                'already_marked' => true,
+                'row' => $keep->id,
+                'customer' => $keep->nomor_wa,
+                'status' => $keep->status,
+                'message' => "Format keep ID {$keep->id} sudah berlabel dihapus dari grup.",
+            ];
+        }
+
+        $keep->status = 'DIHAPUS GRUP';
+        $keep->save();
+
+        return [
+            'success' => true,
+            'marked_deleted_in_group' => true,
+            'row' => $keep->id,
+            'customer' => $keep->nomor_wa,
+            'status' => $keep->status,
+            'message' => "Format keep ID {$keep->id} ditandai dihapus dari grup WhatsApp (dikecualikan dari KPI).",
         ];
     }
 

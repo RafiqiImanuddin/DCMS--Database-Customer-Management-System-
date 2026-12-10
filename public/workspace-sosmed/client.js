@@ -2880,8 +2880,15 @@ function resolveKeepRecordCabang(r) {
 }
 window.resolveKeepRecordCabang = resolveKeepRecordCabang;
 
-function isKeepUnassigned(r) {
+function isKeepDeletedInGroup(r) {
   if (!r) return false;
+  const st = String(r['Status'] || r.status || '').trim().toUpperCase();
+  return st === 'DIHAPUS GRUP' || st === 'HAPUS GRUP' || st === 'DELETED_IN_GROUP' || st === 'HAPUS';
+}
+window.isKeepDeletedInGroup = isKeepDeletedInGroup;
+
+function isKeepUnassigned(r) {
+  if (!r || isKeepDeletedInGroup(r)) return false;
   const fuName = String(r['Nama Tim Follow Up'] || r['nama_tim_follow_up'] || r['fu_name'] || '').trim();
   const rawFU = String(r['Nomor Follow Up'] || r['nomor_follow_up'] || r['Nomor FU'] || r['nomor_fu'] || '').trim();
   const cleanDigits = rawFU.replace(/\D/g, '');
@@ -2994,14 +3001,15 @@ function applyKeepFilters() {
     return true;
   });
 
-  // 2. Hitung Summary KPI Stats dari baseRows (agar angka di kartu tetap informatif saat difilter)
+  // 2. Hitung Summary KPI Stats dari kpiRows (mengecualikan keep yang dihapus dari grup WA)
+  const kpiRows = baseRows.filter(r => !isKeepDeletedInGroup(r));
   let winCount = 0;
   let needToCheckCount = 0;
   let progressCount = 0;
   let loseCount = 0;
   let unassignCount = 0;
 
-  baseRows.forEach(r => {
+  kpiRows.forEach(r => {
     const st = String(r['Status'] || '').toUpperCase();
     if (isKeepUnassigned(r)) unassignCount++;
 
@@ -3011,7 +3019,7 @@ function applyKeepFilters() {
     else if (st === 'LOSE' || st === 'TAKE OUT' || st.includes('CANCEL') || st.includes('BATAL')) loseCount++;
   });
 
-  const total = baseRows.length;
+  const total = kpiRows.length;
   const closingRate = total > 0 ? Math.round((winCount / total) * 100) : 0;
 
   if (document.getElementById('keepTotalCount')) document.getElementById('keepTotalCount').innerText = total.toLocaleString('id-ID');
@@ -3022,28 +3030,30 @@ function applyKeepFilters() {
   if (document.getElementById('keepLoseCount')) document.getElementById('keepLoseCount').innerText = loseCount.toLocaleString('id-ID');
   if (document.getElementById('keepClosingRate')) document.getElementById('keepClosingRate').innerText = `${closingRate}%`;
 
-  // Render / Update Dashboard Top Performance OLA / SLA Cabang
+  // Render / Update Dashboard Top Performance OLA / SLA Cabang (tanpa baris yang dihapus dari grup)
   if (typeof renderBranchOLADashboard === 'function') {
-    renderBranchOLADashboard(baseRows);
+    renderBranchOLADashboard(kpiRows);
   }
 
   // 3. Terapkan Filter Status pada data tabel
   if (statusVal === 'ALL') {
     filteredKeepRows = baseRows;
+  } else if (statusVal === 'DIHAPUS GRUP') {
+    filteredKeepRows = baseRows.filter(r => isKeepDeletedInGroup(r));
   } else if (statusVal === 'UNASSIGN') {
-    filteredKeepRows = baseRows.filter(r => isKeepUnassigned(r));
+    filteredKeepRows = kpiRows.filter(r => isKeepUnassigned(r));
   } else if (statusVal === 'OLA_OVERDUE') {
-    filteredKeepRows = baseRows.filter(r => {
+    filteredKeepRows = kpiRows.filter(r => {
       const ola = getKeepOLAMeta(r);
       return !ola.isClaimed && ola.isOverdue;
     });
   } else if (statusVal === 'OLA_PENDING') {
-    filteredKeepRows = baseRows.filter(r => {
+    filteredKeepRows = kpiRows.filter(r => {
       const ola = getKeepOLAMeta(r);
       return !ola.isClaimed;
     });
   } else {
-    filteredKeepRows = baseRows.filter(r => {
+    filteredKeepRows = kpiRows.filter(r => {
       const st = String(r['Status'] || '').trim().toUpperCase();
       if (statusVal === 'ON PROGRESS') {
         return st.includes('PROGRESS');
@@ -3404,6 +3414,15 @@ window.parseKeepDateObj = parseKeepDateObj;
 function getKeepOLAMeta(r, olaLimitMinutes = 15) {
   if (!r) return { isClaimed: false, isOverdue: false, diffMinutes: 0, badgeHtml: '' };
 
+  if (isKeepDeletedInGroup(r)) {
+    return {
+      isClaimed: false,
+      isOverdue: false,
+      diffMinutes: 0,
+      badgeHtml: `<span class="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded" title="Format keep dihapus dari grup WhatsApp (tidak dihitung OLA &amp; KPI)">Non-KPI</span>`
+    };
+  }
+
   const fuName = String(r['Nama Tim Follow Up'] || '').trim();
   const fuNumber = String(r['Nomor Follow Up'] || '').trim();
   const rawSt = String(r['Status'] || '').trim().toUpperCase();
@@ -3545,10 +3564,10 @@ function getBranchOLASummary(sourceRows, scope = 'PERIOD') {
     };
   }
 
-  let rows = sourceRows;
+  let rows = sourceRows.filter(r => !isKeepDeletedInGroup(r));
   if (scope === 'TODAY') {
     const today = new Date();
-    rows = sourceRows.filter(r => {
+    rows = rows.filter(r => {
       const ts = r['Timestamp'] || r['keep_timestamp'] || r.created_at;
       const d = parseKeepDateObj(ts);
       if (!d) return false;
@@ -3929,10 +3948,10 @@ function populateTab10BranchOptions(sourceRows) {
 function getPicOLASummary(sourceRows, scope = 'PERIOD') {
   if (!Array.isArray(sourceRows) || sourceRows.length === 0) return [];
 
-  let rows = sourceRows;
+  let rows = sourceRows.filter(r => !isKeepDeletedInGroup(r));
   if (scope === 'TODAY') {
     const today = new Date();
-    rows = sourceRows.filter(r => {
+    rows = rows.filter(r => {
       const ts = r['Timestamp'] || r['keep_timestamp'] || r.created_at;
       const d = parseKeepDateObj(ts);
       if (!d) return false;
@@ -4186,14 +4205,15 @@ function renderTab10OLADashboard() {
     if (subTitleDonut) subTitleDonut.innerText = 'Total keep, unassign & follow up';
   }
 
-  // 0. Update 7 Banner KPI Cards dari displayRows
+  // 0. Update 7 Banner KPI Cards dari displayRows (tanpa keep yang dihapus dari grup WA)
+  const tab10KpiRows = displayRows.filter(r => !isKeepDeletedInGroup(r));
   let tab10Win = 0;
   let tab10Progress = 0;
   let tab10NeedToCheck = 0;
   let tab10Lose = 0;
   let tab10Unassign = 0;
 
-  displayRows.forEach(r => {
+  tab10KpiRows.forEach(r => {
     const st = String(r['Status'] || '').toUpperCase();
     if (isKeepUnassigned(r)) tab10Unassign++;
     if (st === 'WIN') tab10Win++;
@@ -4202,7 +4222,7 @@ function renderTab10OLADashboard() {
     else if (st === 'LOSE' || st === 'TAKE OUT' || st.includes('CANCEL') || st.includes('BATAL')) tab10Lose++;
   });
 
-  const tab10Total = displayRows.length;
+  const tab10Total = tab10KpiRows.length;
   const tab10ClosingRate = tab10Total > 0 ? Math.round((tab10Win / tab10Total) * 100) : 0;
 
   const elKpiTotal = document.getElementById('tab10KpiTotalKeep');
@@ -4590,6 +4610,9 @@ function formatPickupDate(val) {
 
 function getModernStatusPill(st) {
   const norm = String(st || '').trim().toUpperCase();
+  if (norm === 'DIHAPUS GRUP' || norm === 'HAPUS GRUP' || norm === 'DELETED_IN_GROUP' || norm === 'HAPUS') {
+    return `<span class="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 border border-rose-200 shadow-xs" title="Format keep ini dihapus dari grup WhatsApp (tidak masuk hitungan KPI)"><span>🗑️</span><span>Dihapus dari Grup</span></span>`;
+  }
   if (norm === 'WIN') {
     return `<span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 border border-emerald-200/80 shadow-xs"><span class="size-1.5 rounded-full bg-emerald-500"></span>Win</span>`;
   }
@@ -5145,13 +5168,18 @@ function renderKeepPage() {
       `;
     }
 
+    const isDeletedInGroup = isKeepDeletedInGroup(r);
     const tr = document.createElement('tr');
     tr.setAttribute('data-keep-id', r.id || '');
-    let rowClass = `border-b border-slate-100 hover:bg-slate-50/80 transition ${ (rawSt === 'LOSE' || rawSt === 'TAKE OUT') ? 'bg-rose-50/30' : '' }`;
+    let rowClass = `border-b border-slate-100 hover:bg-slate-50/80 transition ${ isDeletedInGroup ? 'bg-rose-50/35 opacity-80' : ((rawSt === 'LOSE' || rawSt === 'TAKE OUT') ? 'bg-rose-50/30' : '') }`;
     if (r._isNewlyArrived) {
       rowClass += ' bg-emerald-50/80 border-l-4 border-l-emerald-500 animate-pulse';
     }
     tr.className = rowClass;
+
+    const barangHtml = isDeletedInGroup
+      ? `<div class="line-through text-slate-400">${escapeHtml(r['Barang Keep'] || '-')}</div><div class="mt-1 inline-flex items-center gap-1 rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-bold text-rose-700" title="Pesan format keep ini ditarik/dihapus dari grup WhatsApp dan dikecualikan dari KPI">Format keep ini dihapus dari grup</div>`
+      : escapeHtml(r['Barang Keep'] || '-');
 
     tr.innerHTML = `
       <td class="px-5 py-3.5 align-middle text-left">${custHtml}</td>
@@ -5165,7 +5193,7 @@ function renderKeepPage() {
           ${olaMeta.badgeHtml}
         </div>
       </td>
-      <td class="px-4 py-3.5 align-middle text-left font-bold text-slate-900">${r['Barang Keep'] || '-'}</td>
+      <td class="px-4 py-3.5 align-middle text-left font-bold text-slate-900">${barangHtml}</td>
       <td class="px-3 py-3.5 align-middle text-center text-slate-600 whitespace-nowrap">${formatPickupDate(r['Tanggal Ambil'])}</td>
       <td class="px-4 py-3.5 align-middle text-left text-slate-600 leading-snug">${r['Catatan'] || '-'}</td>
       <td class="px-3 py-3.5 align-middle text-center"><span class="inline-flex items-center rounded-lg bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-700 font-mono tracking-tight">${r['Kode Sosmed'] || '-'}</span></td>
@@ -5564,6 +5592,7 @@ async function pollLatestKeepData() {
         }
       }
     } else if (hasUpdates) {
+      cachedOmniKeepsMap = null;
       applyKeepFilters();
       if (typeof currentActiveTab !== 'undefined' && currentActiveTab === 4) {
         renderKeepPage();
@@ -14268,6 +14297,7 @@ function getOmniKeepsForPic(pic, picKeepsMap, allowDeepScan = false) {
   if (allowDeepScan && Array.isArray(rawKeepRows)) {
     for (let i = rawKeepRows.length - 1; i >= 0; i--) {
       const r = rawKeepRows[i];
+      if (isKeepDeletedInGroup(r)) continue;
       const ts = r['Timestamp'] || r.keep_timestamp;
       if (!ts || !isEligibleKeep(ts)) continue;
 
@@ -14331,6 +14361,7 @@ function getIndexedOmniKeeps() {
   // Iterasi baris keep-data (hanya data cycle per 2 hari yang lalu: H-2 s/d hari ini)
   for (let i = rawKeepRows.length - 1; i >= 0; i--) {
     const r = rawKeepRows[i];
+    if (isKeepDeletedInGroup(r)) continue;
     const ts = r['Timestamp'] || r.keep_timestamp;
     if (!ts || !isEligibleKeep(ts)) continue;
 
@@ -17593,6 +17624,7 @@ function applyCustomerSegmentationFilters() {
 
   const rows = rawKeepRows || [];
   csFilteredData = rows.filter(row => {
+    if (filterStatus !== 'DIHAPUS GRUP' && isKeepDeletedInGroup(row)) return false;
     // 1. Search Query
     if (searchInput) {
       const nama = String(row['Nama'] || row.nama || '').toLowerCase();
@@ -18498,8 +18530,9 @@ function renderKeepAdminDashboard() {
   const currentYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const sevenDaysAgo = new Date(now.getTime() - (7 * 24 * 60 * 60 * 1000));
 
-  // 3. Filter Data - HANYA mengambil baris yang terdaftar di data Karyawan & Bobot KPI
+  // 3. Filter Data - HANYA mengambil baris yang terdaftar di data Karyawan & Bobot KPI (kecuali keep dihapus dari grup WA)
   const filtered = rows.filter(r => {
+    if (isKeepDeletedInGroup(r)) return false;
     // 0. Filter Karyawan Resmi (Abaikan WHATSAPP COEX, ADIRA, GADGET MART, unknown, dll)
     const emp = matchRowToKaryawan(r, masterEmployees);
     if (!emp) return false;

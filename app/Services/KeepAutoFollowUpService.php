@@ -167,7 +167,8 @@ class KeepAutoFollowUpService
                     });
             })
             ->whereNotNull('nomor_wa')
-            ->where('nomor_wa', '!=', '');
+            ->where('nomor_wa', '!=', '')
+            ->whereRaw("UPPER(TRIM(COALESCE(status, ''))) NOT IN ('DIHAPUS GRUP', 'HAPUS GRUP', 'DELETED_IN_GROUP', 'HAPUS')");
     }
 
     /**
@@ -840,7 +841,7 @@ class KeepAutoFollowUpService
             })
             ->whereNotNull('nomor_wa')
             ->where('nomor_wa', '!=', '')
-            ->whereRaw("UPPER(TRIM(COALESCE(status, ''))) NOT IN ('WIN', 'LOSE', 'BATAL', 'CANCEL', 'TAKE OUT')");
+            ->whereRaw("UPPER(TRIM(COALESCE(status, ''))) NOT IN ('WIN', 'LOSE', 'BATAL', 'CANCEL', 'TAKE OUT', 'DIHAPUS GRUP', 'HAPUS GRUP', 'DELETED_IN_GROUP', 'HAPUS')");
 
         if (! $force) {
             $query->where(function ($q) {

@@ -155,6 +155,7 @@ function formatSessionStatusPayload(ctx) {
 // Riwayat buffer in-memory untuk pesan keep (maksimal 1.000 pesan terakhir)
 const messageCache = new Map();
 const MAX_CACHE = 1000;
+const revokedMessageCache = new Set();
 
 // Riwayat raw message store untuk merespon Signal Protocol retry receipts ("Waiting for this message")
 const rawMessageStore = new Map();
@@ -776,6 +777,21 @@ async function startBaileysSocket(ctx) {
         continue;
       }
 
+      // 1A-2. Deteksi pencabutan/hapus pesan Format Keep di grup (Delete for Everyone / protocolMessage REVOKE)
+      const protoMsg = msg.message?.protocolMessage || msg.message?.ephemeralMessage?.message?.protocolMessage;
+      const isProtoRevoke = protoMsg && (protoMsg.type === 0 || String(protoMsg.type || '').toUpperCase() === 'REVOKE') && protoMsg.key?.id;
+      if (isProtoRevoke) {
+        const targetMessageId = protoMsg.key.id;
+        const targetGroupJid = protoMsg.key.remoteJid || remoteJid;
+        const actorJid = msg.key?.participantPn ||
+                         msg.key?.participant ||
+                         msg.participant ||
+                         protoMsg.key?.participant ||
+                         (msg.key?.fromMe ? (sock.user?.id || '') : '') || '';
+        await handleGroupMessageRevokeEvent(targetMessageId, targetGroupJid, actorJid, msg.pushName || '');
+        continue;
+      }
+
       // 1B. Ambil isi teks pesan format keep
       const text = getMessageText(msg.message);
 
@@ -901,6 +917,23 @@ async function startBaileysSocket(ctx) {
               remoteJid: remoteJid
             }
           }).catch(() => {});
+        }
+
+        // Deteksi pencabutan pesan grup via messages.update (messageStubType === 1 / REVOKE)
+        if (ENABLE_KEEP_LISTENER && ctx.key === SESSION_KEY && remoteJid && remoteJid.endsWith('@g.us')) {
+          const stubType = item.update?.messageStubType;
+          const protoUpdate = item.update?.message?.protocolMessage;
+          const isRevokedUpdate =
+            stubType === 1 ||
+            String(stubType || '').toUpperCase() === 'REVOKE' ||
+            (protoUpdate && (protoUpdate.type === 0 || String(protoUpdate.type || '').toUpperCase() === 'REVOKE'));
+          if (isRevokedUpdate) {
+            const targetId = protoUpdate?.key?.id || msgId;
+            const actorJid = item.key?.participantPn || item.key?.participant || protoUpdate?.key?.participant || '';
+            if (targetId) {
+              handleGroupMessageRevokeEvent(targetId, remoteJid, actorJid, '').catch(() => {});
+            }
+          }
         }
       }
     } catch (e) {
@@ -1114,6 +1147,49 @@ async function startBaileysSocket(ctx) {
         customer: custPhone,
         status: dcmsRes.unclaimed ? 'BERHASIL' : 'GAGAL',
         response: dcmsRes.message || JSON.stringify(dcmsRes)
+      });
+    }
+  }
+
+  // Helper pemrosesan pesan Format Keep yang dihapus/ditarik dari grup WhatsApp
+  async function handleGroupMessageRevokeEvent(targetMessageId, remoteJid, actorJid = '', pushName = '') {
+    if (!targetMessageId || !remoteJid) return;
+    if (!remoteJid.endsWith('@g.us')) return;
+    if (TARGET_GROUPS.length > 0 && !TARGET_GROUPS.includes(remoteJid)) return;
+
+    if (revokedMessageCache.has(targetMessageId)) return;
+    revokedMessageCache.add(targetMessageId);
+    if (revokedMessageCache.size > MAX_CACHE) {
+      const firstRevoked = revokedMessageCache.values().next().value;
+      revokedMessageCache.delete(firstRevoked);
+    }
+
+    const cachedKeep = messageCache.get(targetMessageId);
+    const custPhone = cachedKeep ? cachedKeep.customerPhone : '';
+    const resolvedActor = actorJid ? await resolveParticipantPhone(actorJid, remoteJid, pushName) : '';
+
+    logger.info(`[Keep Ditarik dari Grup] ID: ${targetMessageId} di grup ${remoteJid} (Customer: ${custPhone || '-'}, Oleh: ${resolvedActor || actorJid || '-'})`);
+
+    const payload = {
+      action: 'MARK_KEEP_DELETED_IN_GROUP',
+      message_id: targetMessageId,
+      customerPhone: custPhone,
+      group_id: remoteJid,
+      deleted_by: resolvedActor || actorJid || '',
+      deleted_by_name: pushName || ''
+    };
+
+    const dcmsRes = await sendToDCMS(payload);
+    if (dcmsRes && (dcmsRes.marked_deleted_in_group || dcmsRes.already_marked)) {
+      addReactionLog({
+        type: 'KEEP_REVOKED',
+        group: remoteJid.replace('@g.us', ''),
+        sales: (resolvedActor || actorJid || 'Admin') + (pushName ? ` (${pushName})` : ''),
+        emoji: '🗑️',
+        message_id: targetMessageId,
+        customer: custPhone || dcmsRes.customer || '-',
+        status: 'DITANDAI HAPUS',
+        response: dcmsRes.message || 'Format keep ditandai dihapus dari grup'
       });
     }
   }
