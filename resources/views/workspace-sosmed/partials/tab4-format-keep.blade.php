@@ -143,14 +143,8 @@
 
                 <!-- Periode Dropdown -->
                 <div class="lg:col-span-2">
-                    <select id="keepFilterPeriode" class="dcms-input py-2.5 text-xs font-semibold text-slate-700" onchange="applyKeepFilters()">
-                        <option value="ALL">Semua Periode</option>
-                        <option value="November-26" selected>November 2026 (Terbaru)</option>
-                        <option value="Oktober-26">Oktober 2026</option>
-                        <option value="September-26">September 2026</option>
-                        <option value="Agustus-26">Agustus 2026</option>
-                        <option value="Juli-26">Juli 2026</option>
-                        <option value="Juni-26">Juni 2026</option>
+                    <select id="keepFilterPeriode" class="dcms-input py-2.5 text-xs font-semibold text-slate-700" onchange="this.dataset.userPicked='1'; applyKeepFilters()">
+                        <option value="ALL" selected>Semua Periode</option>
                     </select>
                 </div>
 
@@ -183,7 +177,7 @@
                         <option value="TAKE OUT">Take Out</option>
                         <option value="BELUM DIINPUT">Belum diinput</option>
                     </select>
-                    <button type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 shrink-0 cursor-pointer" onclick="resetKeepFilters()" title="Reset Filter">
+                    <button type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 shrink-0 cursor-pointer" onclick="if(window.refreshAndResetKeepFilters){window.refreshAndResetKeepFilters();}else{resetKeepFilters();}" title="Muat Ulang Data &amp; Reset Filter">
                         <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
                     </button>
                 </div>

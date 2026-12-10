@@ -1058,4 +1058,33 @@ class LeadBroadcastGatewayTest extends TestCase
         $guest = User::factory()->create(['role' => 'guest']);
         $this->actingAs($guest)->deleteJson(route('leads.destroyAll'))->assertForbidden();
     }
+
+    public function test_workspace_format_keep_loads_latest_period_without_hardcoded_november_or_stale_cache(): void
+    {
+        $user = $this->createAdminUser();
+
+        \App\Models\SosmedKeep::create([
+            'keep_timestamp' => now('Asia/Makassar')->format('Y-m-d H:i:s'),
+            'nama' => 'Pelanggan Desember',
+            'nomor_wa' => '6281234567890',
+            'barang_keep' => 'iPhone 16',
+            'cabang' => 'BJM',
+            'kode_sosmed' => 'SOSMED 1',
+            'periode' => 'Desember-26',
+            'status' => 'PENDING',
+        ]);
+
+        $keepsRes = $this->actingAs($user)->getJson('/api/sosmed-keeps');
+        $keepsRes->assertOk()->assertJsonPath('success', true);
+        $this->assertNotEmpty($keepsRes->json('server_time'));
+        $this->assertStringContainsString('no-store', (string) $keepsRes->headers->get('Cache-Control'));
+
+        $latestRes = $this->actingAs($user)->getJson('/api/sosmed-keeps/latest?after_id=0');
+        $latestRes->assertOk()->assertJsonPath('success', true);
+        $this->assertStringContainsString('no-store', (string) $latestRes->headers->get('Cache-Control'));
+
+        $pageRes = $this->followingRedirects()->actingAs($user)->get(route('workspace-sosmed.index', ['tab' => 4]));
+        $pageRes->assertOk();
+        $pageRes->assertDontSee('value="November-26" selected', false);
+    }
 }

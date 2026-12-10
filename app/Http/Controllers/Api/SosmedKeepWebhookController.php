@@ -501,8 +501,9 @@ class SosmedKeepWebhookController extends Controller
             return response()->json([
                 'success' => true,
                 'total' => $keeps->count(),
+                'server_time' => now('Asia/Makassar')->toIso8601String(),
                 'data' => $keeps,
-            ]);
+            ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('getKeeps error: ' . $e->getMessage());
             return response()->json([
@@ -591,7 +592,7 @@ class SosmedKeepWebhookController extends Controller
             'server_time' => now('Asia/Makassar')->toIso8601String(),
             'data' => $newKeeps,
             'updated' => $updatedKeeps,
-        ]);
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     }
 
     /**

@@ -1518,9 +1518,16 @@ function switchTab(tabIndex) {
     if (typeof sanitizeKeepAutofill === 'function') sanitizeKeepAutofill();
     if (typeof toggleKeepClearBtn === 'function') toggleKeepClearBtn();
     if (rawKeepRows.length === 0) {
-      loadKeepData();
+      if (typeof ensureKeepDataLoaded === 'function') {
+        ensureKeepDataLoaded(false);
+      } else {
+        loadKeepData();
+      }
     } else {
       renderKeepPage();
+      if (typeof pollLatestKeepData === 'function') {
+        pollLatestKeepData();
+      }
     }
   }
   if (tabIndex === 5 && rawAuditARList.length === 0) runARMissingSosmedAudit();
@@ -2439,6 +2446,9 @@ async function loadKeepData(callbackOrSilent = false, maybeCallback = null) {
         if (maxId > 0) {
           latestKnownKeepId = Math.max(latestKnownKeepId, maxId);
         }
+        if (json.server_time) {
+          lastKeepPollServerTime = json.server_time;
+        }
 
         if (pill) {
           pill.innerHTML = `<span>⚡ Sumber: Realtime MySQL (${rawKeepRows.length.toLocaleString('id-ID')} Data dari Fonnte)</span>`;
@@ -2447,6 +2457,7 @@ async function loadKeepData(callbackOrSilent = false, maybeCallback = null) {
         populateKeepPeriodeDropdown();
         populateKeepSosmedDropdown();
         populateAuditPeriodeDropdown();
+        populateTab10PeriodeDropdown();
         applyKeepFilters();
         renderKeepPage();
 
@@ -2768,10 +2779,11 @@ function getSortedValidKeepPeriods(rows) {
   return Array.from(periodMap.values()).sort((a, b) => b.weight - a.weight);
 }
 
-function populateKeepPeriodeDropdown() {
-  const select = document.getElementById('keepFilterPeriode');
+function populateDynamicPeriodSelect(selectId, newestSuffix = ' (Terbaru)') {
+  const select = document.getElementById(selectId);
   if (!select || !rawKeepRows || rawKeepRows.length === 0) return;
 
+  const userPicked = select.dataset.userPicked === '1';
   const currentVal = select.value;
   const sortedPeriods = getSortedValidKeepPeriods(rawKeepRows);
 
@@ -2779,47 +2791,33 @@ function populateKeepPeriodeDropdown() {
 
   const newestPeriod = sortedPeriods[0];
 
-  let chosenVal = 'ALL';
-  if (currentVal && currentVal !== 'ALL' && sortedPeriods.some(p => p.raw.toLowerCase() === currentVal.toLowerCase())) {
-    chosenVal = currentVal;
-  } else if (newestPeriod) {
-    chosenVal = newestPeriod.raw;
+  let chosenVal = newestPeriod.raw;
+  if (userPicked && (currentVal === 'ALL' || (currentVal && sortedPeriods.some(p => p.raw.toLowerCase() === currentVal.toLowerCase())))) {
+    chosenVal = currentVal === 'ALL'
+      ? 'ALL'
+      : sortedPeriods.find(p => p.raw.toLowerCase() === currentVal.toLowerCase()).raw;
   }
 
-  select.innerHTML = '<option value="ALL">Semua Periode</option>' + 
+  select.innerHTML = '<option value="ALL">Semua Periode</option>' +
     sortedPeriods.map(p => {
-      const isNewest = (p.raw === newestPeriod.raw) ? ' (Terbaru)' : '';
+      const isNewest = (p.raw === newestPeriod.raw) ? newestSuffix : '';
       return `<option value="${p.raw}">${p.label}${isNewest}</option>`;
     }).join('');
 
   select.value = chosenVal;
+  select.dispatchEvent(new Event('dcms:sync'));
+}
+
+function populateKeepPeriodeDropdown() {
+  populateDynamicPeriodSelect('keepFilterPeriode', ' (Terbaru)');
 }
 
 function populateAuditPeriodeDropdown() {
-  const select = document.getElementById('auditFilterPeriode');
-  if (!select || !rawKeepRows || rawKeepRows.length === 0) return;
+  populateDynamicPeriodSelect('auditFilterPeriode', ' (Bulan ini)');
+}
 
-  const currentVal = select.value;
-  const sortedPeriods = getSortedValidKeepPeriods(rawKeepRows);
-
-  if (sortedPeriods.length === 0) return;
-
-  const newestPeriod = sortedPeriods[0];
-
-  let chosenVal = 'ALL';
-  if (currentVal && currentVal !== 'ALL' && sortedPeriods.some(p => p.raw.toLowerCase() === currentVal.toLowerCase())) {
-    chosenVal = currentVal;
-  } else if (newestPeriod) {
-    chosenVal = newestPeriod.raw;
-  }
-
-  select.innerHTML = '<option value="ALL">Semua Periode</option>' + 
-    sortedPeriods.map(p => {
-      const isNewest = (p.raw === newestPeriod.raw) ? ' (Bulan ini)' : '';
-      return `<option value="${p.raw}">${p.label}${isNewest}</option>`;
-    }).join('');
-
-  select.value = chosenVal;
+function populateTab10PeriodeDropdown() {
+  populateDynamicPeriodSelect('tab10FilterPeriode', ' (Terbaru)');
 }
 
 function populateKeepSosmedDropdown() {
@@ -2840,6 +2838,7 @@ function populateKeepSosmedDropdown() {
   if (currentVal && sortedCodes.includes(currentVal)) {
     select.value = currentVal;
   }
+  select.dispatchEvent(new Event('dcms:sync'));
 }
 
 // Peta Resmi ID Grup WhatsApp Gadgetmart ke Cabang
@@ -3149,16 +3148,34 @@ window.clearKeepSearchInput = clearKeepSearchInput;
 function resetKeepFilters() {
   const kSel = document.getElementById('keepFilterPeriode');
   if (kSel) {
+    delete kSel.dataset.userPicked;
     kSel.value = kSel.options.length > 1 ? kSel.options[1].value : 'ALL';
+    kSel.dispatchEvent(new Event('dcms:sync'));
   }
-  if (document.getElementById('keepFilterSosmed')) document.getElementById('keepFilterSosmed').value = 'ALL';
-  if (document.getElementById('keepFilterStatus')) document.getElementById('keepFilterStatus').value = 'ALL';
+  const sSel = document.getElementById('keepFilterSosmed');
+  if (sSel) {
+    sSel.value = 'ALL';
+    sSel.dispatchEvent(new Event('dcms:sync'));
+  }
+  const stSel = document.getElementById('keepFilterStatus');
+  if (stSel) {
+    stSel.value = 'ALL';
+    stSel.dispatchEvent(new Event('dcms:sync'));
+  }
   if (document.getElementById('keepFilterTanggal')) document.getElementById('keepFilterTanggal').value = '';
   if (document.getElementById('keepFilterReportAR')) document.getElementById('keepFilterReportAR').value = '';
   if (document.getElementById('keepSearchInput')) document.getElementById('keepSearchInput').value = '';
   toggleKeepClearBtn();
   applyKeepFilters();
 }
+
+async function refreshAndResetKeepFilters() {
+  const kSel = document.getElementById('keepFilterPeriode');
+  if (kSel) delete kSel.dataset.userPicked;
+  await loadKeepData(false);
+  resetKeepFilters();
+}
+window.refreshAndResetKeepFilters = refreshAndResetKeepFilters;
 
 function filterByKeepStatus(targetStatus) {
   const statusEl = document.getElementById('keepFilterStatus');
@@ -5536,6 +5553,10 @@ async function pollLatestKeepData() {
         if (pill && Array.isArray(rawKeepRows)) {
           pill.innerHTML = `<span>⚡ Sumber: Database SQL MySQL (${rawKeepRows.length.toLocaleString('id-ID')} Data Realtime)</span>`;
         }
+        populateKeepPeriodeDropdown();
+        populateKeepSosmedDropdown();
+        populateAuditPeriodeDropdown();
+        populateTab10PeriodeDropdown();
         keepCurrentPage = 1;
         applyKeepFilters();
         if (typeof currentActiveTab !== 'undefined' && currentActiveTab === 4) {

@@ -548,6 +548,10 @@ function initCustomDropdowns(root = document) {
                 labelSpan.innerHTML = formatOptionBadge(currentOption.text);
             }
         });
+
+        select.addEventListener('dcms:sync', () => {
+            buildOptions();
+        });
     });
 }
 

@@ -35,14 +35,8 @@
                     <!-- Dropdown Periode Bulan -->
                     <div class="flex items-center gap-2">
                         <span class="text-xs font-bold text-slate-500 whitespace-nowrap">Periode:</span>
-                        <select id="tab10FilterPeriode" class="dcms-input py-2 text-xs font-bold text-slate-700 w-44" onchange="renderTab10OLADashboard()">
-                            <option value="ALL">Semua Periode</option>
-                            <option value="November-26" selected>November 2026 (Terbaru)</option>
-                            <option value="Oktober-26">Oktober 2026</option>
-                            <option value="September-26">September 2026</option>
-                            <option value="Agustus-26">Agustus 2026</option>
-                            <option value="Juli-26">Juli 2026</option>
-                            <option value="Juni-26">Juni 2026</option>
+                        <select id="tab10FilterPeriode" class="dcms-input py-2 text-xs font-bold text-slate-700 w-44" onchange="this.dataset.userPicked='1'; renderTab10OLADashboard()">
+                            <option value="ALL" selected>Semua Periode</option>
                         </select>
                     </div>
 
