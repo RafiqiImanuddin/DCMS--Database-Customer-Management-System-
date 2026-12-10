@@ -85,11 +85,11 @@
 <form method="POST" action="{{ route('broadcasts.bulk') }}" enctype="multipart/form-data" id="lead-broadcast-form">
     @csrf
     <input type="hidden" name="redirect_to" value="leads.index">
-    <section class="dcms-card mb-5 p-5">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-3">
+    <section class="dcms-card mb-5 p-4">
+        <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-3">
             <div>
                 <h2 class="text-sm font-black text-slate-900">Kirim Broadcast WhatsApp</h2>
-                <p class="text-xs text-slate-500">Kirim pesan WhatsApp otomatis ke pelanggan terpilih melalui WatZap Gateway.</p>
+                <p class="text-xs text-slate-500">Kirim pesan otomatis ke pelanggan terpilih melalui WhatsApp Broadcast Gateway.</p>
             </div>
             <div class="flex items-center gap-2">
                 @if(isset($templates) && $templates->isNotEmpty())
@@ -100,16 +100,16 @@
                         @endforeach
                     </select>
                 @endif
-                <a href="{{ route('broadcasts.templates.index') }}" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
-                    <svg class="size-3.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                    Kelola Template
-                </a>
+                <button type="button" id="toggle-lead-composer-btn" onclick="toggleLeadComposer()" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 transition">
+                    <svg id="toggle-lead-composer-icon" class="size-3.5 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5"/></svg>
+                    <span id="toggle-lead-composer-label">Tutup Editor</span>
+                </button>
             </div>
         </div>
 
-        <div class="mt-4 grid gap-5 lg:grid-cols-12">
+        <div id="lead-composer-body" class="mt-3.5 grid gap-4 lg:grid-cols-12">
             <!-- Kolom Editor Pesan & Lampiran (7 Kolom) -->
-            <div class="lg:col-span-7 flex flex-col justify-between space-y-4">
+            <div class="lg:col-span-7 flex flex-col justify-between space-y-3">
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div>
                         <label for="lead-broadcast-title" class="text-xs font-bold uppercase tracking-wide text-slate-700">Judul Broadcast / Batch <span class="text-slate-400 font-normal lowercase">(opsional)</span></label>
@@ -129,32 +129,32 @@
                 <!-- Rekomendasi Caption & Gambar dari Web Template (Per Brand) -->
                 <div class="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3 space-y-2">
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                        <span class="text-[11px] font-bold uppercase tracking-wide text-indigo-900 flex items-center gap-1.5">
-                            <span>✨ Rekomendasi Caption Web Template</span>
-                        </span>
+                        <span class="text-[11px] font-bold uppercase tracking-wide text-indigo-900">✨ Rekomendasi Caption Web Template</span>
                         <span id="lead-feed-status" class="text-[10px] font-medium text-indigo-700">
-                            {{ !empty($templateFeedConfigured) ? 'Pilih brand untuk memuat daftar promo' : 'API Key belum diisi di .env' }}
+                            {{ !empty($templateFeedConfigured) ? 'Pilih brand untuk memuat promo' : 'API Key belum diisi di .env' }}
                         </span>
                     </div>
 
-                    <div class="grid gap-2 sm:grid-cols-[150px_1fr_auto]">
-                        <div class="flex items-center gap-1">
-                            <select id="lead-feed-brand" onchange="loadLeadFeedProducts(this.value, false)" class="dcms-input py-1.5 px-2.5 text-xs font-semibold bg-white" @disabled(empty($templateFeedConfigured))>
+                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <div class="flex items-center gap-1 sm:w-44 shrink-0">
+                            <select id="lead-feed-brand" onchange="loadLeadFeedProducts(this.value, false)" class="dcms-input py-1.5 px-2.5 text-xs font-semibold bg-white w-full" @disabled(empty($templateFeedConfigured))>
                                 <option value="">Pilih Brand...</option>
                                 @foreach(($templateFeedBrands ?? []) as $feedBrand)
                                     <option value="{{ $feedBrand }}">{{ strtoupper($feedBrand) }}</option>
                                 @endforeach
                             </select>
-                            <button type="button" onclick="refreshLeadFeedProducts()" class="shrink-0 rounded-lg border border-indigo-200 bg-white p-1.5 text-indigo-700 hover:bg-indigo-50 transition" title="Muat ulang daftar produk terbaru dari server template" @disabled(empty($templateFeedConfigured))>
+                            <button type="button" onclick="refreshLeadFeedProducts()" class="shrink-0 rounded-lg border border-indigo-200 bg-white p-1.5 text-indigo-700 hover:bg-indigo-50 transition" title="Muat ulang daftar produk terbaru" @disabled(empty($templateFeedConfigured))>
                                 <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182"/></svg>
                             </button>
                         </div>
 
-                        <select id="lead-feed-product" disabled class="dcms-input py-1.5 px-2.5 text-xs bg-white disabled:bg-slate-100">
-                            <option value="">Pilih brand terlebih dahulu...</option>
-                        </select>
+                        <div class="flex-1 min-w-0">
+                            <select id="lead-feed-product" disabled class="dcms-input py-1.5 px-2.5 text-xs bg-white w-full disabled:bg-slate-100">
+                                <option value="">Pilih brand terlebih dahulu...</option>
+                            </select>
+                        </div>
 
-                        <button type="button" id="lead-feed-apply-btn" disabled onclick="applyLeadFeedProduct()" class="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 transition">
+                        <button type="button" id="lead-feed-apply-btn" disabled onclick="applyLeadFeedProduct()" class="inline-flex shrink-0 items-center justify-center rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 transition">
                             Pakai Caption
                         </button>
                     </div>
@@ -162,24 +162,24 @@
                     <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                         <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 cursor-pointer select-none">
                             <input type="checkbox" id="lead-feed-include-image" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
-                            <span>Ambil gambar produk dari template (jika kosong/ingin ganti, unggah manual di bawah)</span>
+                            <span>Sertakan poster gambar dari template</span>
                         </label>
-                        <span class="text-[10px] text-slate-400">Otomatis memakai sapaan <code class="font-mono text-indigo-700">Hallo kaka, kami dari Gadgetmart Official</code> + kontak resmi &amp; himbauan Sinar Jaya</span>
+                        <span class="text-[10px] text-slate-400">Otomatis pakai sapaan resmi &amp; himbauan Sinar Jaya</span>
                     </div>
                 </div>
 
                 @include('broadcasts.partials.content-variants-composer', [
                     'prefix' => 'lead',
                     'textareaId' => 'lead-bulk-message',
-                    'rows' => 5,
+                    'rows' => 4,
                     'placeholder' => 'Hallo kaka, kami dari Gadgetmart Official...',
                     'onInputCallback' => 'updateLeadMessagePreview',
                 ])
 
                 <!-- Bagian Lampiran Gambar -->
-                <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+                <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
                     <div class="flex items-center justify-between">
-                        <label class="block text-xs font-bold uppercase tracking-wide text-slate-700">Lampirkan Gambar (Flyer / Promo)</label>
+                        <label class="block text-xs font-bold uppercase tracking-wide text-slate-700">Lampirkan Gambar (Opsional)</label>
                         <span class="text-[10px] text-slate-400">JPG, PNG, WebP (Maks 5MB)</span>
                     </div>
                     <input type="file" id="lead-broadcast-image" name="image" accept="image/*" class="dcms-input text-xs" onchange="previewLeadUploadImage(this)">
@@ -193,7 +193,7 @@
 
                 <!-- Tombol Eksekusi Broadcast -->
                 <div>
-                    <button id="lead-broadcast-button" type="submit" disabled class="dcms-primary-button w-full py-3 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50 shadow-md shadow-emerald-600/20">
+                    <button id="lead-broadcast-button" type="submit" disabled class="dcms-primary-button w-full py-2.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50 shadow-md shadow-emerald-600/20">
                         🚀 Kirim Broadcast <span id="lead-selected-count">(0)</span> Lead Terpilih
                     </button>
                 </div>
@@ -215,7 +215,7 @@
                 </div>
 
                 <!-- Frame WhatsApp Chat Display -->
-                <div class="flex-1 rounded-2xl border border-slate-300/80 bg-[#efeae2] p-3 shadow-inner flex flex-col justify-end min-h-[300px] relative overflow-hidden" style="background-image: radial-gradient(#d5cdc1 1px, transparent 1px); background-size: 14px 14px;">
+                <div class="flex-1 rounded-2xl border border-slate-300/80 bg-[#efeae2] p-3 shadow-inner flex flex-col justify-end min-h-[260px] relative overflow-hidden" style="background-image: radial-gradient(#d5cdc1 1px, transparent 1px); background-size: 14px 14px;">
                     <!-- WhatsApp Top Header Mockup -->
                     <div class="absolute inset-x-0 top-0 bg-[#075e54] px-3.5 py-2 text-white flex items-center gap-2.5 shadow-sm">
                         <div class="size-7 rounded-full bg-emerald-100 text-emerald-900 font-bold grid place-items-center text-[10px]">
@@ -225,7 +225,7 @@
                             <div class="text-xs font-bold leading-tight truncate">Gadgetmart CS</div>
                             <div class="text-[9px] text-emerald-200 leading-tight">Online &bull; Terverifikasi</div>
                         </div>
-                        <span class="text-[9px] bg-emerald-800/80 px-2 py-0.5 rounded font-mono text-emerald-100">WatZap</span>
+                        <span class="text-[9px] bg-emerald-800/80 px-2 py-0.5 rounded font-mono text-emerald-100">WhatsApp</span>
                     </div>
 
                     <!-- Date Separator -->
@@ -244,7 +244,7 @@
 
                         <!-- Dynamic Text Preview with Placeholder Replacements -->
                         <div id="live-bubble-text" class="whitespace-pre-wrap leading-relaxed text-xs break-words text-slate-800 font-sans">
-                            Halo Kak Budi Santoso, terima kasih telah berbelanja di Gadgetmart...
+                            Hallo kaka, kami dari Gadgetmart Official...
                         </div>
 
                         <!-- Bubble Footer: Timestamp & Blue Double Check -->
@@ -508,6 +508,17 @@ function confirmBulkDeleteLeads() {
     }
 }
 
+function toggleLeadComposer() {
+    const body = document.getElementById('lead-composer-body');
+    const label = document.getElementById('toggle-lead-composer-label');
+    const icon = document.getElementById('toggle-lead-composer-icon');
+    if (!body) return;
+
+    const isHidden = body.classList.toggle('hidden');
+    if (label) label.textContent = isHidden ? 'Buka Editor' : 'Tutup Editor';
+    if (icon) icon.style.transform = isHidden ? 'rotate(180deg)' : '';
+}
+
 function updateLeadMessagePreview() {
     const textarea = document.getElementById('lead-bulk-message');
     const bubbleText = document.getElementById('live-bubble-text');
@@ -543,7 +554,7 @@ function updateLeadMessagePreview() {
 
     let raw = activeTextarea && activeTextarea.value
         ? activeTextarea.value
-        : (primaryTextarea && primaryTextarea.value ? primaryTextarea.value : 'Halo {Kak|Kakak} {nama}, kami punya promo khusus untuk produk {item}...');
+        : (primaryTextarea && primaryTextarea.value ? primaryTextarea.value : 'Hallo kaka, kami dari Gadgetmart Official ✨\n\nPromo spesial untuk produk {item} ({nama})...');
 
     if (typeof processClientSpintax === 'function') {
         raw = processClientSpintax(raw);
