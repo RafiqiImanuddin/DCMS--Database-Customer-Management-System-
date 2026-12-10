@@ -311,26 +311,38 @@ function appendBpLog(text) {
 
 function pauseBroadcastProcess() {
     if (!currentBatchId) return;
-    if (confirm('Jeda pengiriman sekarang? Sisa penerima akan disimpan agar dapat dilanjutkan di lain waktu.')) {
-        shouldPauseBroadcast = true;
-        const pauseBtn = document.getElementById('bp-pause-btn');
-        if (pauseBtn) {
-            pauseBtn.disabled = true;
-            pauseBtn.textContent = 'Menjeda...';
+    openConfirmModal({
+        title: 'Jeda Pengiriman Broadcast?',
+        message: 'Sisa penerima yang belum diproses akan disimpan aman agar dapat dilanjutkan di lain waktu.',
+        confirmText: 'Ya, Jeda & Simpan',
+        type: 'warning',
+        onConfirm: () => {
+            shouldPauseBroadcast = true;
+            const pauseBtn = document.getElementById('bp-pause-btn');
+            if (pauseBtn) {
+                pauseBtn.disabled = true;
+                pauseBtn.textContent = 'Menjeda...';
+            }
+            interruptActiveBroadcastWait();
+            appendBpLog('[Perintah] Menjeda broadcast & menyimpan sisa antrean...');
+            updateBpStatus('Menjeda Broadcast...', 'Menyimpan progres agar dapat dilanjutkan lain waktu...', 'paused');
         }
-        interruptActiveBroadcastWait();
-        appendBpLog('[Perintah] Menjeda broadcast & menyimpan sisa antrean...');
-        updateBpStatus('Menjeda Broadcast...', 'Menyimpan progres agar dapat dilanjutkan lain waktu...', 'paused');
-    }
+    });
 }
 
 function cancelBroadcastProcess() {
-    if (confirm('Apakah Anda yakin ingin menghentikan permanen sisa pengiriman broadcast ini? Pesan yang sudah terkirim tetap tersimpan.')) {
-        shouldStopBroadcast = true;
-        interruptActiveBroadcastWait();
-        appendBpLog('[Perintah] Menghentikan pengiriman secara permanen...');
-        updateBpStatus('Menghentikan...', 'Menyelesaikan status batch sebelum berhenti...', 'error');
-    }
+    openConfirmModal({
+        title: 'Hentikan Permanen Broadcast?',
+        message: 'Sisa antrean pengiriman ini tidak akan dikirim lagi. Pesan yang sudah terkirim tetap tersimpan di Laporan Broadcast.',
+        confirmText: 'Ya, Hentikan Permanen',
+        type: 'danger',
+        onConfirm: () => {
+            shouldStopBroadcast = true;
+            interruptActiveBroadcastWait();
+            appendBpLog('[Perintah] Menghentikan pengiriman secara permanen...');
+            updateBpStatus('Menghentikan...', 'Menyelesaikan status batch sebelum berhenti...', 'error');
+        }
+    });
 }
 
 function finishAndReloadLeads() {
@@ -481,7 +493,7 @@ async function startBroadcastBatchFromFormData(formData, opts = {}) {
 
 async function resumeBroadcastBatch(batchId, selectedPredictionIds = null) {
     if (isBroadcastRunning) {
-        alert('Ada proses broadcast lain yang sedang berjalan.');
+        dcmsAlert('Ada proses broadcast lain yang sedang berjalan.', { title: 'Broadcast Sedang Aktif', type: 'warning' });
         return;
     }
 
@@ -722,7 +734,7 @@ function handleBroadcastRunError(err) {
     console.error('Broadcast error:', err);
     updateBpStatus('Terjadi Kendala', err.message, 'error');
     appendBpLog(`[ERROR] ${err.message}`);
-    alert('Terjadi kendala saat broadcast: ' + err.message);
+    dcmsAlert('Terjadi kendala saat broadcast: ' + err.message, { title: 'Broadcast Terkendala', type: 'danger' });
     const pauseBtn = document.getElementById('bp-pause-btn');
     if (pauseBtn) pauseBtn.classList.add('hidden');
     const cancelBtn = document.getElementById('bp-cancel-btn');
@@ -800,7 +812,7 @@ function submitLegacyResumePicker() {
     if (!legacyResumeBatchId) return;
     const ids = [...document.querySelectorAll('.lrp-checkbox:checked')].map(cb => parseInt(cb.value, 10)).filter(Boolean);
     if (ids.length === 0) {
-        alert('Pilih minimal 1 kontak target untuk melanjutkan.');
+        dcmsAlert('Pilih minimal 1 kontak target untuk melanjutkan.', { title: 'Target Belum Dipilih', type: 'warning' });
         return;
     }
     const targetBatchId = legacyResumeBatchId;

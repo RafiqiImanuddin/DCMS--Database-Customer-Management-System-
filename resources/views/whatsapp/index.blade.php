@@ -321,7 +321,7 @@
 
                 <div class="flex items-center gap-2">
                     <!-- Tambah Agent Button -->
-                    <button type="button" onclick="alert('Chat ini telah ditugaskan ke Staff Zofia & Anda.')" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs">
+                    <button type="button" onclick="dcmsAlert('Chat ini telah ditugaskan ke Staff Zofia & Anda.', { title: 'Info Penugasan', type: 'info' })" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs">
                         <svg class="size-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                         Tambah Agent
                     </button>
@@ -400,7 +400,7 @@
 
                         <div class="flex items-center justify-between px-3 py-2 border-t border-slate-100 bg-white/50 rounded-b-xl">
                             <div class="flex items-center gap-2">
-                                <button type="button" onclick="alert('Fitur lampirkan file & gambar aktif')" title="Lampirkan File / Gambar" class="text-slate-400 hover:text-slate-600 transition">
+                                <button type="button" onclick="dcmsAlert('Fitur lampirkan file & gambar aktif.', { title: 'Info Fitur', type: 'info' })" title="Lampirkan File / Gambar" class="text-slate-400 hover:text-slate-600 transition">
                                     <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
                                 </button>
                             </div>

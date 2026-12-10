@@ -762,7 +762,7 @@ async function startLeadBroadcastWithProgress() {
         .filter(val => val && val.trim() !== '');
 
     if (predictionIds.length === 0) {
-        alert('Silakan centang minimal 1 pelanggan lead dengan nomor WhatsApp valid untuk dibroadcast.');
+        dcmsAlert('Silakan centang minimal 1 pelanggan lead dengan nomor WhatsApp valid untuk dibroadcast.', { title: 'Target Belum Dipilih', type: 'warning' });
         return;
     }
 
@@ -770,7 +770,7 @@ async function startLeadBroadcastWithProgress() {
         ? getBroadcastVariantMessages('lead')
         : { primary: (document.getElementById('lead-bulk-message')?.value || '').trim(), variants: [] };
     if (!message) {
-        alert('Silakan masukkan isi pesan broadcast (Konten A) terlebih dahulu.');
+        dcmsAlert('Silakan masukkan isi pesan broadcast (Konten A) terlebih dahulu.', { title: 'Pesan Masih Kosong', type: 'warning' });
         if (typeof switchBroadcastVariantTab === 'function') switchBroadcastVariantTab('lead', 'A');
         document.getElementById('lead-bulk-message')?.focus();
         return;
@@ -783,7 +783,14 @@ async function startLeadBroadcastWithProgress() {
 
     const count = predictionIds.length;
     const variantSummary = extraVariants.length > 0 ? ` menggunakan rotasi ${1 + extraVariants.length} konten (A/B/C)` : '';
-    if (!confirm(`Mulai pengiriman broadcast ke ${count} pelanggan terpilih${variantSummary}? Progres pengiriman akan ditampilkan langsung secara real-time.`)) {
+    const confirmed = await dcmsConfirm({
+        title: 'Mulai Pengiriman Broadcast?',
+        message: `Mengirim broadcast ke ${count} pelanggan terpilih${variantSummary}.\nProgres pengiriman akan ditampilkan langsung secara real-time.`,
+        itemName: title ? `${title} (${count} penerima)` : `${count} pelanggan terpilih`,
+        confirmText: 'Ya, Kirim Broadcast',
+        type: 'broadcast'
+    });
+    if (!confirmed) {
         return;
     }
 

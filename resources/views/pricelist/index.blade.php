@@ -437,7 +437,7 @@ async function handleSyncDropbox() {
                     type: 'success'
                 });
             } else {
-                alert('Pricelist berhasil disinkronkan langsung dari Dropbox!');
+                dcmsAlert('Pricelist berhasil disinkronkan langsung dari Dropbox!', { title: 'Sinkronisasi Selesai', type: 'success' });
             }
 
             if (data.sheets) {
@@ -448,10 +448,10 @@ async function handleSyncDropbox() {
                 document.getElementById('labelLastUpdated').innerHTML = `<span class="size-2 rounded-full bg-emerald-400 animate-pulse"></span> ${data.updated_at}`;
             }
         } else {
-            alert(data.message || 'Gagal sinkronisasi dari Dropbox.');
+            dcmsAlert(data.message || 'Gagal sinkronisasi dari Dropbox.', { title: 'Sinkronisasi Gagal', type: 'danger' });
         }
     } catch (err) {
-        alert('Gagal menghubungi server Dropbox: ' + err.message);
+        dcmsAlert('Gagal menghubungi server Dropbox: ' + err.message, { title: 'Koneksi Bermasalah', type: 'danger' });
     } finally {
         btn.disabled = false;
         text.textContent = 'Sync Live Dropbox';
@@ -479,13 +479,13 @@ async function handleUploadPricelist(e) {
         });
         const data = await res.json();
         if (data.success) {
-            alert('Pricelist berhasil diperbarui!');
+            await dcmsAlert('Pricelist berhasil diperbarui!', { title: 'Berhasil Diperbarui', type: 'success' });
             window.location.reload();
         } else {
-            alert(data.message || 'Gagal memperbarui file.');
+            dcmsAlert(data.message || 'Gagal memperbarui file.', { title: 'Gagal Memperbarui', type: 'danger' });
         }
     } catch (err) {
-        alert('Terjadi kesalahan saat memproses file Excel: ' + err.message);
+        dcmsAlert('Terjadi kesalahan saat memproses file Excel: ' + err.message, { title: 'Error Pemrosesan File', type: 'danger' });
     } finally {
         btn.disabled = false;
         btn.textContent = 'Unggah & Ekstrak';

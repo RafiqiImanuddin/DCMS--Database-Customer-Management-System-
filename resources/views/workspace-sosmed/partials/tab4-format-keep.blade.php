@@ -484,7 +484,7 @@ async function exportKeepDataXlsx() {
         : (typeof rawKeepRows !== 'undefined' ? rawKeepRows : []);
 
     if (!rowsToExport || rowsToExport.length === 0) {
-        alert('Tidak ada data Format Keep yang dapat diexport saat ini.');
+        dcmsAlert('Tidak ada data Format Keep yang dapat diexport saat ini.', { title: 'Data Kosong', type: 'warning' });
         return;
     }
 
@@ -587,11 +587,11 @@ async function exportKeepDataXlsx() {
         if (typeof showToast === 'function') {
             showToast(`✅ Berhasil mendownload ${rowsToExport.length} data Format Keep ke Excel!`, 'success');
         } else {
-            alert(`✅ Berhasil mendownload ${rowsToExport.length} data Format Keep ke file Excel (${filename})!`);
+            dcmsAlert(`Berhasil mendownload ${rowsToExport.length} data Format Keep ke file Excel (${filename})!`, { title: 'Export Berhasil', type: 'success' });
         }
     } catch (err) {
         console.error('Error export XLSX:', err);
-        alert('Gagal mengekspor file Excel: ' + err.message);
+        dcmsAlert('Gagal mengekspor file Excel: ' + err.message, { title: 'Gagal Export', type: 'danger' });
     } finally {
         if (btn) {
             btn.disabled = false;

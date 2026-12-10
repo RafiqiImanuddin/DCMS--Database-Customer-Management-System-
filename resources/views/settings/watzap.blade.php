@@ -649,11 +649,12 @@ async function resetBaileysSession(target = 'default') {
     const prefix = isBroadcast ? 'broadcast-' : '';
     const label = isBroadcast ? 'WhatsApp Broadcast Outbound' : 'WhatsApp Gateway Utama';
 
-    const konfirmasi = confirm(
-        `Apakah Anda yakin ingin mereset sesi ${label}?\n\n` +
-        "Gunakan fitur ini jika nomor WhatsApp sebelumnya terkena suspend/banned atau Anda ingin menghubungkan nomor ponsel baru.\n\n" +
-        "Folder autentikasi lama di server Baileys akan dihapus dan server akan segera membuat QR Code baru."
-    );
+    const konfirmasi = await dcmsConfirm({
+        title: `Reset Sesi ${label}?`,
+        message: "Gunakan fitur ini jika nomor WhatsApp sebelumnya terkena suspend/banned atau Anda ingin menghubungkan nomor ponsel baru.\n\nFolder autentikasi lama di server Baileys akan dihapus dan server akan segera membuat QR Code baru.",
+        confirmText: 'Ya, Reset Sesi',
+        type: 'warning'
+    });
     if (!konfirmasi) return;
 
     isResetting = true;
@@ -691,7 +692,7 @@ async function resetBaileysSession(target = 'default') {
         }
 
         if (data.success) {
-            alert(data.message || 'Sesi WhatsApp berhasil direset! Tunggu beberapa detik, QR Code baru sedang dimuat.');
+            dcmsAlert(data.message || 'Sesi WhatsApp berhasil direset! Tunggu beberapa detik, QR Code baru sedang dimuat.', { title: 'Sesi Direset', type: 'success' });
             let retries = 0;
             const fastInterval = setInterval(async () => {
                 retries++;
@@ -702,10 +703,10 @@ async function resetBaileysSession(target = 'default') {
                 }
             }, 2000);
         } else {
-            alert('Gagal mereset sesi: ' + (data.message || 'Terjadi kesalahan sistem.'));
+            dcmsAlert('Gagal mereset sesi: ' + (data.message || 'Terjadi kesalahan sistem.'), { title: 'Reset Sesi Gagal', type: 'danger' });
         }
     } catch (err) {
-        alert('Gagal terhubung ke server DCMS untuk mereset sesi: ' + err.message);
+        dcmsAlert('Gagal terhubung ke server DCMS untuk mereset sesi: ' + err.message, { title: 'Koneksi Bermasalah', type: 'danger' });
     } finally {
         isResetting = false;
         if (btnReset) btnReset.disabled = false;

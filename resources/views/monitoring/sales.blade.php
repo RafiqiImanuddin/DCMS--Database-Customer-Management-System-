@@ -1187,11 +1187,11 @@ function autoSyncMetrics() {
                 if (slider) slider.value = val;
             }
             calculateLiveScore();
-            alert('Nilai kriteria berhasil disinkronkan otomatis berdasarkan database aktivitas!');
+            dcmsAlert('Nilai kriteria berhasil disinkronkan otomatis berdasarkan database aktivitas!', { title: 'Sinkronisasi Berhasil', type: 'success' });
         }
     })
     .catch(err => {
-        alert('Gagal mengambil metrik otomatis: ' + err.message);
+        dcmsAlert('Gagal mengambil metrik otomatis: ' + err.message, { title: 'Gagal Memuat Metrik', type: 'danger' });
     });
 }
 
@@ -1278,7 +1278,7 @@ function closeReportModal() {
 
 function copyWhatsAppReport() {
     if (!currentReportWaText) {
-        alert('Format pesan WhatsApp belum siap.');
+        dcmsAlert('Format pesan WhatsApp belum siap.', { type: 'warning' });
         return;
     }
 
@@ -1292,7 +1292,7 @@ function copyWhatsAppReport() {
             btn.classList.remove('bg-emerald-800');
         }, 2000);
     }).catch(err => {
-        alert('Gagal menyalin: ' + err.message);
+        dcmsAlert('Gagal menyalin: ' + err.message, { type: 'danger' });
     });
 }
 
@@ -1302,14 +1302,21 @@ function printReportScorecard() {
 
 function sendCurrentReportWa(btn) {
     if (!currentReportAssessmentId) {
-        alert('Data rapor belum siap.');
+        dcmsAlert('Data rapor belum siap.', { type: 'warning' });
         return;
     }
     sendAssessmentWa(currentReportAssessmentId, currentReportEmployeeName || 'Admin Sales', btn);
 }
 
 async function sendAssessmentWa(assessmentId, employeeName, btn) {
-    if (!confirm(`Kirim rapor kinerja harian ini ke WhatsApp ${employeeName}?`)) {
+    const confirmed = await dcmsConfirm({
+        title: 'Kirim Rapor Kinerja via WhatsApp?',
+        message: 'Pesan rapor harian akan langsung dikirim ke nomor WhatsApp admin sales terkait.',
+        itemName: employeeName,
+        confirmText: 'Ya, Kirim Rapor',
+        type: 'broadcast'
+    });
+    if (!confirmed) {
         return;
     }
 
@@ -1331,12 +1338,12 @@ async function sendAssessmentWa(assessmentId, employeeName, btn) {
         });
         const json = await res.json();
         if (res.ok && json.success) {
-            alert('✅ ' + (json.message || 'Rapor berhasil dikirim ke WhatsApp!'));
+            dcmsAlert(json.message || 'Rapor berhasil dikirim ke WhatsApp!', { title: 'Rapor Terkirim', type: 'success' });
         } else {
-            alert('❌ ' + (json.message || 'Gagal mengirim ke WhatsApp.'));
+            dcmsAlert(json.message || 'Gagal mengirim ke WhatsApp.', { title: 'Pengiriman Gagal', type: 'danger' });
         }
     } catch (err) {
-        alert('❌ Terjadi kesalahan jaringan: ' + err.message);
+        dcmsAlert('Terjadi kesalahan jaringan: ' + err.message, { title: 'Koneksi Terputus', type: 'danger' });
     } finally {
         if (btn) {
             btn.disabled = false;

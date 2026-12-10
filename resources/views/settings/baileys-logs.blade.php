@@ -664,7 +664,13 @@ async function fetchRealtimeLogs(isManual = false) {
 }
 
 async function triggerCronManually(btn) {
-    if (!confirm('Picu eksekusi Cron Auto Follow-Up H+1 sekarang juga?\nSistem akan memproses data keep yang sudah genap 24 jam.')) return;
+    const ok = await dcmsConfirm({
+        title: 'Picu Cron Auto Follow-Up H+1?',
+        message: 'Sistem akan memproses data keep yang sudah genap 24 jam secara langsung sekarang juga.',
+        confirmText: 'Ya, Jalankan Cron',
+        type: 'info'
+    });
+    if (!ok) return;
 
     const originalHtml = btn.innerHTML;
     btn.disabled = true;
@@ -683,13 +689,13 @@ async function triggerCronManually(btn) {
 
         const json = await res.json();
         if (json.success) {
-            alert(`✅ ${json.message}\nWaktu: ${json.executed_at}\nTerkirim: ${json.data?.sent_count || 0} keep`);
+            dcmsAlert(`${json.message}\nWaktu: ${json.executed_at}\nTerkirim: ${json.data?.sent_count || 0} keep`, { title: 'Cron Berhasil Dijalankan', type: 'success' });
             fetchRealtimeLogs(true);
         } else {
-            alert(`❌ Gagal: ${json.message || 'Unknown error'}`);
+            dcmsAlert(`Gagal: ${json.message || 'Unknown error'}`, { title: 'Eksekusi Gagal', type: 'danger' });
         }
     } catch (err) {
-        alert('Terjadi kesalahan koneksi: ' + err.message);
+        dcmsAlert('Terjadi kesalahan koneksi: ' + err.message, { title: 'Koneksi Gagal', type: 'danger' });
     } finally {
         btn.disabled = false;
         btn.innerHTML = originalHtml;
@@ -699,15 +705,15 @@ async function triggerCronManually(btn) {
 function copyLogsToClipboard() {
     const filtered = getFilteredLogs();
     if (filtered.length === 0) {
-        alert('Tidak ada log untuk disalin.');
+        dcmsAlert('Tidak ada log untuk disalin.', { title: 'Log Kosong', type: 'warning' });
         return;
     }
 
     const text = filtered.map(l => `[${l.time}] [${l.type}] [${l.level}] ${l.message} ${l.detail ? '(' + l.detail + ')' : ''}`).join('\n');
     navigator.clipboard.writeText(text).then(() => {
-        alert('✅ Berhasil menyalin ' + filtered.length + ' baris log ke clipboard.');
+        dcmsAlert('Berhasil menyalin ' + filtered.length + ' baris log ke clipboard.', { title: 'Tersalin', type: 'success' });
     }).catch(err => {
-        alert('Gagal menyalin: ' + err.message);
+        dcmsAlert('Gagal menyalin: ' + err.message, { title: 'Gagal Menyalin', type: 'danger' });
     });
 }
 

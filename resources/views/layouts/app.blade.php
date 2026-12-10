@@ -68,15 +68,15 @@
         </main>
     </div>
 
-    <!-- Reusable Confirmation Modal (Modern UI) -->
+    <!-- Reusable Confirmation & Alert Modal (Modern UI) -->
     <div id="dcms-confirm-modal" class="fixed inset-0 z-[999999] hidden items-center justify-center p-4" aria-modal="true" role="dialog">
         <!-- Backdrop with Blur -->
-        <div id="dcms-confirm-backdrop" onclick="closeConfirmModal()" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity duration-200 opacity-0 cursor-pointer"></div>
+        <div id="dcms-confirm-backdrop" onclick="closeConfirmModal(false)" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity duration-200 opacity-0 cursor-pointer"></div>
 
         <!-- Modal Box -->
         <div id="dcms-confirm-panel" class="relative z-10 w-full max-w-md transform overflow-hidden rounded-3xl bg-white p-6 shadow-2xl transition-all duration-200 scale-95 opacity-0 border border-slate-100">
             <!-- Close button -->
-            <button type="button" onclick="closeConfirmModal()" class="absolute right-4 top-4 rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition cursor-pointer" aria-label="Tutup">
+            <button type="button" onclick="closeConfirmModal(false)" class="absolute right-4 top-4 rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition cursor-pointer" aria-label="Tutup">
                 <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
 
@@ -89,12 +89,21 @@
                     <svg id="dcms-confirm-icon-warning" class="hidden size-6 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
                     </svg>
+                    <svg id="dcms-confirm-icon-broadcast" class="hidden size-6 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/>
+                    </svg>
+                    <svg id="dcms-confirm-icon-success" class="hidden size-6 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <svg id="dcms-confirm-icon-info" class="hidden size-6 text-indigo-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/>
+                    </svg>
                 </div>
 
                 <!-- Text Content -->
-                <div class="flex-1 pr-4">
+                <div class="flex-1 pr-4 min-w-0">
                     <h3 id="dcms-confirm-title" class="text-base font-black text-slate-900 tracking-tight">Konfirmasi Tindakan</h3>
-                    <p id="dcms-confirm-message" class="mt-1.5 text-xs text-slate-500 leading-relaxed">Data yang dihapus tidak dapat dipulihkan kembali.</p>
+                    <p id="dcms-confirm-message" class="mt-1.5 text-xs text-slate-600 leading-relaxed whitespace-pre-line">Data yang dihapus tidak dapat dipulihkan kembali.</p>
 
                     <!-- Optional Item Highlight -->
                     <div id="dcms-confirm-item-box" class="mt-3 hidden rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2 text-xs text-slate-700">
@@ -106,7 +115,7 @@
 
             <!-- Action Buttons -->
             <div class="mt-6 flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
-                <button type="button" onclick="closeConfirmModal()" class="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 transition">
+                <button type="button" id="dcms-cancel-btn" onclick="closeConfirmModal(false)" class="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 transition">
                     Batal
                 </button>
                 <button type="button" id="dcms-confirm-btn" class="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-rose-600/25 hover:bg-rose-500 focus:ring-2 focus:ring-rose-500/20 transition">
@@ -118,6 +127,7 @@
 
     <script>
     let currentConfirmCallback = null;
+    let currentCancelCallback = null;
 
     function openConfirmModal(options = {}) {
         const modal = document.getElementById('dcms-confirm-modal');
@@ -127,7 +137,7 @@
 
         document.getElementById('dcms-confirm-title').textContent = options.title || 'Konfirmasi Tindakan';
         document.getElementById('dcms-confirm-message').textContent = options.message || 'Apakah Anda yakin ingin melanjutkan tindakan ini?';
-        
+
         const itemBox = document.getElementById('dcms-confirm-item-box');
         const itemName = document.getElementById('dcms-confirm-item-name');
         if (options.itemName) {
@@ -137,31 +147,61 @@
             itemBox.classList.add('hidden');
         }
 
-        const confirmBtn = document.getElementById('dcms-confirm-btn');
-        const confirmBtnText = document.getElementById('dcms-confirm-btn-text');
-        confirmBtnText.textContent = options.confirmText || 'Ya, Hapus Sekarang';
-
-        const iconDanger = document.getElementById('dcms-confirm-icon-danger');
-        const iconWarning = document.getElementById('dcms-confirm-icon-warning');
-        const iconBg = document.getElementById('dcms-confirm-icon-bg');
-
-        if (options.type === 'warning') {
-            iconBg.className = 'flex size-12 shrink-0 items-center justify-center rounded-2xl bg-amber-50 border border-amber-100 text-amber-600 shadow-xs';
-            iconDanger.classList.add('hidden');
-            iconWarning.classList.remove('hidden');
-            confirmBtn.className = 'inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-amber-600/25 hover:bg-amber-500 focus:ring-2 focus:ring-amber-500/20 transition';
-        } else {
-            iconBg.className = 'flex size-12 shrink-0 items-center justify-center rounded-2xl bg-rose-50 border border-rose-100 text-rose-600 shadow-xs';
-            iconDanger.classList.remove('hidden');
-            iconWarning.classList.add('hidden');
-            confirmBtn.className = 'inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-rose-600/25 hover:bg-rose-500 focus:ring-2 focus:ring-rose-500/20 transition';
+        const cancelBtn = document.getElementById('dcms-cancel-btn');
+        if (cancelBtn) {
+            cancelBtn.classList.toggle('hidden', options.mode === 'alert');
+            cancelBtn.textContent = options.cancelText || 'Batal';
         }
 
+        const confirmBtn = document.getElementById('dcms-confirm-btn');
+        const confirmBtnText = document.getElementById('dcms-confirm-btn-text');
+        confirmBtnText.textContent = options.confirmText || (options.mode === 'alert' ? 'Mengerti' : 'Ya, Lanjutkan');
+
+        const icons = {
+            danger: document.getElementById('dcms-confirm-icon-danger'),
+            warning: document.getElementById('dcms-confirm-icon-warning'),
+            broadcast: document.getElementById('dcms-confirm-icon-broadcast'),
+            success: document.getElementById('dcms-confirm-icon-success'),
+            info: document.getElementById('dcms-confirm-icon-info'),
+        };
+        const iconBg = document.getElementById('dcms-confirm-icon-bg');
+
+        const themeMap = {
+            warning: {
+                bg: 'flex size-12 shrink-0 items-center justify-center rounded-2xl bg-amber-50 border border-amber-100 text-amber-600 shadow-xs',
+                btn: 'inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-amber-600/25 hover:bg-amber-500 focus:ring-2 focus:ring-amber-500/20 transition cursor-pointer',
+            },
+            broadcast: {
+                bg: 'flex size-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-600 shadow-xs',
+                btn: 'inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-emerald-600/25 hover:bg-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition cursor-pointer',
+            },
+            success: {
+                bg: 'flex size-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-600 shadow-xs',
+                btn: 'inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-emerald-600/25 hover:bg-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition cursor-pointer',
+            },
+            info: {
+                bg: 'flex size-12 shrink-0 items-center justify-center rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 shadow-xs',
+                btn: 'inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-indigo-600/25 hover:bg-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition cursor-pointer',
+            },
+            danger: {
+                bg: 'flex size-12 shrink-0 items-center justify-center rounded-2xl bg-rose-50 border border-rose-100 text-rose-600 shadow-xs',
+                btn: 'inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-rose-600/25 hover:bg-rose-500 focus:ring-2 focus:ring-rose-500/20 transition cursor-pointer',
+            },
+        };
+
+        const type = themeMap[options.type] ? options.type : 'danger';
+        Object.entries(icons).forEach(([key, el]) => {
+            if (el) el.classList.toggle('hidden', key !== type);
+        });
+        iconBg.className = themeMap[type].bg;
+        confirmBtn.className = themeMap[type].btn;
+
         currentConfirmCallback = options.onConfirm || null;
+        currentCancelCallback = options.onCancel || null;
 
         modal.classList.remove('hidden');
         modal.classList.add('flex');
-        
+
         requestAnimationFrame(() => {
             backdrop.classList.remove('opacity-0');
             backdrop.classList.add('opacity-100');
@@ -170,11 +210,15 @@
         });
     }
 
-    function closeConfirmModal() {
+    function closeConfirmModal(confirmed = false) {
         const modal = document.getElementById('dcms-confirm-modal');
         const backdrop = document.getElementById('dcms-confirm-backdrop');
         const panel = document.getElementById('dcms-confirm-panel');
         if (!modal || !backdrop || !panel) return;
+
+        const cancelCb = !confirmed ? currentCancelCallback : null;
+        currentConfirmCallback = null;
+        currentCancelCallback = null;
 
         backdrop.classList.remove('opacity-100');
         backdrop.classList.add('opacity-0');
@@ -184,17 +228,79 @@
         setTimeout(() => {
             modal.classList.remove('flex');
             modal.classList.add('hidden');
-            currentConfirmCallback = null;
+            if (typeof cancelCb === 'function') cancelCb();
         }, 200);
     }
 
+    function dcmsConfirm(optionsOrMessage = {}) {
+        const opts = typeof optionsOrMessage === 'string'
+            ? { message: optionsOrMessage, type: 'warning', title: 'Konfirmasi', confirmText: 'Ya, Lanjutkan' }
+            : optionsOrMessage;
+
+        return new Promise((resolve) => {
+            openConfirmModal({
+                title: opts.title || 'Konfirmasi Tindakan',
+                message: opts.message || 'Apakah Anda yakin ingin melanjutkan?',
+                itemName: opts.itemName || '',
+                confirmText: opts.confirmText || 'Ya, Lanjutkan',
+                cancelText: opts.cancelText || 'Batal',
+                type: opts.type || 'info',
+                mode: 'confirm',
+                onConfirm: () => resolve(true),
+                onCancel: () => resolve(false),
+            });
+        });
+    }
+
+    function dcmsAlert(message, options = {}) {
+        const raw = String(message ?? '').trim();
+        let inferredType = options.type || null;
+        let cleanMsg = raw;
+
+        if (!inferredType) {
+            if (raw.startsWith('✅') || /\b(berhasil|sukses|tersimpan|sinkron)\b/i.test(raw)) {
+                inferredType = 'success';
+            } else if (raw.startsWith('❌') || /\b(gagal|error|kendala|tidak valid|tidak ditemukan|belum)\b/i.test(raw)) {
+                inferredType = 'danger';
+            } else if (/^(silakan|masukkan|pilih|harus)/i.test(raw)) {
+                inferredType = 'warning';
+            } else {
+                inferredType = 'info';
+            }
+        }
+
+        cleanMsg = cleanMsg.replace(/^[✅❌⚠️]\s*/u, '');
+        const defaultTitles = {
+            success: 'Berhasil',
+            danger: 'Terjadi Kendala',
+            warning: 'Perhatian',
+            info: 'Informasi',
+            broadcast: 'Broadcast WhatsApp',
+        };
+
+        return new Promise((resolve) => {
+            openConfirmModal({
+                title: options.title || defaultTitles[inferredType] || 'Informasi',
+                message: cleanMsg,
+                confirmText: options.confirmText || 'Mengerti',
+                type: inferredType,
+                mode: 'alert',
+                onConfirm: () => resolve(),
+                onCancel: () => resolve(),
+            });
+        });
+    }
+
+    // Override native browser alert globally so no plain OS dialog appears
+    window.alert = function(msg) {
+        dcmsAlert(msg);
+    };
+
     document.getElementById('dcms-confirm-btn')?.addEventListener('click', function() {
-        if (typeof currentConfirmCallback === 'function') {
-            const cb = currentConfirmCallback;
-            closeConfirmModal();
+        const cb = currentConfirmCallback;
+        closeConfirmModal(true);
+        if (typeof cb === 'function') {
             cb();
-        } else {
-            closeConfirmModal();
         }
     });
 
@@ -202,7 +308,7 @@
         if (e.key === 'Escape') {
             const modal = document.getElementById('dcms-confirm-modal');
             if (modal && !modal.classList.contains('hidden')) {
-                closeConfirmModal();
+                closeConfirmModal(false);
             }
         }
     });
@@ -223,7 +329,7 @@
                     if (btn) {
                         btn.disabled = true;
                         btn.classList.add('opacity-60', 'cursor-not-allowed');
-                        btn.innerHTML = '<span class="inline-flex items-center gap-1.5"><svg class="animate-spin size-3.5" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg> Menghapus...</span>';
+                        btn.innerHTML = '<span class="inline-flex items-center gap-1.5"><svg class="animate-spin size-3.5" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg> Memproses...</span>';
                     }
                     form.submit();
                 }

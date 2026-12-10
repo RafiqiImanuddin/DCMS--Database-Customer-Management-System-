@@ -1151,9 +1151,15 @@ function testSpintaxPreview() {
 
 <script>
 function confirmResetCycle() {
-    if (confirm('Apakah Anda yakin ingin mereset siklus kuota broadcast 24 jam sekarang? Hitungan pesan terkirim akan dimulai dari 0 dan siklus 24 jam baru akan dimulai saat broadcast berikutnya dikirim.')) {
-        document.getElementById('reset-cycle-form').submit();
-    }
+    openConfirmModal({
+        title: 'Reset Siklus Kuota 24 Jam?',
+        message: 'Hitungan pesan terkirim akan dimulai dari 0 dan siklus 24 jam baru akan dimulai saat broadcast berikutnya dikirim.',
+        confirmText: 'Ya, Reset Sekarang',
+        type: 'warning',
+        onConfirm: () => {
+            document.getElementById('reset-cycle-form').submit();
+        }
+    });
 }
 
 document.addEventListener('DOMContentLoaded', function() {

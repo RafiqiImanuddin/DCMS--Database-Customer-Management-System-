@@ -1794,20 +1794,28 @@ function insertFu12Tag(elementId, tag) {
 }
 
 function resetFu12TemplateDefault() {
-    if (!confirm('Kembalikan konfigurasi jam kerja, jeda pengiriman, template pesan 24 jam presisi, dan rekap pagi ke format bawaan?')) return;
+    openConfirmModal({
+        title: 'Kembalikan Template Bawaan?',
+        message: 'Konfigurasi jam kerja, jeda pengiriman, template pesan 24 jam presisi, dan rekap pagi akan dikembalikan ke format awal.',
+        confirmText: 'Ya, Reset ke Bawaan',
+        type: 'warning',
+        onConfirm: () => {
+            if (document.getElementById('fu12SettingWorkStart')) document.getElementById('fu12SettingWorkStart').value = FU12_DEFAULTS.work_start;
+            if (document.getElementById('fu12SettingWorkEnd')) document.getElementById('fu12SettingWorkEnd').value = FU12_DEFAULTS.work_end;
+            if (document.getElementById('fu12DelayMin')) document.getElementById('fu12DelayMin').value = FU12_DEFAULTS.delay_min;
+            if (document.getElementById('fu12DelayMax')) document.getElementById('fu12DelayMax').value = FU12_DEFAULTS.delay_max;
+            if (document.getElementById('fu12BatchSize')) document.getElementById('fu12BatchSize').value = FU12_DEFAULTS.batch_size;
+            if (document.getElementById('fu12BatchCooldown')) document.getElementById('fu12BatchCooldown').value = FU12_DEFAULTS.batch_cooldown;
+            if (document.getElementById('fu12SpintextEnabled')) document.getElementById('fu12SpintextEnabled').checked = FU12_DEFAULTS.spintext_enabled;
 
-    if (document.getElementById('fu12SettingWorkStart')) document.getElementById('fu12SettingWorkStart').value = FU12_DEFAULTS.work_start;
-    if (document.getElementById('fu12SettingWorkEnd')) document.getElementById('fu12SettingWorkEnd').value = FU12_DEFAULTS.work_end;
-    if (document.getElementById('fu12DelayMin')) document.getElementById('fu12DelayMin').value = FU12_DEFAULTS.delay_min;
-    if (document.getElementById('fu12DelayMax')) document.getElementById('fu12DelayMax').value = FU12_DEFAULTS.delay_max;
-    if (document.getElementById('fu12BatchSize')) document.getElementById('fu12BatchSize').value = FU12_DEFAULTS.batch_size;
-    if (document.getElementById('fu12BatchCooldown')) document.getElementById('fu12BatchCooldown').value = FU12_DEFAULTS.batch_cooldown;
-    if (document.getElementById('fu12SpintextEnabled')) document.getElementById('fu12SpintextEnabled').checked = FU12_DEFAULTS.spintext_enabled;
-
-    if (document.getElementById('fu12TplSingleAlert')) document.getElementById('fu12TplSingleAlert').value = FU12_DEFAULTS.template_single_alert;
-    document.getElementById('fu12TplHeader').value = FU12_DEFAULTS.header;
-    document.getElementById('fu12TplItem').value = FU12_DEFAULTS.item;
-    document.getElementById('fu12TplFooter').value = FU12_DEFAULTS.footer;
+            if (document.getElementById('fu12TplSingleAlert')) document.getElementById('fu12TplSingleAlert').value = FU12_DEFAULTS.template_single_alert;
+            document.getElementById('fu12TplHeader').value = FU12_DEFAULTS.header;
+            document.getElementById('fu12TplItem').value = FU12_DEFAULTS.item;
+            document.getElementById('fu12TplFooter').value = FU12_DEFAULTS.footer;
+            if (typeof updateFu12LivePreview === 'function') updateFu12LivePreview();
+        }
+    });
+}
     document.getElementById('fu12GreetingCustomer').value = FU12_DEFAULTS.greeting;
 
     onFu12SettingChange();
@@ -2002,16 +2010,16 @@ async function saveFu12Settings(btn) {
 
         const json = await safeParseJsonResponse(res);
         if (json.success) {
-            alert(`✅ ${json.message}`);
+            dcmsAlert(json.message, { title: 'Pengaturan Disimpan', type: 'success' });
             if (fu12CurrentData) {
                 fu12CurrentData.settings = json.settings;
             }
             onFu12SettingChange();
         } else {
-            alert(`❌ Gagal menyimpan: ${json.message || 'Unknown error'}`);
+            dcmsAlert(`Gagal menyimpan: ${json.message || 'Unknown error'}`, { title: 'Gagal Menyimpan', type: 'danger' });
         }
     } catch (err) {
-        alert(`❌ Terjadi error: ${err.message}`);
+        dcmsAlert(`Terjadi error: ${err.message}`, { title: 'Error', type: 'danger' });
     } finally {
         if (btn) {
             btn.disabled = false;
@@ -2040,36 +2048,43 @@ async function sendSinglePicDigestDirect(picPhone, picName, dateVal) {
 
 async function sendSinglePicDigest(picPhone, picName) {
     if (!picPhone) {
-        alert('Nomor WhatsApp PIC tidak valid.');
+        dcmsAlert('Nomor WhatsApp PIC tidak valid.', { type: 'warning' });
         return;
     }
 
     const dateVal = document.getElementById('fu12TargetDateInput')?.value || '';
-    if (!confirm(`Kirim pesan WhatsApp rekap follow-up H+1 ke Kak ${picName} (${picPhone}) via Bot Baileys?`)) {
+    const confirmed = await dcmsConfirm({
+        title: 'Kirim Rekap Follow-Up H+1?',
+        message: 'Pesan WhatsApp rekap follow-up akan dikirim melalui Bot Baileys.',
+        itemName: `Kak ${picName} (${picPhone})`,
+        confirmText: 'Ya, Kirim Rekap',
+        type: 'broadcast'
+    });
+    if (!confirmed) {
         return;
     }
 
     try {
         const json = await sendSinglePicDigestDirect(picPhone, picName, dateVal);
         if (json.success) {
-            alert(`✅ ${json.message || 'Pesan rekap berhasil dikirim!'}`);
+            dcmsAlert(json.message || 'Pesan rekap berhasil dikirim!', { title: 'Rekap Terkirim', type: 'success' });
             loadAutoFuH1Data();
         } else {
-            alert(`❌ Gagal mengirim: ${json.message || 'Unknown error'}`);
+            dcmsAlert(`Gagal mengirim: ${json.message || 'Unknown error'}`, { title: 'Pengiriman Gagal', type: 'danger' });
         }
     } catch (err) {
-        alert(`❌ Terjadi error pengiriman: ${err.message}`);
+        dcmsAlert(`Terjadi error pengiriman: ${err.message}`, { title: 'Error Pengiriman', type: 'danger' });
     }
 }
 
 async function confirmSendAllH1Reminders() {
     if (fu12IsBroadcasting) {
-        alert('Pengiriman broadcast sedang berjalan...');
+        dcmsAlert('Pengiriman broadcast sedang berjalan...', { type: 'warning' });
         return;
     }
 
     if (!fu12CurrentData || !Array.isArray(fu12CurrentData.pic_groups)) {
-        alert('Data belum dimuat. Silakan tunggu atau klik Refresh.');
+        dcmsAlert('Data belum dimuat. Silakan tunggu atau klik Refresh.', { type: 'warning' });
         return;
     }
 
@@ -2082,14 +2097,20 @@ async function confirmSendAllH1Reminders() {
     });
 
     if (pendingPics.length === 0) {
-        alert('Tidak ada antrean kirim: Seluruh PIC dengan nomor valid sudah terkirim atau semua keep berstatus WIN/LOSE.');
+        dcmsAlert('Tidak ada antrean kirim: Seluruh PIC dengan nomor valid sudah terkirim atau semua keep berstatus WIN/LOSE.', { title: 'Tidak Ada Antrean', type: 'info' });
         return;
     }
 
     const s = fu12CurrentData.summary || {};
-    const msg = `Apakah Anda yakin ingin mengirim pesan WhatsApp Rekap Auto Follow-Up H+1 ke ${pendingPics.length} PIC Sales?\n\nTanggal Keep: ${fu12CurrentData.target_date_formatted}\nTotal Customer: ${s.total_keeps}\n\nSetiap pesan dikirim berurutan via Baileys Bot (+62 851-1142-6699) dengan jeda aman anti-suspend.`;
+    const msg = `Kirim pesan WhatsApp Rekap Auto Follow-Up H+1 ke ${pendingPics.length} PIC Sales?\n\nTanggal Keep: ${fu12CurrentData.target_date_formatted}\nTotal Customer: ${s.total_keeps}\nSetiap pesan dikirim berurutan via Baileys Bot dengan jeda aman anti-suspend.`;
 
-    if (!confirm(msg)) {
+    const ok = await dcmsConfirm({
+        title: 'Kirim Semua Rekap Follow-Up H+1?',
+        message: msg,
+        confirmText: `Ya, Kirim ke ${pendingPics.length} PIC`,
+        type: 'broadcast'
+    });
+    if (!ok) {
         return;
     }
 
@@ -2198,14 +2219,20 @@ async function confirmSendAllH1Reminders() {
 }
 
 function cancelFu12Broadcast() {
-    if (confirm('Yakin ingin menghentikan antrean pengiriman reminder?')) {
-        fu12CancelBroadcast = true;
-        const btnCancel = document.getElementById('btnCancelFu12Broadcast');
-        if (btnCancel) {
-            btnCancel.disabled = true;
-            btnCancel.innerText = 'Menghentikan...';
+    openConfirmModal({
+        title: 'Hentikan Pengiriman Reminder?',
+        message: 'Antrean reminder yang belum terkirim akan dibatalkan.',
+        confirmText: 'Ya, Hentikan',
+        type: 'danger',
+        onConfirm: () => {
+            fu12CancelBroadcast = true;
+            const btnCancel = document.getElementById('btnCancelFu12Broadcast');
+            if (btnCancel) {
+                btnCancel.disabled = true;
+                btnCancel.innerText = 'Menghentikan...';
+            }
         }
-    }
+    });
 }
 window.cancelFu12Broadcast = cancelFu12Broadcast;
 
@@ -2236,7 +2263,7 @@ async function submitFu12PhoneUpdate() {
     const newPhone = (document.getElementById('fu12ModalNewPhone')?.value || '').trim();
 
     if (!newPhone || newPhone.length < 9) {
-        alert('Silakan masukkan nomor WhatsApp seluler yang valid (minimal 9 digit, contoh: 0812xxxx atau 62812xxxx).');
+        dcmsAlert('Silakan masukkan nomor WhatsApp seluler yang valid (minimal 9 digit, contoh: 0812xxxx atau 62812xxxx).', { title: 'Nomor Tidak Valid', type: 'warning' });
         return;
     }
 
@@ -2260,14 +2287,14 @@ async function submitFu12PhoneUpdate() {
         });
         const json = await res.json();
         if (json.success) {
-            alert(json.message);
+            dcmsAlert(json.message, { title: 'Nomor PIC Diperbarui', type: 'success' });
             closeFu12UpdatePhoneModal();
             loadAutoFuH1Data(); // Refresh UI seketika
         } else {
-            alert(json.message || 'Gagal memperbarui nomor PIC.');
+            dcmsAlert(json.message || 'Gagal memperbarui nomor PIC.', { title: 'Gagal Memperbarui', type: 'danger' });
         }
     } catch (e) {
-        alert('Terjadi kesalahan jaringan: ' + e.message);
+        dcmsAlert('Terjadi kesalahan jaringan: ' + e.message, { title: 'Koneksi Gagal', type: 'danger' });
     } finally {
         if (btn) {
             btn.disabled = false;

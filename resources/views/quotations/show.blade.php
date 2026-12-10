@@ -238,7 +238,7 @@ async function downloadLetterImage() {
     const btn = document.getElementById('btnDownloadImage');
     const sheet = document.getElementById('quotationSheet');
     if (!sheet) {
-        alert('Komponen surat tidak ditemukan.');
+        dcmsAlert('Komponen surat tidak ditemukan.', { type: 'danger' });
         return;
     }
 
@@ -311,7 +311,7 @@ async function downloadLetterImage() {
 
     } catch (err) {
         console.error('Canvas export error:', err);
-        alert('Gagal mengunduh gambar surat: ' + (err.message || 'Terjadi kesalahan sistem.'));
+        dcmsAlert('Gagal mengunduh gambar surat: ' + (err.message || 'Terjadi kesalahan sistem.'), { title: 'Gagal Mengunduh', type: 'danger' });
     } finally {
         if (btn) {
             btn.disabled = false;

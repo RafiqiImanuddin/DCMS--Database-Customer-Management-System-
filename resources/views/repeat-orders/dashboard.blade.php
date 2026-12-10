@@ -471,7 +471,7 @@
                             <form method="POST" action="{{ route('broadcasts.store', $p->id) }}">
                                 @csrf
                                 <input type="hidden" name="message" value="Halo kak {{ $p->customer_vendor_name }}, terima kasih sudah setia berbelanja di Gadgetmart! Kami ada penawaran promo spesial terbaru untuk produk favorit Kakak. Mau Mimin bantu info promonya? ✨">
-                                <button type="submit" onclick="return confirm('Kirim pesan broadcast WhatsApp ke {{ $p->customer_vendor_name }} ({{ $phone }})?')" title="Kirim WhatsApp via WatZap" class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-500 transition shadow-2xs">
+                                <button type="button" onclick="confirmForm(this, { title: 'Kirim Broadcast WhatsApp?', message: 'Kirim pesan promo WhatsApp ke pelanggan ini?', itemName: '{{ addslashes($p->customer_vendor_name) }} ({{ addslashes($phone) }})', confirmText: 'Ya, Kirim WA', type: 'broadcast' })" title="Kirim WhatsApp via WatZap" class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-500 transition shadow-2xs">
                                     <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9 9 0 1 0-9-9c0 1.5.4 3 1.1 4.3L3 21l4.9-1.3A8.9 8.9 0 0 0 12 21z"/></svg>
                                     <span>WA</span>
                                 </button>
