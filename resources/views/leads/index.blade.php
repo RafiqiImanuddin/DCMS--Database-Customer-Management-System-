@@ -241,8 +241,8 @@
                     <!-- Sent WhatsApp Message Bubble -->
                     <div class="self-end max-w-[92%] rounded-2xl rounded-tr-xs bg-[#d9fdd3] text-slate-900 shadow-sm border border-emerald-200/50 p-2.5 text-xs transition-all">
                         <!-- Attached Image Preview in Bubble -->
-                        <div id="live-bubble-image-container" class="hidden mb-2 overflow-hidden rounded-xl bg-slate-200 border border-emerald-300/40">
-                            <img id="live-bubble-image" src="#" alt="Lampiran Flyer" class="max-h-44 w-full object-cover">
+                        <div id="live-bubble-image-container" class="hidden mb-2 overflow-hidden rounded-xl bg-slate-900 border border-emerald-300/40">
+                            <img id="live-bubble-image" src="#" alt="Lampiran Flyer" class="max-h-56 w-full object-contain mx-auto">
                         </div>
 
                         <!-- Dynamic Text Preview with Placeholder Replacements -->
@@ -521,7 +521,9 @@ function updateLeadMessagePreview() {
     }
 }
 
-function setLeadRemoteImage(imageUrl, labelText) {
+let generatedLeadPosterFile = null;
+
+function setLeadRemoteImage(imageUrl, labelText, posterFile = null) {
     const fileInput = document.getElementById('lead-broadcast-image');
     const imageUrlInput = document.getElementById('lead-template-image-url');
     const bubbleImgContainer = document.getElementById('live-bubble-image-container');
@@ -530,6 +532,18 @@ function setLeadRemoteImage(imageUrl, labelText) {
     const filenameText = document.getElementById('lead-image-filename-text');
 
     if (fileInput) fileInput.value = '';
+    generatedLeadPosterFile = posterFile;
+
+    if (posterFile && bubbleImgContainer && bubbleImg) {
+        if (imageUrlInput) imageUrlInput.value = '';
+        bubbleImg.src = imageUrl;
+        bubbleImgContainer.classList.remove('hidden');
+        if (filenameBox && filenameText) {
+            filenameText.textContent = labelText || `Poster Promo: ${posterFile.name}`;
+            filenameBox.classList.remove('hidden');
+        }
+        return;
+    }
 
     if (imageUrl && imageUrlInput && bubbleImgContainer && bubbleImg) {
         imageUrlInput.value = imageUrl;
@@ -544,6 +558,7 @@ function setLeadRemoteImage(imageUrl, labelText) {
 }
 
 let cachedLeadFeedProducts = [];
+let cachedLeadFeedPromoBgUrl = "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-bg.png'], false) }}";
 
 async function loadLeadFeedProducts(brand, forceRefresh = false) {
     const productSelect = document.getElementById('lead-feed-product');
@@ -581,6 +596,7 @@ async function loadLeadFeedProducts(brand, forceRefresh = false) {
             throw new Error(data.message || 'Gagal memuat daftar caption.');
         }
 
+        if (data.promo_bg_url) cachedLeadFeedPromoBgUrl = data.promo_bg_url;
         cachedLeadFeedProducts = data.products || [];
         if (!productSelect) return;
 
@@ -594,7 +610,7 @@ async function loadLeadFeedProducts(brand, forceRefresh = false) {
 
         productSelect.innerHTML = cachedLeadFeedProducts.map((p, idx) => {
             const priceLabel = p.harga_promo || p.harga_normal || '';
-            const imgTag = p.proxy_photo_url ? ' [Gambar]' : '';
+            const imgTag = p.proxy_photo_url ? ' [Poster]' : '';
             const label = priceLabel ? `${p.name} (${priceLabel})${imgTag}` : `${p.name}${imgTag}`;
             return `<option value="${idx}">${label}</option>`;
         }).join('');
@@ -616,7 +632,283 @@ function refreshLeadFeedProducts() {
     if (brand) loadLeadFeedProducts(brand, true);
 }
 
-function applyLeadFeedProduct() {
+function loadSameOriginImage(src) {
+    return new Promise((resolve) => {
+        if (!src) {
+            resolve(null);
+            return;
+        }
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = src;
+    });
+}
+
+function drawPosterRoundedRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+}
+
+function wrapPosterText(ctx, text, maxWidth) {
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    const lines = [];
+    let current = '';
+    for (const word of words) {
+        const test = current ? `${current} ${word}` : word;
+        if (ctx.measureText(test).width > maxWidth && current) {
+            lines.push(current);
+            current = word;
+        } else {
+            current = test;
+        }
+    }
+    if (current) lines.push(current);
+    return lines;
+}
+
+async function generateTemplatePromoPoster(product) {
+    const W = 1080;
+    const H = 1080;
+    const footerH = 92;
+    const bodyH = H - footerH;
+    const PROMO_FONT = '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+    const [bgImg, productImg] = await Promise.all([
+        loadSameOriginImage(cachedLeadFeedPromoBgUrl),
+        loadSameOriginImage(product.proxy_photo_url),
+    ]);
+
+    if (!bgImg && !productImg) {
+        return null;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(0, 0, W, bodyH);
+
+    if (bgImg) {
+        const sx = 0;
+        const sy = 148;
+        const sw = Math.max(1, bgImg.naturalWidth - 20);
+        const sh = Math.max(1, bgImg.naturalHeight - 148 - 76);
+        const scale = Math.max(W / sw, bodyH / sh);
+        const dw = sw * scale;
+        const dh = sh * scale;
+        ctx.drawImage(bgImg, sx, sy, sw, sh, (W - dw) / 2, (bodyH - dh) / 2, dw, dh);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighten';
+        const logoW = 195;
+        const logoH = Math.round(logoW * (122 / 210));
+        ctx.drawImage(bgImg, 16, 16, 210, 122, 36, 22, logoW, logoH);
+        ctx.restore();
+    } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `800 34px ${PROMO_FONT}`;
+        ctx.fillText('GadgetMart', 40, 62);
+    }
+
+    // Badge STOK TERBATAS kanan atas
+    {
+        const badgeText = 'STOK TERBATAS';
+        ctx.font = `800 15px ${PROMO_FONT}`;
+        const bw = ctx.measureText(badgeText).width + 30;
+        const bh = 36;
+        const bx = W - bw - 36;
+        const by = 28;
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetY = 3;
+        ctx.fillStyle = '#dc2626';
+        drawPosterRoundedRect(ctx, bx, by, bw, bh, 8);
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#fde047';
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeText, bx + bw / 2, by + bh / 2 + 0.5);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+    }
+
+    // Header judul promo
+    const promoText = String(product.promo_text || '').trim();
+    const hasPromo = promoText !== '' && !['0', '-', 'null', 'none', 'tidak ada'].includes(promoText.toLowerCase());
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `800 26px ${PROMO_FONT}`;
+    ctx.fillText('HARGA KHUSUS JIKA BELI DENGAN MIMIN GADGETMART', W / 2, 162);
+    let contentTop = 196;
+    if (hasPromo) {
+        ctx.fillStyle = '#e5e5e5';
+        ctx.font = `600 19px ${PROMO_FONT}`;
+        ctx.fillText('(Hadiah hanya untuk Cash dan Debit)', W / 2, 194);
+        contentTop = 224;
+    }
+    ctx.textAlign = 'left';
+
+    // Kartu putih tengah
+    const cardW = 840;
+    const innerPad = 36;
+    const leftW = Math.round(cardW * 0.36);
+    const rightOffsetX = innerPad + leftW + 32;
+    const rightW = cardW - innerPad - rightOffsetX;
+
+    const baseName = product.base_name || product.name || 'PRODUK GADGETMART';
+    const variantLabel = product.variant_label || '';
+
+    ctx.font = `800 34px ${PROMO_FONT}`;
+    const titleLines = wrapPosterText(ctx, baseName, rightW);
+    let giftLines = [];
+    if (hasPromo) {
+        ctx.font = `600 19px ${PROMO_FONT}`;
+        giftLines = wrapPosterText(ctx, promoText, rightW);
+    }
+
+    let textH = titleLines.length * 44 + 12 + 38 + 20;
+    if (hasPromo) textH += 34 + giftLines.length * 26;
+
+    const availH = bodyH - contentTop - 32;
+    const cardH = Math.max(480, Math.min(Math.min(availH - 24, 580), textH + innerPad * 2 + 40));
+    const cardX = Math.round((W - cardW) / 2);
+    const cardY = Math.round(contentTop + (availH - cardH) / 2);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.30)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = '#ffffff';
+    drawPosterRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
+    ctx.fill();
+    ctx.restore();
+
+    // Foto produk kiri
+    const imgBoxX = cardX + innerPad;
+    const imgBoxY = cardY + innerPad;
+    const imgBoxH = cardH - innerPad * 2;
+    if (productImg) {
+        const scale = Math.min(leftW / productImg.naturalWidth, imgBoxH / productImg.naturalHeight);
+        const dw = productImg.naturalWidth * scale;
+        const dh = productImg.naturalHeight * scale;
+        ctx.drawImage(productImg, imgBoxX + (leftW - dw) / 2, imgBoxY + (imgBoxH - dh) / 2, dw, dh);
+    }
+
+    // Teks detail kanan
+    const rightX = cardX + rightOffsetX;
+    let y = cardY + Math.max(innerPad + 28, (cardH - textH) / 2 + 28);
+
+    ctx.fillStyle = '#111111';
+    ctx.font = `800 34px ${PROMO_FONT}`;
+    titleLines.forEach((line) => {
+        ctx.fillText(line, rightX, y);
+        y += 44;
+    });
+    y += 12;
+
+    let priceStartX = rightX;
+    if (variantLabel) {
+        ctx.font = `700 20px ${PROMO_FONT}`;
+        const pillW = Math.max(110, ctx.measureText(variantLabel).width + 30);
+        ctx.fillStyle = '#111111';
+        drawPosterRoundedRect(ctx, rightX, y, pillW, 38, 8);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(variantLabel, rightX + 15, y + 26);
+        priceStartX = rightX + pillW + 18;
+    }
+
+    const displayPrice = product.harga_promo || product.harga_normal || '';
+    if (displayPrice) {
+        const cleanPrice = displayPrice.startsWith('Rp') ? displayPrice : `Rp${displayPrice}`;
+        ctx.fillStyle = '#111111';
+        ctx.font = `800 28px ${PROMO_FONT}`;
+        ctx.fillText(cleanPrice, priceStartX, y + 28);
+
+        if (product.has_price_diff && product.harga_normal && product.harga_normal !== product.harga_promo) {
+            const pW = ctx.measureText(cleanPrice).width;
+            const oldStr = product.harga_normal.startsWith('Rp') ? product.harga_normal : `Rp${product.harga_normal}`;
+            ctx.fillStyle = '#777777';
+            ctx.font = `500 18px ${PROMO_FONT}`;
+            const oldX = priceStartX + pW + 12;
+            if (oldX + ctx.measureText(oldStr).width < cardX + cardW - innerPad) {
+                ctx.fillText(oldStr, oldX, y + 27);
+                ctx.fillRect(oldX, y + 21, ctx.measureText(oldStr).width, 2);
+            }
+        }
+    }
+    y += 56;
+
+    if (hasPromo) {
+        ctx.fillStyle = '#b45309';
+        ctx.font = `800 17px ${PROMO_FONT}`;
+        ctx.fillText('🎁 HADIAH/PROMO:', rightX, y);
+        y += 28;
+        ctx.fillStyle = '#1f2937';
+        ctx.font = `600 19px ${PROMO_FONT}`;
+        giftLines.forEach((line) => {
+            ctx.fillText(line, rightX, y);
+            y += 26;
+        });
+    }
+
+    // Footer putih bawah
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, bodyH, W, footerH);
+
+    const footerText = 'HARGA DAN PROMO DISINI DAPAT BERUBAH SEWAKTU-WAKTU, WAJIB KONFIRMASI TERLEBIH DULU SEBELUM DATANG MEMBELI';
+    const fontSize = 14;
+    ctx.font = `700 ${fontSize}px ${PROMO_FONT}`;
+    const textW = ctx.measureText(footerText).width;
+    const iconR = 9;
+    const iconGap = 10;
+    const startX = (W - (iconR * 2 + iconGap + textW)) / 2;
+    const centerY = bodyH + footerH / 2;
+
+    ctx.strokeStyle = '#111111';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(startX + iconR, centerY, iconR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#111111';
+    ctx.font = `800 12px ${PROMO_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('i', startX + iconR, centerY + 0.5);
+
+    ctx.font = `700 ${fontSize}px ${PROMO_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(footerText, startX + iconR * 2 + iconGap, centerY + 0.5);
+    ctx.textBaseline = 'alphabetic';
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 0.95));
+    if (!blob) return null;
+
+    const slug = (baseName + (variantLabel ? `-${variantLabel}` : '')).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'poster-promo';
+    const file = new File([blob], `poster-${slug}.png`, { type: 'image/png' });
+    const dataUrl = canvas.toDataURL('image/png', 0.95);
+    return { file, dataUrl };
+}
+
+async function applyLeadFeedProduct() {
     const productSelect = document.getElementById('lead-feed-product');
     if (!productSelect || productSelect.value === '') return;
 
@@ -629,9 +921,9 @@ function applyLeadFeedProduct() {
     }
 
     const formattedCaption = (product.formatted_caption || '').trim() || [
-        'Hallo kaka, kami dari Gadgetmart Official',
+        'Hallo kaka, kami dari Gadgetmart Official ✨',
         (product.caption || '').trim(),
-        "Kontak Resmi Gadgetmart: 08115115775 atau 085151207273\n⚠️ Himbauan: Hindari transaksi / transfer ke rekening pribadi atau bukan atas nama Sinar Jaya."
+        "───────────────\n📲 *Kontak Resmi Gadgetmart:*\n08115115775 atau 085151207273\n⚠️ _Hindari transaksi/transfer ke rekening pribadi atau selain atas nama *Sinar Jaya*._"
     ].filter(Boolean).join('\n\n');
 
     const textarea = typeof getActiveVariantTextarea === 'function'
@@ -644,16 +936,26 @@ function applyLeadFeedProduct() {
         }
     }
 
+    updateLeadMessagePreview();
+
     const includeImage = document.getElementById('lead-feed-include-image')?.checked ?? true;
     const manualFileSelected = !!(document.getElementById('lead-broadcast-image')?.files?.[0]);
+    const statusEl = document.getElementById('lead-feed-status');
 
-    if (includeImage && product.proxy_photo_url) {
-        setLeadRemoteImage(product.proxy_photo_url, `Gambar Web Template: ${product.name}`);
+    if (includeImage && (product.proxy_photo_url || cachedLeadFeedPromoBgUrl)) {
+        const prevStatus = statusEl ? statusEl.textContent : '';
+        if (statusEl) statusEl.textContent = `Membuat poster promo ${product.name}...`;
+        const poster = await generateTemplatePromoPoster(product);
+        if (poster) {
+            setLeadRemoteImage(poster.dataUrl, `Poster Promo Siap Kirim: ${product.name}`, poster.file);
+            if (statusEl) statusEl.textContent = prevStatus || `Poster ${product.name} siap`;
+        } else if (product.proxy_photo_url) {
+            setLeadRemoteImage(product.proxy_photo_url, `Gambar Web Template: ${product.name}`);
+            if (statusEl) statusEl.textContent = prevStatus;
+        }
     } else if (!includeImage && !manualFileSelected) {
         removeLeadUploadImage();
     }
-
-    updateLeadMessagePreview();
 }
 
 function applyLeadTemplate(select) {
@@ -693,6 +995,7 @@ function previewLeadUploadImage(input) {
     const filenameText = document.getElementById('lead-image-filename-text');
 
     if (imageUrlInput) imageUrlInput.value = '';
+    generatedLeadPosterFile = null;
 
     if (input.files && input.files[0]) {
         const file = input.files[0];
@@ -722,6 +1025,7 @@ function removeLeadUploadImage() {
     if (input) input.value = '';
     if (bubbleImg) bubbleImg.src = '#';
     if (imageUrlInput) imageUrlInput.value = '';
+    generatedLeadPosterFile = null;
     if (bubbleImgContainer) bubbleImgContainer.classList.add('hidden');
     if (filenameBox) filenameBox.classList.add('hidden');
 }
@@ -805,6 +1109,8 @@ async function startLeadBroadcastWithProgress() {
 
     if (imageInput && imageInput.files && imageInput.files[0]) {
         formData.append('image', imageInput.files[0]);
+    } else if (generatedLeadPosterFile) {
+        formData.append('image', generatedLeadPosterFile);
     } else if (imageUrlInput && imageUrlInput.value) {
         formData.append('image_url', imageUrlInput.value);
     }

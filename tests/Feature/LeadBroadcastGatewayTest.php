@@ -589,6 +589,9 @@ class LeadBroadcastGatewayTest extends TestCase
             'https://template.example.test/api/photo-file*' => Http::response($fakePng, 200, [
                 'Content-Type' => 'image/png',
             ]),
+            'https://template.example.test/promo-bg.png' => Http::response($fakePng, 200, [
+                'Content-Type' => 'image/png',
+            ]),
         ]);
 
         $feedRes = $this->actingAs($user)->getJson(route('broadcasts.template_feed.products', ['brand' => 'xiaomi']));
@@ -596,7 +599,22 @@ class LeadBroadcastGatewayTest extends TestCase
             'success' => true,
             'brand' => 'xiaomi',
             'source_label' => 'xiaomi.xlsx (Data PM)',
+            'products' => [
+                [
+                    'base_name' => 'XIAOMI 17',
+                    'variant_label' => '12/256',
+                ],
+                [
+                    'base_name' => 'SAMSUNG GALAXY A07',
+                    'variant_label' => '4/64',
+                    'has_price_diff' => true,
+                ],
+            ],
         ]);
+
+        $bgProxyUrl = (string) $feedRes->json('promo_bg_url');
+        $this->assertStringContainsString('promo-bg.png', $bgProxyUrl);
+        $this->actingAs($user)->get($bgProxyUrl)->assertOk();
 
         $formattedCaption = (string) $feedRes->json('products.0.formatted_caption');
         $this->assertStringStartsWith('Hallo kaka, kami dari Gadgetmart Official', $formattedCaption);

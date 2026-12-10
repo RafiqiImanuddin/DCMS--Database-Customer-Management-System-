@@ -950,6 +950,7 @@ class BroadcastReportController extends Controller
             'success' => true,
             'brand' => $brand,
             'source_label' => $result['source_label'],
+            'promo_bg_url' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg.png'], false),
             'products' => $result['products'],
         ]);
     }

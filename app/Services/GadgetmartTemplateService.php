@@ -67,7 +67,7 @@ class GadgetmartTemplateService
             ];
         }
 
-        $cacheKey = 'gadgetmart_template_brand_v2_' . $normalizedBrand;
+        $cacheKey = 'gadgetmart_template_brand_v3_' . $normalizedBrand;
         if ($refresh) {
             Cache::forget($cacheKey);
         }
@@ -113,10 +113,15 @@ class GadgetmartTemplateService
                 continue;
             }
             $photoPath = $this->sanitizePhotoPath((string) ($item['photoUrl'] ?? ''));
+            $displayName = $name !== '' ? $name : 'Produk';
+            [$baseName, $variantLabel] = $this->splitProductBaseAndVariant($displayName);
             $products[] = [
-                'name' => $name !== '' ? $name : 'Produk',
+                'name' => $displayName,
+                'base_name' => $baseName,
+                'variant_label' => $variantLabel,
                 'harga_normal' => trim((string) ($item['hargaNormalStr'] ?? '')),
                 'harga_promo' => trim((string) ($item['hargaPromoStr'] ?? '')),
+                'has_price_diff' => ! empty($item['hasPriceDiff']),
                 'promo_text' => trim((string) ($item['teksPromo'] ?? '')),
                 'caption' => $caption,
                 'formatted_caption' => $this->formatBroadcastCaptionFromProduct($item),
@@ -281,10 +286,24 @@ class GadgetmartTemplateService
             $trimmed = $path . ($q !== '' ? '?' . $q : '');
         }
 
-        if (! str_starts_with($trimmed, '/api/photo-file?')) {
+        if (! str_starts_with($trimmed, '/api/photo-file?') && $trimmed !== '/promo-bg.png') {
             return null;
         }
 
         return $trimmed;
+    }
+
+    /**
+     * Split full model string like "XIAOMI 17 12GB/256GB" into base model name and variant pill.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function splitProductBaseAndVariant(string $fullName): array
+    {
+        if (preg_match('/^(.*?)\s+(\d+(?:GB|MB)?\/\d+(?:GB|TB)?(?:\s*\([^)]*\))?)$/i', trim($fullName), $m)) {
+            return [trim($m[1]), strtoupper(str_replace('GB', '', trim($m[2])))];
+        }
+
+        return [trim($fullName), ''];
     }
 }
