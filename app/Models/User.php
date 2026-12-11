@@ -412,16 +412,7 @@ class User extends Authenticatable
         }
 
         if ($this->permissions !== null && is_array($this->permissions)) {
-            if (in_array($feature, $this->permissions, true)) {
-                return true;
-            }
-
-            // Fallback: Dashboard OLA Cabang otomatis terbuka jika Format Keep diizinkan
-            if ($feature === 'workspace_ola_cabang' || $feature === 'workspace_customer_segmentation' || $feature === 'workspace_auto_fu_h1') {
-                return in_array('workspace_format_keep', $this->permissions, true);
-            }
-
-            return false;
+            return in_array($feature, $this->permissions, true);
         }
 
         // Fallback izin bawaan jika permissions belum diatur secara eksplisit (selaras dengan defaultPermissionsForRole)

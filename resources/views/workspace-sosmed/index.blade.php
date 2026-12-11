@@ -64,15 +64,15 @@
         @include('workspace-sosmed.partials.tab9-inbox-fu')
     @endif
 
-    @if ($user?->canAccessFeature('workspace_ola_cabang') || $user?->canAccessFeature('workspace_format_keep'))
+    @if ($user?->canAccessFeature('workspace_ola_cabang'))
         @include('workspace-sosmed.partials.tab10-ola-cabang')
     @endif
 
-    @if ($user?->canAccessFeature('workspace_customer_segmentation') || $user?->canAccessFeature('workspace_format_keep'))
+    @if ($user?->canAccessFeature('workspace_customer_segmentation'))
         @include('workspace-sosmed.partials.tab11-customer-segmentation')
     @endif
 
-    @if ($user?->canAccessFeature('workspace_auto_fu_h1') || $user?->canAccessFeature('workspace_format_keep'))
+    @if ($user?->canAccessFeature('workspace_auto_fu_h1'))
         @include('workspace-sosmed.partials.tab12-auto-fu-h1')
     @endif
 

@@ -82,7 +82,7 @@
             $isSettingActive = in_array($activeTarget, ['settings.watzap.index', 'whatsapp.index', 'settings.baileys_logs.index', 'settings.karyawan.index', 'imports.index', 'profile.edit', 'settings.users.index']) || ($activeTarget === 'workspace-sosmed.index' && in_array($activeWorkspaceTab, [7, 8]));
 
             $canSeeCustomerGroup = $currentUser && ($currentUser->canAccessFeature('dashboard') || $currentUser->canAccessFeature('predictions') || $currentUser->canAccessFeature('leads') || $currentUser->canAccessFeature('crm') || $currentUser->canAccessFeature('broadcasts'));
-            $canSeeWorkspaceGroup = $currentUser && ($currentUser->canAccessFeature('workspace_dashboard') || $currentUser->canAccessFeature('workspace_matrix') || $currentUser->canAccessFeature('workspace_cek_ar') || $currentUser->canAccessFeature('workspace_format_keep') || $currentUser->canAccessFeature('workspace_tracking_ar') || $currentUser->canAccessFeature('workspace_klaim_ar') || $currentUser->canAccessFeature('workspace_inbox_fu') || $currentUser->canAccessFeature('workspace_customer_segmentation') || $currentUser->canAccessFeature('workspace_auto_fu_h1'));
+            $canSeeWorkspaceGroup = $currentUser && ($currentUser->canAccessFeature('workspace_dashboard') || $currentUser->canAccessFeature('workspace_matrix') || $currentUser->canAccessFeature('workspace_cek_ar') || $currentUser->canAccessFeature('workspace_format_keep') || $currentUser->canAccessFeature('workspace_ola_cabang') || $currentUser->canAccessFeature('workspace_tracking_ar') || $currentUser->canAccessFeature('workspace_klaim_ar') || $currentUser->canAccessFeature('workspace_inbox_fu') || $currentUser->canAccessFeature('workspace_customer_segmentation') || $currentUser->canAccessFeature('workspace_auto_fu_h1'));
             $canSeeMonitoringGroup = $currentUser && ($currentUser->canAccessFeature('monitoring_sales') || $currentUser->canAccessFeature('quotations') || $currentUser->canAccessFeature('sosmed_shifts'));
         @endphp
 
@@ -144,81 +144,55 @@
                 @endif
 
                 @php
-                    $canSeeKeepGroup = $currentUser->canAccessFeature('workspace_format_keep')
-                        || $currentUser->canAccessFeature('workspace_ola_cabang')
-                        || $currentUser->canAccessFeature('workspace_cek_ar')
-                        || $currentUser->canAccessFeature('workspace_tracking_ar')
-                        || $currentUser->canAccessFeature('workspace_klaim_ar')
-                        || $currentUser->canAccessFeature('workspace_customer_segmentation')
-                        || $currentUser->canAccessFeature('workspace_auto_fu_h1');
+                    $keepSubItems = [
+                        4 => ['feature' => 'workspace_format_keep', 'icon' => '📋', 'iconClass' => 'text-amber-400', 'label' => 'Format Keep'],
+                        10 => ['feature' => 'workspace_ola_cabang', 'icon' => '🏆', 'iconClass' => 'text-yellow-400', 'label' => 'Dashboard OLA Cabang'],
+                        3 => ['feature' => 'workspace_cek_ar', 'icon' => '🔍', 'iconClass' => 'text-sky-400', 'label' => 'Cek Status AR'],
+                        5 => ['feature' => 'workspace_tracking_ar', 'icon' => '📈', 'iconClass' => 'text-emerald-400', 'label' => 'Tracking AR'],
+                        6 => ['feature' => 'workspace_klaim_ar', 'icon' => '✅', 'iconClass' => 'text-violet-400', 'label' => 'Klaim AR'],
+                        11 => ['feature' => 'workspace_customer_segmentation', 'icon' => '📊', 'iconClass' => 'text-pink-400', 'label' => 'Customer Segmentation'],
+                        12 => ['feature' => 'workspace_auto_fu_h1', 'icon' => '📲', 'iconClass' => 'text-teal-400', 'label' => 'Auto Follow Up H+1'],
+                    ];
+                    $allowedKeepItems = array_filter(
+                        $keepSubItems,
+                        fn (array $meta): bool => $currentUser->canAccessFeature($meta['feature'])
+                    );
+                    $canSeeKeepGroup = ! empty($allowedKeepItems);
+                    $firstKeepTab = $canSeeKeepGroup ? array_key_first($allowedKeepItems) : 4;
+                    $firstKeepLabel = count($allowedKeepItems) === 1 ? ($allowedKeepItems[$firstKeepTab]['label'] ?? 'Format Keep') : 'Format Keep';
                     $isKeepGroupActive = ($activeTarget === 'workspace-sosmed.index' && in_array($activeWorkspaceTab, [3, 4, 5, 6, 10, 11, 12]));
                 @endphp
 
                 @if ($canSeeKeepGroup)
-                <!-- 3. Format Keep (Parent Dropdown dengan Sub Menu: Data Format Keep, Dashboard OLA Cabang, Cek Status AR, Tracking AR, Klaim AR, Customer Segmentation) -->
-                <div class="space-y-1" id="format-keep-nav-container">
-                    <div id="wrap-format-keep-btn" class="flex items-center justify-between rounded-xl transition {{ $isKeepGroupActive ? 'bg-brand-600 text-white shadow-lg shadow-brand-600/20' : 'text-slate-300 hover:bg-white/10 hover:text-white' }}">
-                        <a href="{{ \App\Support\RouteCipher::url('workspace-sosmed.index', ['tab' => 4]) }}" data-tab="4" onclick="if(window.switchWorkspaceTab){window.switchWorkspaceTab(4);if(window.toggleFormatKeepSubmenu){window.toggleFormatKeepSubmenu(null, true);}return false;}" class="workspace-sidebar-link flex-1 flex items-center gap-3 px-3.5 py-2.5 font-semibold transition min-w-0 {{ $isKeepGroupActive ? 'text-white' : 'text-slate-300 hover:text-white' }}">
-                            <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></svg>
-                            <span class="truncate">Format Keep</span>
-                        </a>
-                        <button type="button" onclick="if(window.toggleFormatKeepSubmenu){window.toggleFormatKeepSubmenu(event);}" class="grid size-8 mr-1 place-items-center rounded-lg hover:bg-white/10 transition cursor-pointer" aria-label="Buka / Tutup Sub Menu Format Keep" title="Buka / Tutup Sub Menu">
-                            <svg id="chevron-format-keep" class="size-3.5 shrink-0 transition-transform duration-200 {{ $isKeepGroupActive ? 'rotate-90 text-white' : 'text-slate-500' }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5"/></svg>
-                        </button>
+                    @if (count($allowedKeepItems) === 1)
+                    <!-- Menu Tunggal Format Keep Group (hanya 1 submenu aktif) -->
+                    <a href="{{ \App\Support\RouteCipher::url('workspace-sosmed.index', ['tab' => $firstKeepTab]) }}" data-tab="{{ $firstKeepTab }}" onclick="if(window.switchWorkspaceTab){window.switchWorkspaceTab({{ $firstKeepTab }});return false;}" class="workspace-sidebar-link flex items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold transition {{ ($activeTarget === 'workspace-sosmed.index' && $activeWorkspaceTab === $firstKeepTab) ? 'bg-brand-600 text-white shadow-lg shadow-brand-600/20' : 'text-slate-300 hover:bg-white/10 hover:text-white' }}">
+                        <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></svg>
+                        <span class="truncate">{{ $firstKeepLabel }}</span>
+                    </a>
+                    @else
+                    <!-- 3. Format Keep (Parent Dropdown dengan Sub Menu aktif sesuai checklist izin) -->
+                    <div class="space-y-1" id="format-keep-nav-container">
+                        <div id="wrap-format-keep-btn" class="flex items-center justify-between rounded-xl transition {{ $isKeepGroupActive ? 'bg-brand-600 text-white shadow-lg shadow-brand-600/20' : 'text-slate-300 hover:bg-white/10 hover:text-white' }}">
+                            <a href="{{ \App\Support\RouteCipher::url('workspace-sosmed.index', ['tab' => $firstKeepTab]) }}" data-tab="{{ $firstKeepTab }}" onclick="if(window.switchWorkspaceTab){window.switchWorkspaceTab({{ $firstKeepTab }});if(window.toggleFormatKeepSubmenu){window.toggleFormatKeepSubmenu(null, true);}return false;}" class="workspace-sidebar-link flex-1 flex items-center gap-3 px-3.5 py-2.5 font-semibold transition min-w-0 {{ $isKeepGroupActive ? 'text-white' : 'text-slate-300 hover:text-white' }}">
+                                <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></svg>
+                                <span class="truncate">Format Keep</span>
+                            </a>
+                            <button type="button" onclick="if(window.toggleFormatKeepSubmenu){window.toggleFormatKeepSubmenu(event);}" class="grid size-8 mr-1 place-items-center rounded-lg hover:bg-white/10 transition cursor-pointer" aria-label="Buka / Tutup Sub Menu Format Keep" title="Buka / Tutup Sub Menu">
+                                <svg id="chevron-format-keep" class="size-3.5 shrink-0 transition-transform duration-200 {{ $isKeepGroupActive ? 'rotate-90 text-white' : 'text-slate-500' }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5"/></svg>
+                            </button>
+                        </div>
+
+                        <div id="submenu-format-keep" class="pl-4 pr-1 space-y-1 {{ $isKeepGroupActive ? '' : 'hidden' }}">
+                            @foreach ($allowedKeepItems as $tabNum => $itemMeta)
+                                <a href="{{ \App\Support\RouteCipher::url('workspace-sosmed.index', ['tab' => $tabNum]) }}" data-tab="{{ $tabNum }}" onclick="if(window.switchWorkspaceTab){window.switchWorkspaceTab({{ $tabNum }});if(window.updateKeepSubmenuActive){window.updateKeepSubmenuActive({{ $tabNum }});}return false;}" id="subitem-keep-tab{{ $tabNum }}" class="format-keep-subitem flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition {{ ($activeTarget === 'workspace-sosmed.index' && $activeWorkspaceTab === $tabNum) ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white hover:bg-white/10' }}">
+                                    <span class="shrink-0 {{ $itemMeta['iconClass'] }}">{{ $itemMeta['icon'] }}</span>
+                                    <span class="truncate">{{ $itemMeta['label'] }}</span>
+                                </a>
+                            @endforeach
+                        </div>
                     </div>
-
-                    <!-- Sub Menu Format Keep: Data Format Keep, Dashboard OLA Cabang, Cek Status AR, Tracking AR, Klaim AR, Customer Segmentation -->
-                    <div id="submenu-format-keep" class="pl-4 pr-1 space-y-1 {{ $isKeepGroupActive ? '' : 'hidden' }}">
-                        @if ($currentUser->canAccessFeature('workspace_format_keep'))
-                        <a href="{{ \App\Support\RouteCipher::url('workspace-sosmed.index', ['tab' => 4]) }}" data-tab="4" onclick="if(window.switchWorkspaceTab){window.switchWorkspaceTab(4);if(window.updateKeepSubmenuActive){window.updateKeepSubmenuActive(4);}return false;}" id="subitem-keep-tab4" class="format-keep-subitem flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition {{ ($activeTarget === 'workspace-sosmed.index' && $activeWorkspaceTab === 4) ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white hover:bg-white/10' }}">
-                            <span class="shrink-0 text-amber-400">📋</span>
-                            <span class="truncate">Format Keep</span>
-                        </a>
-                        @endif
-
-                        @if ($currentUser->canAccessFeature('workspace_ola_cabang') || $currentUser->canAccessFeature('workspace_format_keep'))
-                        <a href="{{ \App\Support\RouteCipher::url('workspace-sosmed.index', ['tab' => 10]) }}" data-tab="10" onclick="if(window.switchWorkspaceTab){window.switchWorkspaceTab(10);if(window.updateKeepSubmenuActive){window.updateKeepSubmenuActive(10);}return false;}" id="subitem-keep-tab10" class="format-keep-subitem flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition {{ ($activeTarget === 'workspace-sosmed.index' && $activeWorkspaceTab === 10) ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white hover:bg-white/10' }}">
-                            <span class="shrink-0 text-yellow-400">🏆</span>
-                            <span class="truncate">Dashboard OLA Cabang</span>
-                        </a>
-                        @endif
-
-                        @if ($currentUser->canAccessFeature('workspace_cek_ar'))
-                        <a href="{{ \App\Support\RouteCipher::url('workspace-sosmed.index', ['tab' => 3]) }}" data-tab="3" onclick="if(window.switchWorkspaceTab){window.switchWorkspaceTab(3);if(window.updateKeepSubmenuActive){window.updateKeepSubmenuActive(3);}return false;}" id="subitem-keep-tab3" class="format-keep-subitem flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition {{ ($activeTarget === 'workspace-sosmed.index' && $activeWorkspaceTab === 3) ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white hover:bg-white/10' }}">
-                            <span class="shrink-0 text-sky-400">🔍</span>
-                            <span class="truncate">Cek Status AR</span>
-                        </a>
-                        @endif
-
-                        @if ($currentUser->canAccessFeature('workspace_tracking_ar'))
-                        <a href="{{ \App\Support\RouteCipher::url('workspace-sosmed.index', ['tab' => 5]) }}" data-tab="5" onclick="if(window.switchWorkspaceTab){window.switchWorkspaceTab(5);if(window.updateKeepSubmenuActive){window.updateKeepSubmenuActive(5);}return false;}" id="subitem-keep-tab5" class="format-keep-subitem flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition {{ ($activeTarget === 'workspace-sosmed.index' && $activeWorkspaceTab === 5) ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white hover:bg-white/10' }}">
-                            <span class="shrink-0 text-emerald-400">📈</span>
-                            <span class="truncate">Tracking AR</span>
-                        </a>
-                        @endif
-
-                        @if ($currentUser->canAccessFeature('workspace_klaim_ar'))
-                        <a href="{{ \App\Support\RouteCipher::url('workspace-sosmed.index', ['tab' => 6]) }}" data-tab="6" onclick="if(window.switchWorkspaceTab){window.switchWorkspaceTab(6);if(window.updateKeepSubmenuActive){window.updateKeepSubmenuActive(6);}return false;}" id="subitem-keep-tab6" class="format-keep-subitem flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition {{ ($activeTarget === 'workspace-sosmed.index' && $activeWorkspaceTab === 6) ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white hover:bg-white/10' }}">
-                            <span class="shrink-0 text-violet-400">✅</span>
-                            <span class="truncate">Klaim AR</span>
-                        </a>
-                        @endif
-
-                        @if ($currentUser->canAccessFeature('workspace_customer_segmentation') || $currentUser->canAccessFeature('workspace_format_keep'))
-                        <a href="{{ \App\Support\RouteCipher::url('workspace-sosmed.index', ['tab' => 11]) }}" data-tab="11" onclick="if(window.switchWorkspaceTab){window.switchWorkspaceTab(11);if(window.updateKeepSubmenuActive){window.updateKeepSubmenuActive(11);}return false;}" id="subitem-keep-tab11" class="format-keep-subitem flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition {{ ($activeTarget === 'workspace-sosmed.index' && $activeWorkspaceTab === 11) ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white hover:bg-white/10' }}">
-                            <span class="shrink-0 text-pink-400">📊</span>
-                            <span class="truncate">Customer Segmentation</span>
-                        </a>
-                        @endif
-
-                        @if ($currentUser->canAccessFeature('workspace_auto_fu_h1') || $currentUser->canAccessFeature('workspace_format_keep'))
-                        <a href="{{ \App\Support\RouteCipher::url('workspace-sosmed.index', ['tab' => 12]) }}" data-tab="12" onclick="if(window.switchWorkspaceTab){window.switchWorkspaceTab(12);if(window.updateKeepSubmenuActive){window.updateKeepSubmenuActive(12);}return false;}" id="subitem-keep-tab12" class="format-keep-subitem flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition {{ ($activeTarget === 'workspace-sosmed.index' && $activeWorkspaceTab === 12) ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white hover:bg-white/10' }}">
-                            <span class="shrink-0 text-teal-400">📲</span>
-                            <span class="truncate">Auto Follow Up H+1</span>
-                        </a>
-                        @endif
-                    </div>
-                </div>
+                    @endif
                 @endif
 
                 @if ($currentUser->canAccessFeature('workspace_inbox_fu'))
@@ -378,12 +352,14 @@
                     <span>Pengaturan WhatsApp</span>
                 </a>
 
+                @if ($currentUser->isManager())
                 <!-- Log Render Baileys -->
                 <a href="{{ \App\Support\RouteCipher::url('settings.baileys_logs.index') }}" class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold transition {{ $activeTarget === 'settings.baileys_logs.index' ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/20' : 'text-slate-300 hover:bg-white/10 hover:text-white' }}" title="Live Log & Status Cron Render.com">
                     <svg class="size-5 shrink-0 text-teal-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 7.5l3 2.25-3 2.25m4.5 0h3m-9 8.25h13.5A2.25 2.25 0 0021 18V6a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 6v12a2.25 2.25 0 002.25 2.25z"/></svg>
                     <span>Log Render Baileys</span>
                     <span class="ml-auto flex size-2 rounded-full bg-emerald-400 animate-pulse" title="Scheduler Render Aktif"></span>
                 </a>
+                @endif
                 @endif
 
                 @if ($currentUser && $currentUser->canAccessFeature('employee_settings'))

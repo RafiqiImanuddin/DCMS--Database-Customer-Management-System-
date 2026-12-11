@@ -508,4 +508,33 @@ class MultiSessionSosmedScopeTest extends TestCase
             }
         }
     }
+
+    public function test_format_keep_submenu_items_can_be_toggled_individually_without_forced_fallbacks(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 5',
+            'kode_sosmed_norm' => 'SOSMED 5',
+            'permissions' => ['workspace_format_keep', 'predictions', 'leads', 'crm', 'watzap_settings'],
+        ]);
+
+        $this->assertTrue($admin->canAccessFeature('workspace_format_keep'));
+        $this->assertFalse($admin->canAccessFeature('workspace_ola_cabang'));
+        $this->assertFalse($admin->canAccessFeature('workspace_customer_segmentation'));
+        $this->assertFalse($admin->canAccessFeature('workspace_auto_fu_h1'));
+        $this->assertFalse($admin->canAccessFeature('workspace_cek_ar'));
+        $this->assertFalse($admin->canAccessFeature('workspace_tracking_ar'));
+        $this->assertFalse($admin->canAccessFeature('workspace_klaim_ar'));
+
+        $res = $this->followingRedirects()
+            ->actingAs($admin)
+            ->get(route('workspace-sosmed.index', ['tab' => 4]));
+
+        $res->assertOk()
+            ->assertSee('Format Keep Customer')
+            ->assertDontSee('Dashboard OLA Cabang')
+            ->assertDontSee('Customer Segmentation')
+            ->assertDontSee('Auto Follow Up H+1')
+            ->assertDontSee('Log Render Baileys');
+    }
 }
