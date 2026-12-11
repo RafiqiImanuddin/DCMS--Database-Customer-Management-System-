@@ -58,19 +58,25 @@ class CrmFollowUpController extends Controller
         $campaigns = (clone $scopedMeta)->whereNotNull('campaign_title')->where('campaign_title', '!=', '')
             ->distinct()->orderBy('campaign_title')->pluck('campaign_title');
         $kodeSosmedOptions = (clone $scopedMeta)->whereNotNull('kode_sosmed_norm')->where('kode_sosmed_norm', '!=', '')
-            ->distinct()->orderBy('kode_sosmed_norm')->pluck('kode_sosmed_norm');
+            ->distinct()->pluck('kode_sosmed_norm')
+            ->sort(SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
         $senderOptions = (clone $scopedMeta)->whereNotNull('sender_display')->where('sender_display', '!=', '')
             ->distinct()->orderBy('sender_display')->pluck('sender_display');
+
+        $defaultSosmedRange = collect(range(1, 30))->map(fn (int $n): string => "SOSMED {$n}");
 
         $adminKodeList = User::query()
             ->whereNotNull('kode_sosmed_norm')
             ->where('kode_sosmed_norm', '!=', '')
             ->distinct()
-            ->orderBy('kode_sosmed_norm')
             ->pluck('kode_sosmed_norm')
             ->merge($kodeSosmedOptions)
+            ->merge($defaultSosmedRange)
+            ->map(fn ($v): string => trim((string) $v))
+            ->filter(fn (string $v): bool => $v !== '')
             ->unique()
-            ->sort()
+            ->sort(SORT_NATURAL | SORT_FLAG_CASE)
             ->values();
 
         return view('crm.index', [

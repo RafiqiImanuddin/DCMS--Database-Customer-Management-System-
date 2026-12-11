@@ -150,17 +150,14 @@
         <form id="crm-bulk-assign-form" method="POST" action="{{ route('crm.bulk_assign') }}" class="mt-3 pt-3 border-t border-slate-100 hidden flex-wrap items-center gap-2.5">
             @csrf
             <span class="text-xs font-bold text-indigo-700"><span id="crm-selected-count">0</span> baris dipilih:</span>
-            <input type="text" name="kode_sosmed" required list="crm-kode-sosmed-list" placeholder="Pilih Kode Admin Sosmed (mis. SOSMED 17)" class="dcms-input py-1.5 px-3 text-xs w-64 font-mono">
+            <select name="kode_sosmed" required class="dcms-input py-1.5 px-3 text-xs w-60 font-semibold">
+                <option value="">-- Pilih Kode Admin Sosmed --</option>
+                @foreach ($adminKodeList as $kode)
+                    <option value="{{ $kode }}">{{ $kode }}</option>
+                @endforeach
+            </select>
             <button type="submit" class="rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 transition cursor-pointer">Tetapkan ke Admin</button>
         </form>
-        <datalist id="crm-kode-sosmed-list">
-            @foreach ($adminKodeList as $kode)
-                <option value="{{ $kode }}"></option>
-            @endforeach
-            @for ($i = 1; $i <= 30; $i++)
-                <option value="SOSMED {{ $i }}"></option>
-            @endfor
-        </datalist>
     @endif
 </div>
 
@@ -401,7 +398,12 @@
             @if ($isManagerScope)
                 <div>
                     <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Assign Kode Admin Sosmed</label>
-                    <input type="text" id="crm-modal-kode-sosmed" list="crm-kode-sosmed-list" placeholder="Contoh: SOSMED 17" class="dcms-input py-2 px-3 text-xs font-mono">
+                    <select id="crm-modal-kode-sosmed" class="dcms-input py-2 px-3 text-xs font-semibold">
+                        <option value="">-- Belum Diatur --</option>
+                        @foreach ($adminKodeList as $kode)
+                            <option value="{{ $kode }}">{{ $kode }}</option>
+                        @endforeach
+                    </select>
                 </div>
             @endif
         </div>
@@ -425,7 +427,16 @@ function openCrmEditModal(data) {
     document.getElementById('crm-modal-ar').value = data.report_ar || '';
     document.getElementById('crm-modal-lose-reason').value = data.lose_reason || '';
     const kodeEl = document.getElementById('crm-modal-kode-sosmed');
-    if (kodeEl) kodeEl.value = data.kode_sosmed || '';
+    if (kodeEl) {
+        const val = data.kode_sosmed || '';
+        if (val !== '' && !Array.from(kodeEl.options).some(opt => opt.value === val)) {
+            const extraOpt = document.createElement('option');
+            extraOpt.value = val;
+            extraOpt.textContent = val;
+            kodeEl.appendChild(extraOpt);
+        }
+        kodeEl.value = val;
+    }
 
     modal.classList.remove('hidden');
     modal.classList.add('flex');
