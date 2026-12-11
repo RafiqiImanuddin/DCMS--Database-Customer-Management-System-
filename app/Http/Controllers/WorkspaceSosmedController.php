@@ -649,6 +649,57 @@ class WorkspaceSosmedController extends Controller
         ]);
     }
 
+    /**
+     * Ambil status terakhir dan pengaturan sinkronisasi Google Sheet Data Keep.
+     */
+    public function googleSheetKeepStatus(\App\Services\GoogleSheetKeepSyncService $service): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            ...$service->getStatus(),
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    }
+
+    /**
+     * Jalankan Smart Sync / Import langsung dari Google Spreadsheet (Sheet DATA KEEP).
+     */
+    public function importKeepGoogleSheet(Request $request, \App\Services\GoogleSheetKeepSyncService $service): JsonResponse
+    {
+        if (! auth()->check() || auth()->user()->isGuest()) {
+            return response()->json(['success' => false, 'message' => 'Akses ditolak untuk akun tamu (Guest).'], 403);
+        }
+
+        $validated = $request->validate([
+            'url' => ['nullable', 'string', 'max:500'],
+            'scope' => ['nullable', 'in:latest,all,periode'],
+            'periode' => ['nullable', 'string', 'max:50'],
+            'auto_sync' => ['nullable'],
+        ]);
+
+        $rawUrl = trim((string) ($validated['url'] ?? ''));
+        if ($rawUrl !== '' && ! preg_match('#^https://docs\.google\.com/spreadsheets/d/[a-zA-Z0-9-_]+#', $rawUrl)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'URL harus berupa tautan Google Spreadsheet yang valid (https://docs.google.com/spreadsheets/d/...).',
+            ], 422);
+        }
+
+        if ($request->has('auto_sync')) {
+            $autoSync = filter_var($request->input('auto_sync'), FILTER_VALIDATE_BOOLEAN);
+            Setting::set(\App\Services\GoogleSheetKeepSyncService::SETTING_AUTO_SYNC_KEY, $autoSync ? '1' : '0');
+        }
+
+        @set_time_limit(180);
+        $result = $service->sync([
+            'url' => $rawUrl !== '' ? $rawUrl : null,
+            'scope' => $validated['scope'] ?? 'latest',
+            'periode' => $validated['periode'] ?? '',
+            'trigger' => 'ui_manual',
+        ]);
+
+        return response()->json($result, $result['success'] ? 200 : 422);
+    }
+
     public function chatAi(Request $request): JsonResponse
     {
         $prompt = $request->input('prompt', '');

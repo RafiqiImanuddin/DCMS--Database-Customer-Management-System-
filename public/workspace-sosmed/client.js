@@ -2714,6 +2714,124 @@ window.addEventListener('dcms:keep-synced', async (e) => {
   }
 });
 
+async function openGoogleSheetKeepSyncModal() {
+  const modal = document.getElementById('googleSheetKeepSyncModal');
+  if (!modal) return;
+  const resultBox = document.getElementById('gsKeepSyncResultBox');
+  if (resultBox) {
+    resultBox.classList.add('hidden');
+    resultBox.textContent = '';
+  }
+  modal.style.display = 'flex';
+
+  const statusBox = document.getElementById('gsKeepLastSyncBox');
+  if (statusBox) {
+    statusBox.innerHTML = 'Memuat status sinkronisasi terakhir...';
+  }
+
+  try {
+    const res = await fetch('/api/sosmed-keeps/google-sheet-status?t=' + Date.now(), {
+      headers: { 'Accept': 'application/json' },
+      cache: 'no-store'
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const urlInput = document.getElementById('gsKeepUrlInput');
+      const autoToggle = document.getElementById('gsKeepAutoSyncToggle');
+      if (urlInput && json.url) urlInput.value = json.url;
+      if (autoToggle && typeof json.auto_sync === 'boolean') autoToggle.checked = json.auto_sync;
+      if (statusBox) {
+        const s = json.last_summary;
+        if (s && s.synced_at_formatted) {
+          statusBox.innerHTML = `<div class="font-bold text-slate-800">Sync Terakhir: ${escapeHtml(s.synced_at_formatted)} (${escapeHtml(s.trigger || 'manual')})</div><div class="mt-0.5 text-[10px] text-slate-500">${escapeHtml(s.message || '')}</div>`;
+        } else {
+          statusBox.innerHTML = '<span class="text-slate-500">Belum ada riwayat Smart Sync Google Sheet dari panel ini.</span>';
+        }
+      }
+    }
+  } catch (e) {
+    if (statusBox) statusBox.innerHTML = '<span class="text-slate-500">Siap menjalankan sinkronisasi manual.</span>';
+  }
+}
+window.openGoogleSheetKeepSyncModal = openGoogleSheetKeepSyncModal;
+
+function closeGoogleSheetKeepSyncModal() {
+  const modal = document.getElementById('googleSheetKeepSyncModal');
+  if (modal) modal.style.display = 'none';
+}
+window.closeGoogleSheetKeepSyncModal = closeGoogleSheetKeepSyncModal;
+
+async function executeGoogleSheetKeepSync() {
+  const btn = document.getElementById('btnRunGoogleSheetKeepSync');
+  const label = document.getElementById('btnRunGoogleSheetKeepSyncLabel');
+  const urlInput = document.getElementById('gsKeepUrlInput');
+  const scopeSelect = document.getElementById('gsKeepScopeSelect');
+  const autoToggle = document.getElementById('gsKeepAutoSyncToggle');
+  const resultBox = document.getElementById('gsKeepSyncResultBox');
+  const statusBox = document.getElementById('gsKeepLastSyncBox');
+
+  if (btn) btn.disabled = true;
+  if (label) label.textContent = 'Menyinkronkan Sheet...';
+  if (resultBox) resultBox.classList.add('hidden');
+
+  try {
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    const res = await fetch('/api/sosmed-keeps/import-google-sheet', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': csrf
+      },
+      body: JSON.stringify({
+        url: urlInput ? urlInput.value.trim() : '',
+        scope: scopeSelect ? scopeSelect.value : 'latest',
+        auto_sync: autoToggle ? autoToggle.checked : true
+      })
+    });
+
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      throw new Error(json.message || 'Gagal melakukan sinkronisasi Google Sheet.');
+    }
+
+    if (resultBox) {
+      resultBox.className = 'rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800';
+      resultBox.textContent = json.message || 'Smart Sync berhasil!';
+      resultBox.classList.remove('hidden');
+    }
+
+    if (statusBox && json.synced_at_formatted) {
+      statusBox.innerHTML = `<div class="font-bold text-slate-800">Sync Terakhir: ${escapeHtml(json.synced_at_formatted)} (manual)</div><div class="mt-0.5 text-[10px] text-slate-500">${escapeHtml(json.message || '')}</div>`;
+    }
+
+    await loadKeepData();
+    if (typeof populateKeepPeriodeDropdown === 'function') populateKeepPeriodeDropdown();
+    if (typeof populateKeepSosmedDropdown === 'function') populateKeepSosmedDropdown();
+    if (typeof populateAuditPeriodeDropdown === 'function') populateAuditPeriodeDropdown();
+    if (typeof populateTab10PeriodeDropdown === 'function') populateTab10PeriodeDropdown();
+    applyKeepFilters();
+
+    if (typeof window.showDcmsToast === 'function') {
+      window.showDcmsToast({
+        title: 'Sync Sheet Data Keep Selesai',
+        message: json.message,
+        type: 'success'
+      });
+    }
+  } catch (err) {
+    if (resultBox) {
+      resultBox.className = 'rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700';
+      resultBox.textContent = err.message || 'Gagal sinkronisasi.';
+      resultBox.classList.remove('hidden');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+    if (label) label.textContent = 'Mulai Sync Sekarang';
+  }
+}
+window.executeGoogleSheetKeepSync = executeGoogleSheetKeepSync;
+
 const KEEP_MONTH_WEIGHTS = {
   'januari': 1, 'jan': 1,
   'februari': 2, 'feb': 2,

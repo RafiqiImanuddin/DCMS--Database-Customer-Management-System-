@@ -14,3 +14,9 @@ Schedule::command('keep:send-auto-fu-h1')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/keep_auto_fu_h1.log'));
 
+// Smart Sync berkala Data Keep Google Spreadsheet (periode terbaru / bulan berjalan)
+Schedule::command('keep:sync-google-sheet --latest-only')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/keep_sheet_sync.log'));
+

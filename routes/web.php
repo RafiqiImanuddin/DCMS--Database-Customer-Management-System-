@@ -202,6 +202,8 @@ Route::prefix('api')->group(function () {
     Route::match(['get', 'post'], '/fonnte-webhook', [\App\Http\Controllers\Api\SosmedKeepWebhookController::class, 'handle'])->name('api.fonnte_webhook');
     Route::get('/sosmed-keeps', [\App\Http\Controllers\Api\SosmedKeepWebhookController::class, 'getKeeps'])->name('api.sosmed.get_keeps');
     Route::get('/sosmed-keeps/latest', [\App\Http\Controllers\Api\SosmedKeepWebhookController::class, 'getLatestKeeps'])->name('api.sosmed.get_latest_keeps');
+    Route::get('/sosmed-keeps/google-sheet-status', [WorkspaceSosmedController::class, 'googleSheetKeepStatus'])->name('api.sosmed.google_sheet_status');
+    Route::post('/sosmed-keeps/import-google-sheet', [WorkspaceSosmedController::class, 'importKeepGoogleSheet'])->name('api.sosmed.import_google_sheet');
     Route::post('/chat-ai', [WorkspaceSosmedController::class, 'chatAi'])->name('api.sosmed.chat_ai');
     Route::post('/watzap-send', [WorkspaceSosmedController::class, 'watzapSend'])->name('api.sosmed.watzap_send');
     Route::post('/watzap-subscribe', [WorkspaceSosmedController::class, 'watzapSubscribe'])->name('api.sosmed.watzap_subscribe');
@@ -250,7 +252,11 @@ Route::get('/system/migrate', function (\Illuminate\Http\Request $request) {
             $actionOutput = \Illuminate\Support\Facades\Artisan::output();
         } elseif ($action === 'sync-google-sheet') {
             $actionTitle = 'SINKRONISASI DATA KEEP DARI GOOGLE SPREADSHEET';
-            \Illuminate\Support\Facades\Artisan::call('keep:sync-google-sheet', ['--truncate' => true]);
+            $args = ['--latest-only' => $request->query('scope') === 'latest'];
+            if ($request->boolean('truncate')) {
+                $args['--truncate'] = true;
+            }
+            \Illuminate\Support\Facades\Artisan::call('keep:sync-google-sheet', $args);
             $actionOutput = \Illuminate\Support\Facades\Artisan::output();
         } elseif ($action === 'export-core') {
             $actionTitle = 'EKSPOR CORE DATABASE SQL & DATA KEEP';
@@ -390,6 +396,13 @@ Route::get('/system/cron-run', function (\Illuminate\Http\Request $request) {
             @apache_setenv('no-gzip', '1');
         }
 
+        $sheetSyncSummary = null;
+        try {
+            $sheetSyncSummary = app(\App\Services\GoogleSheetKeepSyncService::class)->runScheduledAutoSyncIfDue(15);
+        } catch (\Throwable $sheetErr) {
+            \Illuminate\Support\Facades\Log::warning('Scheduled Google Sheet Keep sync error: ' . $sheetErr->getMessage());
+        }
+
         $limit = max(1, min(20, (int) $request->query('limit', 5)));
         \Illuminate\Support\Facades\Artisan::call('keep:send-auto-fu-h1', [
             '--limit' => $limit,
@@ -400,6 +413,7 @@ Route::get('/system/cron-run', function (\Illuminate\Http\Request $request) {
             'success' => true,
             'message' => 'Cron Auto Follow-Up H+1 berhasil dijalankan.',
             'time' => now()->toDateTimeString(),
+            'sheet_sync' => $sheetSyncSummary,
             'output' => $output,
         ])->header('X-Accel-Buffering', 'no');
     } catch (\Throwable $e) {
