@@ -85,6 +85,18 @@ class BroadcastService
                 return $report;
             }
 
+            if ($userId) {
+                $senderActor = \App\Models\User::find($userId);
+                if ($senderActor && ! $targetDevice->isUsableForBroadcastBy($senderActor)) {
+                    $report->update([
+                        'status' => 'logged',
+                        'provider_response' => "Akses ditolak: Nomor pengirim \"{$targetDevice->label}\" dimiliki admin lain.",
+                    ]);
+
+                    return $report;
+                }
+            }
+
             if ($targetDevice->effectiveUrl() === '') {
                 $report->update([
                     'status' => 'logged',
@@ -94,7 +106,8 @@ class BroadcastService
                 return $report;
             }
         } elseif ($isRotate) {
-            $activeDevices = $this->watzap->getBroadcastDevices()
+            $senderActor = $userId ? \App\Models\User::find($userId) : null;
+            $activeDevices = $this->watzap->getBroadcastDevices($senderActor)
                 ->where('is_active', true)
                 ->filter(fn (BroadcastDevice $d): bool => $d->effectiveUrl() !== '')
                 ->values();

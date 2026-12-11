@@ -59,7 +59,7 @@ class LeadCustomerController extends Controller
                 'online' => ! empty($broadcastStatus['online']),
                 'phone' => $broadcastStatus['phone'] ?? null,
             ],
-            'broadcastDevices' => $watzap->getBroadcastDevices(),
+            'broadcastDevices' => $watzap->getBroadcastDevices($request->user()),
         ]);
     }
 

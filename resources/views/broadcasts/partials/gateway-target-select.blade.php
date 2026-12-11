@@ -49,8 +49,10 @@
             </option>
         @endif
 
-        <option value="default" @selected($selectedGwTarget === 'default')>
-            QR 1 — Gateway Utama ({{ $primaryPhoneLabel }})@if(isset($primaryGateway['online'])) {{ ! empty($primaryGateway['online']) ? '• Online' : '• Offline' }}@endif
-        </option>
+        @if(!auth()->check() || auth()->user()->canViewAllOperationalData() || $activeBroadcastDevices->isEmpty())
+            <option value="default" @selected($selectedGwTarget === 'default')>
+                QR 1 — Gateway Utama ({{ $primaryPhoneLabel }})@if(isset($primaryGateway['online'])) {{ ! empty($primaryGateway['online']) ? '• Online' : '• Offline' }}@endif
+            </option>
+        @endif
     </select>
 </div>

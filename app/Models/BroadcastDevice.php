@@ -4,9 +4,14 @@ namespace App\Models;
 
 use App\Services\WatzapService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Schema;
 
 #[Fillable([
+    'user_id',
+    'kode_sosmed_norm',
     'label',
     'session_key',
     'server_url',
@@ -25,6 +30,73 @@ class BroadcastDevice extends Model
             'connected_at' => 'datetime',
             'is_active' => 'boolean',
         ];
+    }
+
+    public function owner(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+
+    /**
+     * Scope perangkat broadcast yang dimiliki akun user tertentu (Superadmin/Manager melihat semua).
+     */
+    public function scopeOwnedBy(Builder $query, ?User $user): Builder
+    {
+        if (! $user || $user->canViewAllOperationalData()) {
+            return $query;
+        }
+
+        if (! Schema::hasColumn($this->getTable(), 'user_id')) {
+            return $query;
+        }
+
+        $userNorm = $user->normalizedKodeSosmed();
+
+        return $query->where(function (Builder $q) use ($user, $userNorm): void {
+            $q->where('user_id', $user->id);
+            if ($userNorm !== '' && Schema::hasColumn($this->getTable(), 'kode_sosmed_norm')) {
+                $q->orWhere('kode_sosmed_norm', $userNorm);
+            }
+        });
+    }
+
+    /**
+     * Cek apakah user berhak mengelola (QR, reset, edit label, hapus) perangkat ini.
+     */
+    public function isManageableBy(?User $user): bool
+    {
+        if (! $user || $user->isGuest()) {
+            return false;
+        }
+
+        if ($user->isSuperAdmin() || $user->isManager()) {
+            return true;
+        }
+
+        if ($this->user_id !== null && (int) $this->user_id === (int) $user->id) {
+            return true;
+        }
+
+        $userNorm = $user->normalizedKodeSosmed();
+
+        return $userNorm !== '' && $this->kode_sosmed_norm !== null && $this->kode_sosmed_norm === $userNorm;
+    }
+
+    /**
+     * Cek apakah user berhak memakai perangkat ini untuk mengirim broadcast.
+     */
+    public function isUsableForBroadcastBy(?User $user): bool
+    {
+        if (! $user || $user->isGuest()) {
+            return false;
+        }
+
+        if ($user->canViewAllOperationalData() || $this->isManageableBy($user)) {
+            return true;
+        }
+
+        // Perangkat global/shared tanpa pemilik khusus boleh dipakai fallback oleh admin bila diaktifkan
+        return $this->user_id === null && ($this->kode_sosmed_norm === null || $this->kode_sosmed_norm === '');
     }
 
     public function effectiveUrl(?WatzapService $watzap = null): string

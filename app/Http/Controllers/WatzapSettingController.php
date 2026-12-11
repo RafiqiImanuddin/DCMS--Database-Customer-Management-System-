@@ -4,10 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\BroadcastDevice;
 use App\Models\Setting;
+use App\Models\User;
 use App\Services\WatzapService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
@@ -18,38 +20,54 @@ class WatzapSettingController extends Controller
      */
     public function index(Request $request, WatzapService $watzap): View
     {
-        abort_unless($request->user()->canAccessFeature('watzap_settings'), 403, 'Akses terbatas: Fitur Setup WhatsApp Gateway tidak diaktifkan untuk akun Anda.');
+        $user = $request->user();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->canAccessFeature('watzap_settings') || $user->canAccessFeature('broadcasts_create')),
+            403,
+            'Akses terbatas: Fitur Setup WhatsApp Gateway tidak diaktifkan untuk akun Anda.'
+        );
 
-        $isSuperAdmin = $request->user()->isSuperAdmin();
+        $isSuperAdmin = $user->isSuperAdmin();
+        $isManagerScope = $user->canViewAllOperationalData();
 
         // Kredensial Baileys Gateway Utama (Internal, Format Keep, Auto-FU H+1, Inbox)
         $baileysBotEnabled = $watzap->isBaileysEnabled();
-        $baileysBotUrl = $watzap->getBaileysUrl();
-        $baileysBotApiKey = $watzap->getBaileysApiKey();
-        $baileysStatus = $watzap->getBaileysStatus(forceFresh: true);
-        $baileysAuthSavedAt = Setting::get('baileys_auth_saved_at');
-        $baileysHasSavedSession = ! empty(Setting::get('baileys_auth_session'));
+        $baileysBotUrl = $isSuperAdmin ? $watzap->getBaileysUrl() : '';
+        $baileysBotApiKey = $isSuperAdmin ? $watzap->getBaileysApiKey() : '';
+        $baileysStatus = $isManagerScope ? $watzap->getBaileysStatus(forceFresh: true) : ['online' => false, 'status' => 'HIDDEN'];
+        $baileysAuthSavedAt = $isSuperAdmin ? Setting::get('baileys_auth_saved_at') : null;
+        $baileysHasSavedSession = $isSuperAdmin ? ! empty(Setting::get('baileys_auth_session')) : false;
 
         // Kredensial Baileys Broadcast Bot (Khusus WA Broadcast Activity Outbound)
         $baileysBroadcastEnabled = $watzap->isBaileysBroadcastEnabled();
         $baileysBroadcastUrl = $watzap->getBaileysBroadcastUrl();
-        $baileysBroadcastApiKey = $watzap->getBaileysBroadcastApiKey();
-        $baileysBroadcastStatus = $watzap->getBaileysBroadcastStatus(forceFresh: true);
-        $baileysBroadcastAuthSavedAt = Setting::get('baileys_broadcast_auth_saved_at');
-        $baileysBroadcastHasSavedSession = ! empty(Setting::get('baileys_broadcast_auth_session'));
+        $baileysBroadcastApiKey = $isSuperAdmin ? $watzap->getBaileysBroadcastApiKey() : '';
+        $baileysBroadcastStatus = $isManagerScope ? $watzap->getBaileysBroadcastStatus(forceFresh: true) : ['online' => false, 'status' => 'HIDDEN'];
+        $baileysBroadcastAuthSavedAt = $isSuperAdmin ? Setting::get('baileys_broadcast_auth_saved_at') : null;
+        $baileysBroadcastHasSavedSession = $isSuperAdmin ? ! empty(Setting::get('baileys_broadcast_auth_session')) : false;
 
-        $broadcastDevices = $watzap->getBroadcastDevices();
+        $broadcastDevices = $watzap->getBroadcastDevices($user, onlyOwnedForAdmin: true);
         foreach ($broadcastDevices as $device) {
-            if ($device->session_key === 'broadcast') {
+            if ($device->session_key === 'broadcast' && $isManagerScope) {
                 $device->syncStatus($baileysBroadcastStatus);
             } else {
                 $watzap->getBroadcastDeviceStatus($device);
             }
         }
 
-        if ($request->user()->isGuest()) {
+        if ($user->isGuest()) {
             $baileysBotApiKey = $baileysBotApiKey ? '********' : '';
             $baileysBroadcastApiKey = $baileysBroadcastApiKey ? '********' : '';
+        }
+
+        $canManageOwnDevices = ! $user->isGuest() && ($isSuperAdmin || $user->canAccessFeature('watzap_settings') || $user->canAccessFeature('broadcasts_create'));
+        $adminUsers = collect();
+        if ($isSuperAdmin || $user->isManager()) {
+            $adminUsers = User::query()
+                ->whereIn('role', ['superadmin', 'manager', 'admin', 'user'])
+                ->orderBy('kode_sosmed_norm')
+                ->orderBy('name')
+                ->get(['id', 'name', 'username', 'role', 'kode_sosmed_norm']);
         }
 
         return view('settings.watzap', [
@@ -67,6 +85,10 @@ class WatzapSettingController extends Controller
             'baileysBroadcastHasSavedSession' => $baileysBroadcastHasSavedSession,
             'broadcastDevices' => $broadcastDevices,
             'isSuperAdmin' => $isSuperAdmin,
+            'isManagerScope' => $isManagerScope,
+            'canManageOwnDevices' => $canManageOwnDevices,
+            'userKodeSosmed' => $user->normalizedKodeSosmed(),
+            'adminUsers' => $adminUsers,
         ]);
     }
 
@@ -121,7 +143,8 @@ class WatzapSettingController extends Controller
      */
     public function testSend(Request $request, WatzapService $watzap): RedirectResponse
     {
-        abort_unless($request->user()->isSuperAdmin(), 403, 'Akses terbatas.');
+        $user = $request->user();
+        abort_if(! $user || $user->isGuest() || (! $user->isSuperAdmin() && ! $user->canAccessFeature('watzap_settings') && ! $user->canAccessFeature('broadcasts_create')), 403, 'Akses terbatas.');
 
         $validated = $request->validate([
             'phone' => ['required', 'string', 'min:9', 'max:25'],
@@ -133,8 +156,10 @@ class WatzapSettingController extends Controller
         if (str_starts_with($target, 'device:')) {
             $deviceId = (int) substr($target, 7);
             $device = BroadcastDevice::findOrFail($deviceId);
+            abort_unless($device->isUsableForBroadcastBy($user), 403, 'Akses ditolak: Nomor pengirim ini bukan milik Anda.');
             $res = $watzap->sendViaBroadcastDevice($device, $validated['phone'], $validated['message']);
         } else {
+            abort_unless($user->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat menguji kirim lewat Gateway Utama.');
             $useBroadcastBot = $target === 'broadcast';
             $res = $watzap->sendOmnichannel($validated['phone'], $validated['message'], null, null, null, null, $useBroadcastBot);
         }
@@ -190,24 +215,30 @@ class WatzapSettingController extends Controller
     }
 
     /**
-     * Tambah nomor perangkat WhatsApp Broadcast baru (multi-sesi).
+     * Tambah nomor perangkat WhatsApp Broadcast baru (multi-sesi per Admin atau Global).
      */
     public function storeDevice(Request $request, WatzapService $watzap): JsonResponse
     {
-        abort_unless($request->user()->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat menambah nomor.');
+        $user = $request->user();
+        abort_if(
+            ! $user || $user->isGuest() || (! $user->isSuperAdmin() && ! $user->canAccessFeature('watzap_settings') && ! $user->canAccessFeature('broadcasts_create')),
+            403,
+            'Anda tidak memiliki izin menambah nomor WhatsApp Broadcast.'
+        );
 
         $validated = $request->validate([
             'label' => ['required', 'string', 'max:100'],
             'server_url' => ['nullable', 'url', 'max:255'],
             'api_key' => ['nullable', 'string', 'max:255'],
+            'owner_user_id' => ['nullable', 'integer', 'exists:users,id'],
         ]);
 
         $defaultUrl = $watzap->getBaileysBroadcastUrl() ?: $watzap->getBaileysUrl();
-        $customUrl = trim((string) ($validated['server_url'] ?? ''));
+        $customUrl = $user->isSuperAdmin() ? trim((string) ($validated['server_url'] ?? '')) : '';
         if ($defaultUrl === '' && $customUrl === '') {
             return response()->json([
                 'success' => false,
-                'message' => 'URL Server Baileys Broadcast belum dikonfigurasi. Isi Konfigurasi Server Gateway atau masukkan Server URL khusus.',
+                'message' => 'URL Server Baileys Broadcast belum dikonfigurasi oleh Superadmin. Hubungi Superadmin untuk mengatur Konfigurasi Server Gateway terlebih dahulu.',
             ], 422);
         }
 
@@ -216,14 +247,42 @@ class WatzapSettingController extends Controller
             $sessionKey = 'bc_' . Str::lower(Str::random(8));
         }
 
-        $device = BroadcastDevice::create([
+        // Tentukan kepemilikan perangkat:
+        // - Superadmin/Manager dapat menetapkan owner_user_id secara eksplisit (atau kosong untuk Global)
+        // - Admin/Staff selalu otomatis terikat ke akun & kode_sosmed miliknya sendiri
+        $ownerId = null;
+        $ownerKodeNorm = null;
+        if ($user->isSuperAdmin() || $user->isManager()) {
+            if (! empty($validated['owner_user_id'])) {
+                $ownerUser = User::find((int) $validated['owner_user_id']);
+                if ($ownerUser) {
+                    $ownerId = $ownerUser->id;
+                    $norm = $ownerUser->normalizedKodeSosmed();
+                    $ownerKodeNorm = $norm !== '' ? $norm : null;
+                }
+            }
+        } else {
+            $ownerId = $user->id;
+            $norm = $user->normalizedKodeSosmed();
+            $ownerKodeNorm = $norm !== '' ? $norm : null;
+        }
+
+        $createData = [
             'label' => trim($validated['label']),
             'session_key' => $sessionKey,
             'server_url' => $customUrl !== '' && rtrim($customUrl, '/') !== $defaultUrl ? rtrim($customUrl, '/') : null,
-            'api_key' => trim((string) ($validated['api_key'] ?? '')) ?: null,
+            'api_key' => $user->isSuperAdmin() ? (trim((string) ($validated['api_key'] ?? '')) ?: null) : null,
             'status' => 'disconnected',
             'is_active' => true,
-        ]);
+        ];
+        if (Schema::hasColumn('broadcast_devices', 'user_id')) {
+            $createData['user_id'] = $ownerId;
+        }
+        if (Schema::hasColumn('broadcast_devices', 'kode_sosmed_norm')) {
+            $createData['kode_sosmed_norm'] = $ownerKodeNorm;
+        }
+
+        $device = BroadcastDevice::create($createData);
 
         Setting::set('baileys_broadcast_enabled', '1');
         $status = $watzap->getBroadcastDeviceStatus($device, forceFresh: true, initSocket: true);
@@ -236,24 +295,36 @@ class WatzapSettingController extends Controller
     }
 
     /**
-     * Perbarui nama/label perangkat Broadcast (inline edit seperti Watzap).
+     * Perbarui nama/label perangkat Broadcast (inline edit).
      */
     public function updateDevice(Request $request, BroadcastDevice $device): JsonResponse
     {
-        abort_unless($request->user()->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat mengubah perangkat.');
+        $user = $request->user();
+        abort_unless($device->isManageableBy($user), 403, 'Akses ditolak: Perangkat ini dimiliki admin lain.');
 
         $validated = $request->validate([
             'label' => ['required', 'string', 'max:100'],
             'server_url' => ['nullable', 'url', 'max:255'],
             'is_active' => ['nullable', 'boolean'],
+            'owner_user_id' => ['nullable', 'integer', 'exists:users,id'],
         ]);
 
         $updates = ['label' => trim($validated['label'])];
-        if (array_key_exists('server_url', $validated)) {
+        if ($user->isSuperAdmin() && array_key_exists('server_url', $validated)) {
             $updates['server_url'] = trim((string) ($validated['server_url'] ?? '')) ?: null;
         }
         if (array_key_exists('is_active', $validated)) {
             $updates['is_active'] = (bool) $validated['is_active'];
+        }
+        if (($user->isSuperAdmin() || $user->isManager()) && array_key_exists('owner_user_id', $validated) && Schema::hasColumn('broadcast_devices', 'user_id')) {
+            if (! empty($validated['owner_user_id'])) {
+                $owner = User::find((int) $validated['owner_user_id']);
+                $updates['user_id'] = $owner?->id;
+                $updates['kode_sosmed_norm'] = $owner ? ($owner->normalizedKodeSosmed() ?: null) : null;
+            } else {
+                $updates['user_id'] = null;
+                $updates['kode_sosmed_norm'] = null;
+            }
         }
 
         $device->update($updates);
@@ -270,7 +341,17 @@ class WatzapSettingController extends Controller
      */
     public function checkDevice(Request $request, BroadcastDevice $device, WatzapService $watzap): JsonResponse
     {
+        abort_unless(
+            $request->user() && ($device->isUsableForBroadcastBy($request->user()) || $request->user()->isManager()),
+            403,
+            'Akses ditolak.'
+        );
+
         $init = $request->boolean('init', false);
+        if ($init) {
+            abort_unless($device->isManageableBy($request->user()), 403, 'Hanya pemilik perangkat atau Superadmin yang dapat menginisialisasi QR perangkat ini.');
+        }
+
         $status = $watzap->getBroadcastDeviceStatus($device, forceFresh: true, initSocket: $init);
 
         return response()->json([
@@ -285,7 +366,7 @@ class WatzapSettingController extends Controller
      */
     public function pairDevice(Request $request, BroadcastDevice $device, WatzapService $watzap): JsonResponse
     {
-        abort_unless($request->user()->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat melakukan pairing.');
+        abort_unless($device->isManageableBy($request->user()), 403, 'Akses ditolak: Anda hanya dapat pairing perangkat milik Anda sendiri.');
 
         $validated = $request->validate([
             'phone' => ['required', 'string', 'min:9', 'max:25'],
@@ -301,7 +382,7 @@ class WatzapSettingController extends Controller
      */
     public function resetDevice(Request $request, BroadcastDevice $device, WatzapService $watzap): JsonResponse
     {
-        abort_unless($request->user()->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat mereset sesi.');
+        abort_unless($device->isManageableBy($request->user()), 403, 'Akses ditolak: Anda hanya dapat mereset perangkat milik Anda sendiri.');
 
         $res = $watzap->resetBroadcastDeviceSession($device, destroy: false);
 
@@ -313,7 +394,7 @@ class WatzapSettingController extends Controller
      */
     public function destroyDevice(Request $request, BroadcastDevice $device, WatzapService $watzap): JsonResponse
     {
-        abort_unless($request->user()->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat menghapus perangkat.');
+        abort_unless($device->isManageableBy($request->user()), 403, 'Akses ditolak: Anda hanya dapat menghapus perangkat milik Anda sendiri.');
 
         $watzap->resetBroadcastDeviceSession($device, destroy: true);
         $device->delete();

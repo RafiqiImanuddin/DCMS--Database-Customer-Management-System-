@@ -2,13 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Models\BroadcastDevice;
 use App\Models\CrossSelling;
 use App\Models\RepeatOrderPrediction;
+use App\Models\Setting;
 use App\Models\SosmedKeep;
 use App\Models\User;
 use App\Services\RepeatOrderPredictor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class MultiSessionSosmedScopeTest extends TestCase
@@ -301,5 +304,102 @@ class MultiSessionSosmedScopeTest extends TestCase
             ->get(route('predictions.index'))
             ->assertOk()
             ->assertSee('Customer D Unassigned');
+    }
+
+    public function test_each_admin_sosmed_has_isolated_broadcast_qr_devices_and_cannot_access_other_admins_devices(): void
+    {
+        Setting::set('baileys_broadcast_enabled', '1');
+        Setting::set('baileys_broadcast_url', 'https://bc-bot.example.com');
+        Setting::set('baileys_broadcast_api_key', 'secret-bc-key');
+
+        Http::fake([
+            '*' => Http::response([
+                'online' => false,
+                'status' => 'WAITING_QR',
+                'hasQR' => true,
+                'qr' => 'data:image/png;base64,FAKEQR',
+            ], 200),
+        ]);
+
+        $manager = User::factory()->create(['role' => 'manager']);
+        $admin5 = User::factory()->create([
+            'name' => 'Admin SOSMED 5',
+            'username' => 'sosmed 5',
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 5',
+            'kode_sosmed_norm' => 'SOSMED 5',
+        ]);
+        $admin17 = User::factory()->create([
+            'name' => 'Admin SOSMED 17',
+            'username' => 'sosmed 17',
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 17',
+            'kode_sosmed_norm' => 'SOSMED 17',
+        ]);
+
+        // Admin SOSMED 5 adds own broadcast QR device
+        $resAdd5 = $this->actingAs($admin5)->postJson(route('settings.watzap.devices.store'), [
+            'label' => 'WA SOSMED 5',
+        ]);
+        $resAdd5->assertOk()->assertJsonPath('success', true);
+        $dev5 = BroadcastDevice::where('label', 'WA SOSMED 5')->firstOrFail();
+        $this->assertSame($admin5->id, $dev5->user_id);
+        $this->assertSame('SOSMED 5', $dev5->kode_sosmed_norm);
+        $this->assertSame('data:image/png;base64,FAKEQR', $resAdd5->json('device.qr'));
+
+        // Admin SOSMED 17 adds own broadcast QR device
+        $resAdd17 = $this->actingAs($admin17)->postJson(route('settings.watzap.devices.store'), [
+            'label' => 'WA SOSMED 17',
+        ]);
+        $resAdd17->assertOk()->assertJsonPath('success', true);
+        $dev17 = BroadcastDevice::where('label', 'WA SOSMED 17')->firstOrFail();
+        $this->assertSame($admin17->id, $dev17->user_id);
+        $this->assertSame('SOSMED 17', $dev17->kode_sosmed_norm);
+
+        // Admin SOSMED 5 sees only WA SOSMED 5 in WhatsApp settings and NOT secret gateway config or WA SOSMED 17
+        $this->followingRedirects()
+            ->actingAs($admin5)
+            ->get(route('settings.watzap.index'))
+            ->assertOk()
+            ->assertSee('WhatsApp Broadcast Saya (SOSMED 5)')
+            ->assertSee('WA SOSMED 5')
+            ->assertDontSee('WA SOSMED 17')
+            ->assertDontSee('Konfigurasi Server Gateway');
+
+        // Admin SOSMED 5 sees only WA SOSMED 5 in Leads Customer sender dropdown
+        $this->followingRedirects()
+            ->actingAs($admin5)
+            ->get(route('leads.index'))
+            ->assertOk()
+            ->assertSee('WA SOSMED 5')
+            ->assertDontSee('WA SOSMED 17');
+
+        // Admin SOSMED 5 cannot manage (edit/pair/reset/delete) Admin SOSMED 17's device
+        $this->actingAs($admin5)->patchJson(route('settings.watzap.devices.update', $dev17), ['label' => 'Hacked'])->assertStatus(403);
+        $this->actingAs($admin5)->postJson(route('settings.watzap.devices.reset', $dev17))->assertStatus(403);
+        $this->actingAs($admin5)->deleteJson(route('settings.watzap.devices.destroy', $dev17))->assertStatus(403);
+
+        // Admin SOSMED 5 cannot tamper gateway_target to broadcast using Admin SOSMED 17's device
+        $pred5 = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'C-DEV5',
+            'customer_vendor_name' => 'Target Lima',
+            'no_hp_customer' => '6281555555505',
+            'kode_sosmed' => 'SOSMED 5',
+            'kode_sosmed_norm' => 'SOSMED 5',
+            'item_code' => 'GAD.SAM.A55',
+            'classification' => 'tinggi',
+        ]);
+        $this->actingAs($admin5)->post(route('broadcasts.store', $pred5), [
+            'message' => 'Promo A55',
+            'gateway_target' => 'device:' . $dev17->id,
+        ])->assertStatus(403);
+
+        // Manager sees both WA SOSMED 5 and WA SOSMED 17
+        $this->followingRedirects()
+            ->actingAs($manager)
+            ->get(route('settings.watzap.index'))
+            ->assertOk()
+            ->assertSee('WA SOSMED 5')
+            ->assertSee('WA SOSMED 17');
     }
 }

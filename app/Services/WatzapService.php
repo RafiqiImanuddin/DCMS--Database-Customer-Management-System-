@@ -237,11 +237,11 @@ class WatzapService
     }
 
     /**
-     * Daftar perangkat WhatsApp Broadcast multi-sesi (auto-seed perangkat utama bila belum ada).
+     * Daftar perangkat WhatsApp Broadcast multi-sesi (ter-scope per admin bila bukan Superadmin/Manager).
      *
      * @return Collection<int, BroadcastDevice>
      */
-    public function getBroadcastDevices(): Collection
+    public function getBroadcastDevices(?\App\Models\User $user = null, bool $onlyOwnedForAdmin = false): Collection
     {
         if (! Schema::hasTable('broadcast_devices')) {
             return collect();
@@ -263,7 +263,32 @@ class WatzapService
             ]);
         }
 
-        return BroadcastDevice::orderBy('id')->get();
+        $hasOwnerCols = Schema::hasColumn('broadcast_devices', 'user_id');
+
+        if (! $user || $user->canViewAllOperationalData() || ! $hasOwnerCols) {
+            return BroadcastDevice::query()
+                ->when($hasOwnerCols, fn ($q) => $q->with('owner:id,name,username,kode_sosmed_norm'))
+                ->orderBy('id')
+                ->get();
+        }
+
+        $owned = BroadcastDevice::query()
+            ->ownedBy($user)
+            ->orderBy('id')
+            ->get();
+
+        if ($onlyOwnedForAdmin || $owned->isNotEmpty()) {
+            return $owned;
+        }
+
+        // Fallback untuk Admin yang belum scan QR pribadi: pakai perangkat global tanpa pemilik khusus
+        return BroadcastDevice::query()
+            ->whereNull('user_id')
+            ->where(function ($q): void {
+                $q->whereNull('kode_sosmed_norm')->orWhere('kode_sosmed_norm', '');
+            })
+            ->orderBy('id')
+            ->get();
     }
 
     /**

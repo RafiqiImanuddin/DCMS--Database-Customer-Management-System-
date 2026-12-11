@@ -17,20 +17,24 @@
         </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
+        @if($isManagerScope)
         <a href="{{ \App\Support\RouteCipher::url('settings.baileys_logs.index') }}" class="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-bold text-teal-800 shadow-xs transition hover:bg-teal-100">
             <svg class="size-4 text-teal-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 7.5l3 2.25-3 2.25m4.5 0h3m-9 8.25h13.5A2.25 2.25 0 0021 18V6a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 6v12a2.25 2.25 0 002.25 2.25z"/></svg>
             <span>📜 Log Render Baileys</span>
         </a>
+        @endif
         @if($isSuperAdmin)
         <button type="button" id="btn-reset-session" onclick="resetBaileysSession()" class="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 shadow-xs transition hover:bg-rose-100">
-            <svg id="reset-icon" class="size-4 text-rose-600 transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            <svg id="reset-icon" class="size-4 text-rose-600 transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2.25 2.25 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
             <span id="reset-text">Reset Sesi / Scan Nomor Baru</span>
         </button>
         @endif
+        @if($isManagerScope)
         <button type="button" id="btn-manual-refresh" onclick="checkStatusBaileys(true)" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-50">
             <svg id="refresh-icon" class="size-4 text-emerald-600 transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
             <span id="refresh-text">Periksa Status</span>
         </button>
+        @endif
     </div>
 </div>
 
@@ -53,11 +57,18 @@
 </div>
 @endif
 
-@if(! $isSuperAdmin)
+@if(! $isManagerScope)
+<div class="mb-5 flex items-start gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 p-4 text-indigo-900 shadow-xs">
+    <svg class="mt-0.5 size-5 shrink-0 text-indigo-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    <div class="text-xs leading-relaxed">
+        <strong>WhatsApp Broadcast Pribadi ({{ $userKodeSosmed ?: auth()->user()->name }}):</strong> Klik <strong>+ Tambah Nomor</strong> lalu pindai QR Code nomor WhatsApp Anda sendiri. Nomor yang terhubung di sini akan otomatis muncul sebagai pengirim saat Anda melakukan broadcast di menu <em>Leads Customer</em> &amp; <em>Master Customer</em>.
+    </div>
+</div>
+@elseif(! $isSuperAdmin)
 <div class="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-800 shadow-xs">
     <svg class="mt-0.5 size-5 shrink-0 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
     <div class="text-xs leading-relaxed">
-        <strong>Mode Lihat:</strong> Anda sedang login sebagai Staff/Admin. Anda dapat melihat status kesiapan gateway WhatsApp di bawah. Pengaturan URL server & uji coba kirim pesan hanya dapat dilakukan oleh Superadmin.
+        <strong>Mode Manager / Lihat:</strong> Anda dapat melihat semua perangkat Broadcast lintas admin serta menghubungkan/mengelola nomor Broadcast. Perubahan URL Server &amp; API Key hanya dapat dilakukan oleh Superadmin.
     </div>
 </div>
 @endif
@@ -67,7 +78,8 @@
     <!-- KOLOM KIRI (7 SPAN): STATUS GATEWAY & LIVE QR CODE -->
     <!-- ========================================================================= -->
     <div class="space-y-6 lg:col-span-7">
-        <!-- CARD 1: STATUS PERANGKAT / DEVICE -->
+        @if($isManagerScope)
+        <!-- CARD 1: STATUS PERANGKAT / DEVICE (GATEWAY UTAMA) -->
         <section class="dcms-card p-6">
             <div class="flex items-center justify-between border-b border-slate-100 pb-4">
                 <div class="flex items-center gap-3">
@@ -215,8 +227,9 @@
                 </div>
             </div>
         </section>
+        @endif
 
-        <!-- CARD 2B: NOMOR WHATSAPP BROADCAST (MULTI-SESI ALA WATZAP) -->
+        <!-- CARD 2B: NOMOR WHATSAPP BROADCAST (MULTI-SESI PER ADMIN / GLOBAL) -->
         <section id="broadcast-devices-section" class="dcms-card p-6 border border-indigo-100">
             <div class="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
                 <div class="flex items-center gap-3">
@@ -224,8 +237,12 @@
                         <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>
                     </div>
                     <div>
-                        <h2 class="font-black text-slate-900">WhatsApp Broadcast (Multi-Sesi)</h2>
-                        <p class="text-xs text-slate-500">Tambah &amp; hubungkan banyak nomor pengirim broadcast sekaligus (mendukung rotasi otomatis)</p>
+                        <h2 class="font-black text-slate-900">
+                            {{ $isManagerScope ? 'WhatsApp Broadcast (Multi-Sesi)' : 'WhatsApp Broadcast Saya (' . ($userKodeSosmed ?: auth()->user()->name) . ')' }}
+                        </h2>
+                        <p class="text-xs text-slate-500">
+                            {{ $isManagerScope ? 'Kelola & hubungkan nomor pengirim broadcast global maupun per Admin Sosmed' : 'Scan QR WhatsApp Anda sendiri untuk aktivitas broadcast pribadi' }}
+                        </p>
                     </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
@@ -236,8 +253,8 @@
                         <span class="size-1.5 rounded-full {{ $connectedBcCount > 0 ? 'bg-emerald-500' : 'bg-slate-400' }}"></span>
                         {{ $connectedBcCount }} Terhubung / {{ $broadcastDevices->count() }} Nomor
                     </span>
-                    @if($isSuperAdmin)
-                        <button type="button" onclick="openAddBroadcastDeviceModal()" class="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-rose-500">
+                    @if($canManageOwnDevices)
+                        <button type="button" onclick="openAddBroadcastDeviceModal()" class="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-rose-500 cursor-pointer">
                             <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
                             + Tambah Nomor
                         </button>
@@ -247,7 +264,11 @@
 
             @if(empty($baileysBroadcastUrl) && $broadcastDevices->isEmpty())
                 <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                    <strong>URL Server Baileys Broadcast belum diisi.</strong> Masukkan URL service Render Baileys Broadcast di panel <em>Konfigurasi Server Gateway</em> sebelah kanan, lalu klik <strong>+ Tambah Nomor</strong> untuk menghubungkan nomor pengirim broadcast.
+                    @if($isSuperAdmin)
+                        <strong>URL Server Baileys Broadcast belum diisi.</strong> Masukkan URL service Render Baileys Broadcast di panel <em>Konfigurasi Server Gateway</em> sebelah kanan, lalu klik <strong>+ Tambah Nomor</strong> untuk menghubungkan nomor pengirim broadcast.
+                    @else
+                        <strong>Server Broadcast belum dikonfigurasi oleh Superadmin.</strong> Silakan hubungi Superadmin untuk mengisi URL Server Baileys Broadcast terlebih dahulu.
+                    @endif
                 </div>
             @else
                 <div class="mt-4 overflow-x-auto rounded-2xl border border-slate-200/80">
@@ -262,7 +283,10 @@
                         </thead>
                         <tbody id="broadcast-devices-tbody" class="divide-y divide-slate-100 bg-white">
                             @forelse($broadcastDevices as $device)
-                                @php $isOnline = $device->isConnected(); @endphp
+                                @php
+                                    $isOnline = $device->isConnected();
+                                    $canManageThis = $canManageOwnDevices && $device->isManageableBy(auth()->user());
+                                @endphp
                                 <tr id="bc-device-row-{{ $device->id }}" class="transition hover:bg-slate-50/80">
                                     <td class="px-4 py-3.5">
                                         <div class="flex items-center gap-3">
@@ -273,12 +297,23 @@
                                                 <div class="font-mono text-xs font-extrabold text-slate-900">
                                                     {{ $device->phone ? ('+' . $device->phone) : '(Belum Terhubung)' }}
                                                 </div>
-                                                <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+                                                <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                                                     <span id="bc-device-label-{{ $device->id }}" class="font-semibold text-slate-600 truncate max-w-[180px]">{{ $device->label }}</span>
-                                                    @if($isSuperAdmin)
-                                                        <button type="button" onclick="editBroadcastDeviceLabel({{ $device->id }}, '{{ addslashes($device->label) }}')" class="text-slate-400 hover:text-indigo-600" title="Ubah nama label">
+                                                    @if($canManageThis)
+                                                        <button type="button" onclick="editBroadcastDeviceLabel({{ $device->id }}, '{{ addslashes($device->label) }}')" class="text-slate-400 hover:text-indigo-600 cursor-pointer" title="Ubah nama label">
                                                             <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z"/></svg>
                                                         </button>
+                                                    @endif
+                                                    @if($isManagerScope)
+                                                        @if($device->kode_sosmed_norm || $device->owner)
+                                                            <span class="inline-flex items-center rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 font-mono text-[10px] font-bold text-indigo-700">
+                                                                {{ $device->kode_sosmed_norm ?: ($device->owner?->name ?? 'Admin') }}
+                                                            </span>
+                                                        @else
+                                                            <span class="inline-flex items-center rounded bg-slate-100 border border-slate-200 px-1.5 py-0.2 text-[10px] font-semibold text-slate-500">
+                                                                Global
+                                                            </span>
+                                                        @endif
                                                     @endif
                                                 </div>
                                             </div>
@@ -302,16 +337,16 @@
                                     </td>
                                     <td class="px-4 py-3.5 text-right whitespace-nowrap">
                                         <div class="inline-flex items-center gap-1.5">
-                                            @if(! $isOnline && $isSuperAdmin)
-                                                <button type="button" onclick="openDeviceQrModal({{ $device->id }}, '{{ addslashes($device->label) }}')" class="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-600 shadow-2xs hover:bg-rose-50 transition">
+                                            @if(! $isOnline && $canManageThis)
+                                                <button type="button" onclick="openDeviceQrModal({{ $device->id }}, '{{ addslashes($device->label) }}')" class="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-600 shadow-2xs hover:bg-rose-50 transition cursor-pointer">
                                                     <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z"/></svg>
                                                     Hubungkan
                                                 </button>
                                             @endif
-                                            <button type="button" onclick="refreshBroadcastDeviceRow({{ $device->id }})" class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50" title="Periksa Status">Cek</button>
-                                            @if($isSuperAdmin)
-                                                <button type="button" onclick="resetBroadcastDevice({{ $device->id }}, '{{ addslashes($device->label) }}')" class="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-700 hover:bg-amber-100" title="Putuskan / Reset Sesi">Reset</button>
-                                                <button type="button" onclick="deleteBroadcastDevice({{ $device->id }}, '{{ addslashes($device->label) }}')" class="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Hapus Nomor">
+                                            <button type="button" onclick="refreshBroadcastDeviceRow({{ $device->id }})" class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer" title="Periksa Status">Cek</button>
+                                            @if($canManageThis)
+                                                <button type="button" onclick="resetBroadcastDevice({{ $device->id }}, '{{ addslashes($device->label) }}')" class="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-700 hover:bg-amber-100 cursor-pointer" title="Putuskan / Reset Sesi">Reset</button>
+                                                <button type="button" onclick="deleteBroadcastDevice({{ $device->id }}, '{{ addslashes($device->label) }}')" class="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer" title="Hapus Nomor">
                                                     <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                                                 </button>
                                             @endif
@@ -321,7 +356,7 @@
                             @empty
                                 <tr>
                                     <td colspan="4" class="px-4 py-8 text-center text-slate-400">
-                                        Belum ada nomor broadcast terdaftar. Klik <strong>+ Tambah Nomor</strong> untuk menambahkan nomor pertama.
+                                        Belum ada nomor WhatsApp Broadcast Anda yang terdaftar. Klik <strong>+ Tambah Nomor</strong> lalu pindai QR Code untuk menghubungkan nomor Anda.
                                     </td>
                                 </tr>
                             @endforelse
@@ -357,13 +392,18 @@
                     <label for="test_target" class="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-700">
                         Kirim Melalui Gateway
                     </label>
-                    <select id="test_target" name="target" @disabled(! $isSuperAdmin) class="dcms-input text-xs">
-                        <option value="default" {{ old('target', 'default') === 'default' ? 'selected' : '' }}>QR 1 — Gateway Utama (Internal &amp; Keep)</option>
+                    <select id="test_target" name="target" @disabled(! $canManageOwnDevices) class="dcms-input text-xs">
+                        @if($isSuperAdmin)
+                            <option value="default" {{ old('target', 'default') === 'default' ? 'selected' : '' }}>QR 1 — Gateway Utama (Internal &amp; Keep)</option>
+                        @endif
                         @foreach($broadcastDevices as $device)
                             <option value="device:{{ $device->id }}" {{ old('target') === 'device:'.$device->id ? 'selected' : '' }}>
                                 Broadcast: {{ $device->label }} ({{ $device->phone ? '+'.$device->phone : 'Offline' }})
                             </option>
                         @endforeach
+                        @if(! $isSuperAdmin && $broadcastDevices->isEmpty())
+                            <option value="" disabled selected>Belum ada nomor WA Anda yang terhubung</option>
+                        @endif
                     </select>
                 </div>
 
@@ -377,7 +417,7 @@
                            required 
                            value="{{ old('phone') }}" 
                            placeholder="08xxxxxxxxxx atau 628xxxxxxxxxx" 
-                           @disabled(! $isSuperAdmin)
+                           @disabled(! $canManageOwnDevices)
                            class="dcms-input text-xs font-mono">
                     <p class="mt-1 text-[11px] text-slate-400">Masukkan nomor yang ingin menerima pesan tes.</p>
                 </div>
@@ -390,14 +430,14 @@
                               name="message" 
                               rows="3" 
                               required 
-                              @disabled(! $isSuperAdmin)
+                              @disabled(! $canManageOwnDevices)
                               placeholder="Halo! Ini adalah pesan uji coba dari One Gateway WhatsApp DCMS." 
                               class="dcms-input text-xs leading-relaxed">{{ old('message', 'Halo! Ini adalah pesan uji coba dari One Gateway WhatsApp DCMS.') }}</textarea>
                 </div>
 
                 <div class="pt-1">
                     <button type="submit" 
-                            @disabled(! $isSuperAdmin)
+                            @disabled(! $canManageOwnDevices || (! $isSuperAdmin && $broadcastDevices->isEmpty()))
                             class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50">
                         <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
                         <span>Kirim Pesan Uji Coba</span>
@@ -406,6 +446,7 @@
             </form>
         </section>
 
+        @if($isSuperAdmin)
         <!-- CARD 4: PENGATURAN SERVER BAILEYS (SUPERADMIN) -->
         <section class="dcms-card p-6">
             <div class="flex items-center gap-3 border-b border-slate-100 pb-4">
@@ -512,6 +553,7 @@
                 @endif
             </form>
         </section>
+        @endif
 
         <!-- CARD 5: INFORMASI INTEGRASI -->
         <section class="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-slate-700">
@@ -548,12 +590,17 @@ let broadcastOnlineState = {{ !empty($baileysBroadcastStatus['online']) ? 'true'
 
 function scheduleNextPolling() {
     if (pollingTimer) clearTimeout(pollingTimer);
+    const hasPrimaryCard = !!document.getElementById('qr-image');
     const hasBroadcastCard = !!document.getElementById('broadcast-qr-image');
-    const allConnected = primaryOnlineState && (!hasBroadcastCard || broadcastOnlineState);
+    if (!hasPrimaryCard && !hasBroadcastCard) return;
+
+    const allConnected = (!hasPrimaryCard || primaryOnlineState) && (!hasBroadcastCard || broadcastOnlineState);
     const intervalMs = allConnected ? 30000 : 5000;
     pollingTimer = setTimeout(async () => {
         if (document.visibilityState === 'visible') {
-            await checkStatusBaileys(false, 'default');
+            if (hasPrimaryCard) {
+                await checkStatusBaileys(false, 'default');
+            }
             if (hasBroadcastCard) {
                 await checkStatusBaileys(false, 'broadcast');
             }
@@ -741,7 +788,9 @@ document.addEventListener('DOMContentLoaded', () => {
 // Refresh saat tab browser kembali aktif
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-        checkStatusBaileys(true, 'default');
+        if (document.getElementById('qr-image')) {
+            checkStatusBaileys(true, 'default');
+        }
         if (activeDeviceModalId) {
             pollActiveDeviceQr();
         }
@@ -757,11 +806,15 @@ let deviceQrPollTimer = null;
 function openAddBroadcastDeviceModal() {
     const modal = document.getElementById('add-device-modal');
     if (!modal) return;
-    document.getElementById('add-device-label').value = '';
-    document.getElementById('add-device-server-url').value = '';
+    const labelEl = document.getElementById('add-device-label');
+    if (labelEl) labelEl.value = '';
+    const serverEl = document.getElementById('add-device-server-url');
+    if (serverEl) serverEl.value = '';
+    const ownerEl = document.getElementById('add-device-owner-id');
+    if (ownerEl) ownerEl.value = '';
     modal.style.display = 'flex';
     modal.classList.remove('hidden');
-    setTimeout(() => document.getElementById('add-device-label')?.focus(), 80);
+    setTimeout(() => labelEl?.focus(), 80);
 }
 
 function closeAddBroadcastDeviceModal() {
@@ -776,6 +829,7 @@ async function submitAddBroadcastDevice(e) {
     e.preventDefault();
     const label = (document.getElementById('add-device-label')?.value || '').trim();
     const serverUrl = (document.getElementById('add-device-server-url')?.value || '').trim();
+    const ownerUserId = (document.getElementById('add-device-owner-id')?.value || '').trim();
     const btn = document.getElementById('add-device-submit-btn');
     if (!label) {
         dcmsAlert('Masukkan nama label nomor broadcast terlebih dahulu.', { type: 'warning' });
@@ -791,7 +845,11 @@ async function submitAddBroadcastDevice(e) {
                 'Accept': 'application/json',
                 'X-CSRF-TOKEN': '{{ csrf_token() }}'
             },
-            body: JSON.stringify({ label, server_url: serverUrl || null })
+            body: JSON.stringify({
+                label,
+                server_url: serverUrl || null,
+                owner_user_id: ownerUserId ? parseInt(ownerUserId, 10) : null
+            })
         });
         const data = await res.json();
         if (!res.ok || !data.success) {
@@ -1056,13 +1114,28 @@ async function deleteBroadcastDevice(deviceId, label) {
         </div>
         <div>
             <label for="add-device-label" class="block text-xs font-bold text-slate-700 mb-1">Nama / Label Nomor <span class="text-rose-500">*</span></label>
-            <input type="text" id="add-device-label" required maxlength="100" placeholder="Contoh: Promo Sosmed 2 / Admin Cabang BJM" class="dcms-input text-xs">
+            <input type="text" id="add-device-label" required maxlength="100" placeholder="Contoh: {{ $userKodeSosmed ? 'WA ' . $userKodeSosmed : 'Promo Sosmed 2 / Admin BJM' }}" class="dcms-input text-xs">
         </div>
+        @if($isManagerScope && isset($adminUsers) && $adminUsers->isNotEmpty())
+        <div>
+            <label for="add-device-owner-id" class="block text-xs font-bold text-slate-700 mb-1">Pemilik Nomor <span class="font-normal text-slate-400">(opsional — kosongkan untuk Global)</span></label>
+            <select id="add-device-owner-id" class="dcms-input text-xs font-semibold">
+                <option value="">Global / Shared (Semua Admin)</option>
+                @foreach($adminUsers as $adm)
+                    <option value="{{ $adm->id }}">
+                        {{ $adm->kode_sosmed_norm ? $adm->kode_sosmed_norm . ' — ' : '' }}{{ $adm->name }} ({{ $adm->username ?: $adm->role }})
+                    </option>
+                @endforeach
+            </select>
+        </div>
+        @endif
+        @if($isSuperAdmin)
         <div>
             <label for="add-device-server-url" class="block text-xs font-bold text-slate-700 mb-1">Server Baileys URL <span class="font-normal text-slate-400">(opsional — kosongkan untuk pakai server default)</span></label>
             <input type="url" id="add-device-server-url" maxlength="255" placeholder="{{ $baileysBroadcastUrl ?: 'https://...' }}" class="dcms-input text-xs font-mono">
             <p class="mt-1 text-[10px] text-slate-400">Secara default berjalan sebagai sesi terpisah di server Render Broadcast utama.</p>
         </div>
+        @endif
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <button type="button" onclick="closeAddBroadcastDeviceModal()" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Batal</button>
             <button type="submit" id="add-device-submit-btn" class="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-rose-500">Simpan &amp; Scan QR</button>

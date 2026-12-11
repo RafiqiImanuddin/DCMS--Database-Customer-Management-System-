@@ -282,6 +282,7 @@ class BroadcastReportController extends Controller
         ]);
 
         $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
+        $this->ensureGatewayTargetAuthorized($request, $gatewayTarget);
         $report = $service->send($prediction, $validated['message'], $request->user()->id, $imageUrl, $batch->id, $gatewayTarget);
         $isSent = $report->status === 'sent';
 
@@ -314,6 +315,7 @@ class BroadcastReportController extends Controller
             'gateway_target' => $this->gatewayTargetRules(),
         ]);
         $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
+        $this->ensureGatewayTargetAuthorized($request, $gatewayTarget);
 
         $imageUrl = $this->resolveImageUrl($request, $validated['image_url'] ?? null);
         $title = trim((string) ($request->input('title') ?: '')) ?: ('Broadcast - '.now()->format('d M Y H:i'));
@@ -473,6 +475,7 @@ class BroadcastReportController extends Controller
         $imageUrl = $this->resolveImageUrl($request, $validated['image_url'] ?? null);
         $title = trim((string) ($request->input('title') ?: '')) ?: ('Broadcast - '.now()->format('d M Y H:i'));
         $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
+        $this->ensureGatewayTargetAuthorized($request, $gatewayTarget);
         $redirectTo = $validated['redirect_to'] ?? null;
 
         $variants = $this->extractCleanMessageVariants($validated['message_variants'] ?? []);
@@ -675,6 +678,9 @@ class BroadcastReportController extends Controller
             return $forbidden;
         }
 
+        $gatewayTarget = $validated['gateway_target'] ?? ($batch->gateway_target ?: 'broadcast');
+        $this->ensureGatewayTargetAuthorized($request, $gatewayTarget);
+
         try {
             $prediction = RepeatOrderPrediction::findOrFail($validated['prediction_id']);
             $sequenceIndex = (int) $batch->total_sent + (int) $batch->total_failed;
@@ -687,7 +693,7 @@ class BroadcastReportController extends Controller
                 $request->user()->id,
                 $batch->image_url,
                 $batch->id,
-                $validated['gateway_target'] ?? ($batch->gateway_target ?: 'broadcast'),
+                $gatewayTarget,
                 $sequenceIndex
             );
 
@@ -1064,5 +1070,19 @@ class BroadcastReportController extends Controller
     private function gatewayTargetRules(): array
     {
         return ['nullable', 'string', 'max:30', 'regex:/^(broadcast|default|rotate|device:\d+)$/'];
+    }
+
+    /**
+     * Pastikan perangkat broadcast pilihan user berhak dipakai oleh user yang sedang login.
+     */
+    private function ensureGatewayTargetAuthorized(Request $request, string $gatewayTarget): void
+    {
+        if (! str_starts_with($gatewayTarget, 'device:')) {
+            return;
+        }
+
+        $deviceId = (int) substr($gatewayTarget, 7);
+        $device = \App\Models\BroadcastDevice::find($deviceId);
+        abort_unless($device && $device->isUsableForBroadcastBy($request->user()), 403, 'Akses ditolak: Nomor pengirim broadcast ini dimiliki admin lain.');
     }
 }
