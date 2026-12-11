@@ -74,7 +74,9 @@ class AuthController extends Controller
         $request->session()->regenerate();
         $request->session()->flash('show_login_guidance', true);
 
-        return redirect()->intended(route('dashboard'));
+        $defaultTarget = Auth::user()?->getFirstAccessibleRoute() ?? route('dashboard');
+
+        return redirect()->intended($defaultTarget);
     }
 
     /**

@@ -186,6 +186,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings/users', [\App\Http\Controllers\UserController::class, 'manageUsers'])->name('settings.users.index');
     Route::post('/settings/users', [\App\Http\Controllers\UserController::class, 'storeByAdmin'])->name('settings.users.store');
     Route::post('/settings/users/generate-sosmed', [\App\Http\Controllers\UserController::class, 'generateSosmedAccounts'])->name('settings.users.generate_sosmed');
+    Route::post('/settings/users/sync-sosmed-defaults', [\App\Http\Controllers\UserController::class, 'syncSosmedDefaultPermissions'])->name('settings.users.sync_sosmed_defaults');
     Route::put('/settings/users/{user}/permissions', [\App\Http\Controllers\UserController::class, 'updatePermissions'])->name('settings.users.permissions.update');
     Route::delete('/settings/users/{user}', [\App\Http\Controllers\UserController::class, 'destroy'])->name('settings.users.destroy');
 

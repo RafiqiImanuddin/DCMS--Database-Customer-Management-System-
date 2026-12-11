@@ -382,9 +382,14 @@ class UserController extends Controller
         }
 
         $role = $validated['role'];
+        $isSosmedInternalAdmin = $role === 'admin'
+            && str_ends_with($email, '@dcms.local')
+            && (str_contains($email, 'sosmed') || $normKodeSosmed !== '');
         $permissions = isset($validated['permissions'])
             ? array_values($validated['permissions'])
-            : User::defaultPermissionsForRole($role);
+            : ($isSosmedInternalAdmin
+                ? User::defaultSosmedAdminPermissions()
+                : User::defaultPermissionsForRole($role));
 
         $userData = [
             'name' => trim($validated['name']),
@@ -429,7 +434,7 @@ class UserController extends Controller
         $start = (int) $validated['start_number'];
         $end = (int) $validated['end_number'];
         $passwordHash = Hash::make($validated['default_password']);
-        $defaultPerms = User::defaultPermissionsForRole('admin');
+        $defaultPerms = User::defaultSosmedAdminPermissions();
         $hasUsername = Schema::hasColumn('users', 'username');
         $hasKode = Schema::hasColumn('users', 'kode_sosmed');
         $hasKodeNorm = Schema::hasColumn('users', 'kode_sosmed_norm');
@@ -505,7 +510,9 @@ class UserController extends Controller
             $user->permissions = null;
             $user->save();
 
-            return back()->with('success', 'Checklist fitur untuk ' . $user->name . ' telah di-reset ke izin default sesuai perannya (' . strtoupper($user->role) . ').');
+            $presetLabel = $user->isSosmedAdminAccount() ? 'ADMIN SOSMED' : strtoupper($user->role);
+
+            return back()->with('success', 'Checklist fitur untuk ' . $user->name . ' telah di-reset ke izin default sesuai perannya (' . $presetLabel . ').');
         }
 
         $featureKeys = array_keys(User::availableFeatures());
@@ -561,6 +568,51 @@ class UserController extends Controller
         } catch (\Throwable $e) {}
 
         return back()->with('success', 'Checklist hak akses fitur untuk ' . $user->name . ' berhasil diperbarui (' . count($user->permissions) . ' fitur aktif).');
+    }
+
+    /**
+     * Samakan hak akses default seluruh akun Admin Sosmed (*@dcms.local).
+     */
+    public function syncSosmedDefaultPermissions(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()?->isSuperAdmin(), 403, 'Akses terbatas.');
+
+        if (! Schema::hasColumn('users', 'permissions')) {
+            return back()->with('error', 'Kolom permissions belum tersedia di database.');
+        }
+
+        $defaultPerms = User::defaultSosmedAdminPermissions();
+        $targets = User::query()
+            ->where('role', 'admin')
+            ->whereRaw('LOWER(email) LIKE ?', ['%@dcms.local'])
+            ->get();
+
+        $updated = 0;
+        foreach ($targets as $target) {
+            if (! $target->isSosmedAdminAccount()) {
+                continue;
+            }
+
+            $target->permissions = $defaultPerms;
+            $target->save();
+            $updated++;
+        }
+
+        try {
+            $actor = $request->user();
+            $actorName = $actor ? $actor->name : 'Superadmin';
+            \App\Models\ActivityNotification::log(
+                title: 'Sinkronisasi Izin Default Admin Sosmed',
+                message: "{$actorName} menyamakan hak akses default {$updated} akun Admin Sosmed (@dcms.local)",
+                user: $actor,
+                type: 'info',
+                action: 'sync_sosmed_permissions',
+                icon: 'shield'
+            );
+        } catch (\Throwable $e) {
+        }
+
+        return back()->with('success', "Berhasil menyamaratakan hak akses default untuk {$updated} akun Admin Sosmed (*@dcms.local).");
     }
 
     /**

@@ -38,11 +38,11 @@ class MultiSessionSosmedScopeTest extends TestCase
             'password' => Hash::make('secret123'),
         ]);
 
-        // 1. Login via username "sosmed 17"
+        // 1. Login via username "sosmed 17" (tanpa dashboard, redirect ke Master Customer / predictions.index)
         $this->post(route('login'), [
             'email' => 'sosmed 17',
             'password' => 'admin123',
-        ])->assertRedirect(route('dashboard'));
+        ])->assertRedirect(route('predictions.index'));
         $this->assertAuthenticatedAs($admin17);
 
         // Logout then login via compact variant "sosmed17" (uppercase/no space)
@@ -50,7 +50,7 @@ class MultiSessionSosmedScopeTest extends TestCase
         $this->post(route('login'), [
             'email' => 'SOSMED17',
             'password' => 'admin123',
-        ])->assertRedirect(route('dashboard'));
+        ])->assertRedirect(route('predictions.index'));
         $this->assertAuthenticatedAs($admin17);
 
         // Wrong password fails
@@ -90,7 +90,7 @@ class MultiSessionSosmedScopeTest extends TestCase
         $this->post(route('login'), [
             'email' => 'sosmed 17',
             'password' => 'admin123',
-        ])->assertRedirect(route('dashboard'));
+        ])->assertRedirect(route('predictions.index'));
         $this->assertAuthenticatedAs($u17);
 
         // Verify Superadmin can update username + kode_sosmed via User Management
@@ -536,5 +536,66 @@ class MultiSessionSosmedScopeTest extends TestCase
             ->assertDontSee('Customer Segmentation')
             ->assertDontSee('Auto Follow Up H+1')
             ->assertDontSee('Log Render Baileys');
+    }
+
+    public function test_sosmed_dcms_local_accounts_share_uniform_default_permissions_and_bulk_sync(): void
+    {
+        $superadmin = User::factory()->create(['role' => 'superadmin']);
+        $regularAdmin = User::factory()->create([
+            'name' => 'Admin Biasa',
+            'email' => 'admin.toko@gadgetmart.id',
+            'role' => 'admin',
+            'permissions' => ['dashboard', 'monitoring_sales'],
+        ]);
+
+        // Bulk generate sosmed 5..6 -> otomatis memakai preset seragam SOSMED Admin
+        $this->actingAs($superadmin)
+            ->post(route('settings.users.generate_sosmed'), [
+                'start_number' => 5,
+                'end_number' => 6,
+                'default_password' => 'admin123',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $expected = User::defaultSosmedAdminPermissions();
+        $sosmed5 = User::where('email', 'sosmed5@dcms.local')->firstOrFail();
+        $sosmed6 = User::where('email', 'sosmed6@dcms.local')->firstOrFail();
+
+        $this->assertTrue($sosmed5->isSosmedAdminAccount());
+        $this->assertSame($expected, $sosmed5->permissions);
+        $this->assertSame($expected, $sosmed6->permissions);
+        $this->assertFalse($sosmed5->canAccessFeature('predictions_assign'));
+        $this->assertFalse($sosmed5->canAccessFeature('predictions_download'));
+        $this->assertFalse($sosmed5->canAccessFeature('workspace_ola_cabang'));
+        $this->assertFalse($sosmed5->canAccessFeature('dashboard'));
+        $this->assertTrue($sosmed5->canAccessFeature('workspace_format_keep'));
+        $this->assertTrue($sosmed5->canAccessFeature('broadcasts_create'));
+
+        // Ubah izin sosmed5 lalu klik "Samakan Izin Sosmed" -> kembali seragam
+        $sosmed5->update(['permissions' => ['dashboard', 'workspace_ola_cabang']]);
+
+        $this->actingAs($superadmin)
+            ->post(route('settings.users.sync_sosmed_defaults'))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame($expected, $sosmed5->fresh()->permissions);
+        $this->assertSame($expected, $sosmed6->fresh()->permissions);
+        // Admin non-sosmed tidak ikut tertimpa
+        $this->assertSame(['dashboard', 'monitoring_sales'], $regularAdmin->fresh()->permissions);
+
+        // Reset default pada akun sosmed5@dcms.local menggunakan preset SOSMED Admin (bukan admin penuh)
+        $this->actingAs($superadmin)
+            ->put(route('settings.users.permissions.update', $sosmed5), [
+                'action' => 'reset_default',
+            ])
+            ->assertRedirect();
+
+        $sosmed5->refresh();
+        $this->assertNull($sosmed5->permissions);
+        $this->assertSame($expected, $sosmed5->getEffectivePermissions());
+        $this->assertFalse($sosmed5->canAccessFeature('workspace_ola_cabang'));
+        $this->assertTrue($sosmed5->canAccessFeature('workspace_format_keep'));
     }
 }

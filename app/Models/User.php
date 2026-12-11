@@ -388,6 +388,54 @@ class User extends Authenticatable
     }
 
     /**
+     * Izin standar seragam khusus akun Admin Sosmed (*@dcms.local).
+     *
+     * @return array<string>
+     */
+    public static function defaultSosmedAdminPermissions(): array
+    {
+        return [
+            'predictions',
+            'leads',
+            'crm',
+            'broadcasts',
+            'broadcasts_create',
+            'workspace_format_keep',
+            'guidance',
+            'watzap_settings',
+        ];
+    }
+
+    /**
+     * Cek apakah akun ini merupakan akun Admin dengan domain internal sosmed*@dcms.local.
+     */
+    public function isSosmedAdminAccount(): bool
+    {
+        if (($this->role ?? '') !== 'admin') {
+            return false;
+        }
+
+        $email = strtolower(trim((string) $this->email));
+
+        return str_ends_with($email, '@dcms.local')
+            && (str_contains($email, 'sosmed') || $this->normalizedKodeSosmed() !== '');
+    }
+
+    /**
+     * Dapatkan daftar izin bawaan yang berlaku untuk instance akun ini.
+     *
+     * @return array<string>
+     */
+    public function defaultPermissions(): array
+    {
+        if ($this->isSosmedAdminAccount()) {
+            return static::defaultSosmedAdminPermissions();
+        }
+
+        return static::defaultPermissionsForRole($this->role ?? 'user');
+    }
+
+    /**
      * Periksa apakah user berwenang mengakses fitur tertentu.
      * Superadmin selalu memiliki akses penuh (true).
      * Tamu (Guest) dapat mengakses semua menu lihat, diblokir dari aksi mutasi/download.
@@ -415,12 +463,10 @@ class User extends Authenticatable
             return in_array($feature, $this->permissions, true);
         }
 
-        // Fallback izin bawaan jika permissions belum diatur secara eksplisit (selaras dengan defaultPermissionsForRole)
+        // Fallback izin bawaan jika permissions belum diatur secara eksplisit (selaras dengan defaultPermissions)
         $features = static::availableFeatures();
         if (isset($features[$feature])) {
-            $userRole = $this->role ?? 'user';
-
-            return in_array($feature, static::defaultPermissionsForRole($userRole), true);
+            return in_array($feature, $this->defaultPermissions(), true);
         }
 
         return false;
@@ -441,7 +487,7 @@ class User extends Authenticatable
             return $this->permissions;
         }
 
-        return static::defaultPermissionsForRole($this->role ?? 'user');
+        return $this->defaultPermissions();
     }
 
     /**
@@ -457,7 +503,7 @@ class User extends Authenticatable
             return route('predictions.index');
         }
 
-        if ($this->canAccessFeature('workspace_dashboard') || $this->canAccessFeature('workspace_matrix')) {
+        if ($this->canAccessFeature('workspace_dashboard') || $this->canAccessFeature('workspace_matrix') || $this->canAccessFeature('workspace_format_keep')) {
             return route('workspace-sosmed.index');
         }
 

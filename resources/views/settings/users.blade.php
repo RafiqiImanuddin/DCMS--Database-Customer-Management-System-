@@ -22,6 +22,13 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+            <form method="POST" action="{{ route('settings.users.sync_sosmed_defaults') }}" class="inline">
+                @csrf
+                <button type="button" onclick="confirmForm(this, { title: 'Samakan Izin Semua Admin Sosmed?', message: 'Semua akun Admin berakhiran @dcms.local akan disamaratakan hak aksesnya (Format Keep, Master Customer, Leads, CRM, Laporan & Kirim Broadcast, Pengaturan WA, Panduan SOP).', confirmText: 'Ya, Samakan Semua', type: 'warning' })" class="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 transition cursor-pointer">
+                    <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
+                    <span>Samakan Izin Sosmed</span>
+                </button>
+            </form>
             <button type="button" onclick="openGenerateSosmedModal()" class="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs font-bold text-indigo-700 shadow-xs hover:bg-indigo-100 transition cursor-pointer">
                 <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z"/></svg>
                 <span>Generate Akun Sosmed</span>
@@ -351,6 +358,7 @@
                                                     'kode_sosmed' => $u->kode_sosmed ?? '',
                                                     'permissions' => $effectivePermissions,
                                                     'is_custom' => $isCustom,
+                                                    'is_sosmed_admin' => $u->isSosmedAdminAccount(),
                                                 ]) }})" 
                                                 class="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-purple-700 transition cursor-pointer"
                                                 title="Buka Checklist Fitur untuk Akun Ini">
@@ -655,6 +663,8 @@ const roleDefaultPermissions = {
     'admin': @json(\App\Models\User::defaultPermissionsForRole('admin')),
     'user': @json(\App\Models\User::defaultPermissionsForRole('user')),
 };
+const sosmedDefaultPermissions = @json(\App\Models\User::defaultSosmedAdminPermissions());
+let currentEditingIsSosmedAdmin = false;
 
 function updateActiveCounter() {
     const checked = document.querySelectorAll('.perm-checkbox:checked').length;
@@ -677,6 +687,7 @@ function openEditPermissionsModal(userData) {
     document.getElementById('modal-user-email').innerText = userData.email;
     document.getElementById('modal-user-role-badge').innerText = (userData.role || 'user').toUpperCase();
     document.getElementById('modal-role-select').value = userData.role || 'user';
+    currentEditingIsSosmedAdmin = Boolean(userData.is_sosmed_admin);
     const userInp = document.getElementById('modal-username-input');
     if (userInp) userInp.value = userData.username || '';
     const kodeInp = document.getElementById('modal-kode-sosmed-input');
@@ -727,7 +738,10 @@ function toggleCategoryCheckboxes(catSlug, status) {
 
 function resetToRoleDefaults() {
     const currentRole = document.getElementById('modal-role-select').value;
-    const defaults = new Set(roleDefaultPermissions[currentRole] || []);
+    const defaultList = (currentRole === 'admin' && currentEditingIsSosmedAdmin)
+        ? sosmedDefaultPermissions
+        : (roleDefaultPermissions[currentRole] || []);
+    const defaults = new Set(defaultList);
     document.querySelectorAll('.perm-checkbox').forEach(cb => {
         cb.checked = defaults.has(cb.value);
     });
