@@ -1551,6 +1551,7 @@ class WorkspaceSosmedController extends Controller
                 ]);
             }
 
+            $sessionKey = strtolower(trim((string) ($p['session'] ?? $data['session'] ?? 'default')));
             $myJid = $isFromMe
                 ? (string) ($p['from'] ?? '')
                 : (string) ($p['to'] ?? '');
@@ -1561,7 +1562,9 @@ class WorkspaceSosmedController extends Controller
                 $cleanGw = preg_replace('/\D/', '', $cleanGw);
                 if ($cleanGw && strlen($cleanGw) >= 9 && strlen($cleanGw) <= 15) {
                     $detectedGateway = $cleanGw;
-                    cache()->put('baileys_bot_phone', $cleanGw, now()->addDays(7));
+                    if ($sessionKey === '' || $sessionKey === 'default') {
+                        cache()->put('baileys_bot_phone', $cleanGw, now()->addDays(7));
+                    }
                 }
             }
             if (! $detectedGateway) {
@@ -1582,6 +1585,7 @@ class WorkspaceSosmedController extends Controller
                 'senderName' => $senderName,
                 'gateway' => 'BAILEYS_GATEWAY',
                 'gateway_phone' => $detectedGateway,
+                'session' => $sessionKey ?: 'default',
                 'raw' => $data,
             ];
 

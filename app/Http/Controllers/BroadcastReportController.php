@@ -26,12 +26,12 @@ class BroadcastReportController extends Controller
     {
         abort_unless($request->user()?->canAccessFeature('broadcasts'), 403, 'Akses terbatas: Fitur Laporan Broadcast tidak diaktifkan untuk akun Anda.');
         $userId = $request->user()->id;
-        $isSuperAdmin = (bool) $request->user()->isSuperAdmin();
+        $canViewAllBroadcasts = (bool) $request->user()->isManager();
         $tab = $request->query('tab', 'batches');
 
         // Query Batches
-        $batchesQuery = BroadcastBatch::query();
-        if (!$isSuperAdmin) {
+        $batchesQuery = BroadcastBatch::query()->with('user:id,name,kode_sosmed_norm');
+        if (!$canViewAllBroadcasts) {
             $batchesQuery->where('user_id', $userId);
         }
 
@@ -51,7 +51,7 @@ class BroadcastReportController extends Controller
         // Individual messages (for "Semua Pesan" tab)
         $reportsQuery = BroadcastReport::query()
             ->with(['prediction', 'user', 'batch']);
-        if (!$isSuperAdmin) {
+        if (!$canViewAllBroadcasts) {
             $reportsQuery->where('user_id', $userId);
         }
 
@@ -71,7 +71,7 @@ class BroadcastReportController extends Controller
 
         // KPI Summary
         $batchesCountQuery = BroadcastBatch::query();
-        if (!$isSuperAdmin) {
+        if (!$canViewAllBroadcasts) {
             $batchesCountQuery->where('user_id', $userId);
         }
         $totalBatches = (clone $batchesCountQuery)->count();
@@ -122,7 +122,7 @@ class BroadcastReportController extends Controller
             abort(404, 'Data campaign tidak ditemukan.');
         }
 
-        if (!$request->user()->isSuperAdmin() && (int) $batchModel->user_id !== (int) $request->user()->id) {
+        if (!$request->user()->isManager() && (int) $batchModel->user_id !== (int) $request->user()->id) {
             if ($request->wantsJson() || $request->ajax() || $request->query('format') === 'json') {
                 return response()->json(['success' => false, 'message' => 'Anda tidak memiliki hak akses ke data campaign ini.'], 403);
             }
@@ -192,7 +192,7 @@ class BroadcastReportController extends Controller
     {
         $batchModel = $batch instanceof BroadcastBatch ? $batch : BroadcastBatch::findOrFail($batch);
 
-        if (!$request->user()->isSuperAdmin() && (int) $batchModel->user_id !== (int) $request->user()->id) {
+        if (!$request->user()->isManager() && (int) $batchModel->user_id !== (int) $request->user()->id) {
             abort(404);
         }
 
@@ -227,7 +227,7 @@ class BroadcastReportController extends Controller
     {
         $batchModel = $batch instanceof BroadcastBatch ? $batch : BroadcastBatch::findOrFail($batch);
 
-        if (!$request->user()->isSuperAdmin() && (int) $batchModel->user_id !== (int) $request->user()->id) {
+        if (!$request->user()->isManager() && (int) $batchModel->user_id !== (int) $request->user()->id) {
             abort(404);
         }
 
@@ -774,7 +774,7 @@ class BroadcastReportController extends Controller
 
     private function authorizeBatchAccess(Request $request, BroadcastBatch $batch): ?JsonResponse
     {
-        if (!$request->user()->isSuperAdmin() && (int) $batch->user_id !== (int) $request->user()->id) {
+        if (!$request->user()->isManager() && (int) $batch->user_id !== (int) $request->user()->id) {
             return response()->json(['success' => false, 'message' => 'Anda tidak memiliki hak akses ke batch ini.'], 403);
         }
 
@@ -931,7 +931,7 @@ class BroadcastReportController extends Controller
 
     public function destroy(Request $request, BroadcastReport $report): RedirectResponse
     {
-        if ((int) $report->user_id !== (int) $request->user()->id && ! $request->user()->isSuperAdmin()) {
+        if ((int) $report->user_id !== (int) $request->user()->id && ! $request->user()->isManager()) {
             abort(404);
         }
 

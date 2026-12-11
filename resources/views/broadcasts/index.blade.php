@@ -184,6 +184,11 @@
                                         <svg class="size-3 text-purple-400 group-hover:text-purple-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3"/></svg>
                                     </a>
                                     <p class="mt-0.5 max-w-md line-clamp-1 text-xs text-slate-500 cursor-pointer" onclick="handleBatchClick(event, {{ $batch->id }})" title="Klik untuk membaca pesan lengkap">{{ Str::limit($batch->message, 80) }}</p>
+                                    @if(auth()->check() && auth()->user()->isManager() && $batch->user)
+                                        <span class="mt-1 inline-flex items-center rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 font-mono text-[10px] font-bold text-indigo-700">
+                                            {{ $batch->user->kode_sosmed_norm ?: $batch->user->name }}
+                                        </span>
+                                    @endif
                                 </div>
                             </div>
                         </td>

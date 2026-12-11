@@ -360,7 +360,6 @@ class User extends Authenticatable
         if ($role === 'manager') {
             return array_values(array_diff(array_keys(static::availableFeatures()), [
                 'imports',
-                'watzap_settings',
                 'employee_settings',
                 'monthly_targets',
             ]));

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BroadcastBatch;
 use App\Models\BroadcastDevice;
 use App\Models\CrossSelling;
 use App\Models\RepeatOrderPrediction;
@@ -401,5 +402,110 @@ class MultiSessionSosmedScopeTest extends TestCase
             ->assertOk()
             ->assertSee('WA SOSMED 5')
             ->assertSee('WA SOSMED 17');
+    }
+
+    public function test_manager_can_monitor_whatsapp_settings_all_admin_broadcast_reports_and_incoming_device_inbox_webhook(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $admin5 = User::factory()->create([
+            'name' => 'Admin Lima',
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 5',
+            'kode_sosmed_norm' => 'SOSMED 5',
+        ]);
+        $admin17 = User::factory()->create([
+            'name' => 'Admin Tujuh Belas',
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 17',
+            'kode_sosmed_norm' => 'SOSMED 17',
+        ]);
+
+        // 1. Manager has default access to Pengaturan WhatsApp in sidebar
+        $this->assertTrue($manager->canAccessFeature('watzap_settings'));
+        $this->followingRedirects()
+            ->actingAs($manager)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Pengaturan WhatsApp');
+
+        // 2. Manager sees ALL BroadcastBatches across admins in Laporan Broadcast
+        $batch5 = BroadcastBatch::create([
+            'user_id' => $admin5->id,
+            'title' => 'Kampanye Sosmed 5',
+            'message' => 'Promo A',
+            'total_recipients' => 1,
+            'total_sent' => 1,
+            'total_failed' => 0,
+            'delivery_rate' => 100,
+            'status' => 'completed',
+            'sent_at' => now(),
+        ]);
+        $batch17 = BroadcastBatch::create([
+            'user_id' => $admin17->id,
+            'title' => 'Kampanye Sosmed 17',
+            'message' => 'Promo B',
+            'total_recipients' => 1,
+            'total_sent' => 1,
+            'total_failed' => 0,
+            'delivery_rate' => 100,
+            'status' => 'completed',
+            'sent_at' => now(),
+        ]);
+
+        $this->followingRedirects()
+            ->actingAs($admin5)
+            ->get(route('broadcasts.index'))
+            ->assertOk()
+            ->assertSee('Kampanye Sosmed 5')
+            ->assertDontSee('Kampanye Sosmed 17');
+
+        $this->followingRedirects()
+            ->actingAs($manager)
+            ->get(route('broadcasts.index'))
+            ->assertOk()
+            ->assertSee('Kampanye Sosmed 5')
+            ->assertSee('Kampanye Sosmed 17')
+            ->assertSee('SOSMED 5')
+            ->assertSee('SOSMED 17');
+
+        $this->followingRedirects()
+            ->actingAs($manager)
+            ->get(route('broadcasts.batches.show', $batch17))
+            ->assertOk()
+            ->assertSee('Kampanye Sosmed 17');
+
+        // 3. Secondary broadcast session inbox webhook records gateway_phone without overwriting primary QR 1 bot phone
+        cache()->put('baileys_bot_phone', '6285111426699', now()->addHour());
+        $msgFile = public_path('workspace-sosmed/watzap_messages.json');
+        $hadMsgFile = file_exists($msgFile);
+        $origMsgContent = $hadMsgFile ? file_get_contents($msgFile) : null;
+        $uniqueMsgId = 'MSG_ADMIN5_' . uniqid('', true);
+
+        try {
+            $webhookRes = $this->postJson('/api/watzap-webhook', [
+                'event' => 'message',
+                'payload' => [
+                    'id' => $uniqueMsgId,
+                    'from' => '6281999888777@s.whatsapp.net',
+                    'to' => '6285181925305@s.whatsapp.net',
+                    'fromMe' => false,
+                    'body' => 'Halo kak stoknya ready?',
+                    'pushname' => 'Prospek Admin 5',
+                    'session' => 'bc_admin5_key',
+                ],
+            ]);
+            $webhookRes->assertOk();
+            $this->assertSame('6285111426699', cache()->get('baileys_bot_phone'));
+            $this->assertDatabaseHas('whatsapp_chats', [
+                'phone_number' => '6281999888777',
+                'last_message' => 'Halo kak stoknya ready?',
+            ]);
+        } finally {
+            if ($hadMsgFile && $origMsgContent !== null) {
+                file_put_contents($msgFile, $origMsgContent);
+            } elseif (! $hadMsgFile && file_exists($msgFile)) {
+                @unlink($msgFile);
+            }
+        }
     }
 }

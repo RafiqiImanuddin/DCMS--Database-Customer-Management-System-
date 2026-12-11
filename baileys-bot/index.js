@@ -627,18 +627,10 @@ async function startBaileysSocket(ctx) {
     }
   });
 
-  // Listener Inbox & Reaksi hanya aktif pada sesi utama (menghindari duplikasi webhook pada sesi broadcast tambahan)
-  if (!ENABLE_KEEP_LISTENER || ctx.key !== SESSION_KEY) {
-    sock.ev.on('messages.upsert', ({ messages }) => {
-      if (!Array.isArray(messages)) return;
-      for (const msg of messages) {
-        if (msg.key?.id && msg.message) {
-          saveRawMessage(msg.key.id, msg.message);
-        }
-      }
-    });
-    return;
-  }
+  // Chat personal DM diteruskan ke Inbox & CRM dari semua sesi (termasuk QR per admin),
+  // sedangkan event Grup (Format Keep & reaksi jempol) hanya diproses sesi utama agar tidak duplikat.
+  const canProcessKeepGroup = ENABLE_KEEP_LISTENER && ctx.key === SESSION_KEY;
+
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (!Array.isArray(messages)) return;
 
@@ -732,6 +724,7 @@ async function startBaileysSocket(ctx) {
             hasMedia: Boolean(mediaType),
             mediaType: mediaType,
             replyTo: replyTo,
+            session: ctx.key,
             source: 'BAILEYS_GATEWAY'
           }
         };
@@ -757,7 +750,7 @@ async function startBaileysSocket(ctx) {
       // ========================================================================
       // CABANG B: JALUR GRUP (REAKSI EMOJI AUTO-CLAIM & FORMAT KEEP CACHING)
       // ========================================================================
-      if (!ENABLE_KEEP_LISTENER) {
+      if (!canProcessKeepGroup) {
         continue;
       }
 
