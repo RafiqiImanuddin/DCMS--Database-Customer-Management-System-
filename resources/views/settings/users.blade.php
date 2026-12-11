@@ -21,7 +21,11 @@
             <p class="text-xs text-slate-500 sm:text-sm">Konfigurasikan checklist perizinan fitur untuk setiap akun selain Superadmin secara granular.</p>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="openGenerateSosmedModal()" class="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs font-bold text-indigo-700 shadow-xs hover:bg-indigo-100 transition cursor-pointer">
+                <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z"/></svg>
+                <span>Generate Akun Sosmed</span>
+            </button>
             <button type="button" onclick="openAddUserModal()" class="inline-flex items-center gap-2 rounded-xl bg-purple-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-purple-600/20 hover:bg-purple-700 transition cursor-pointer">
                 <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
                 <span>Tambah Akun Baru</span>
@@ -227,6 +231,10 @@
                                             </span>
                                         </div>
                                         <div class="text-[11px] text-slate-500 flex items-center flex-wrap gap-1.5">
+                                            @if (!empty($u->username))
+                                                <span class="rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 font-mono text-[10px] font-bold text-indigo-700" title="Username login">{{ $u->username }}</span>
+                                                <span class="text-slate-300">•</span>
+                                            @endif
                                             <span>{{ $u->email }}</span>
                                             @if ($u->phone)
                                                 <span class="text-slate-300">•</span>
@@ -338,6 +346,7 @@
                                                     'id' => $u->id,
                                                     'name' => $u->name,
                                                     'email' => $u->email,
+                                                    'username' => $u->username ?? '',
                                                     'role' => $u->role ?? 'user',
                                                     'kode_sosmed' => $u->kode_sosmed ?? '',
                                                     'permissions' => $effectivePermissions,
@@ -423,8 +432,16 @@
                         </select>
                     </div>
                     <div class="flex items-center gap-2">
-                        <label for="modal-kode-sosmed-input" class="text-xs font-bold text-slate-700">Kode Admin Sosmed:</label>
-                        <input type="text" name="kode_sosmed" id="modal-kode-sosmed-input" list="dcms-kode-sosmed-suggestions" placeholder="Mis. SOSMED 17" class="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-mono font-bold text-slate-800 focus:border-brand-500 focus:outline-none">
+                        <label for="modal-username-input" class="text-xs font-bold text-slate-700">Username:</label>
+                        <input type="text" name="username" id="modal-username-input" placeholder="sosmed 17" class="w-32 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-mono font-bold text-slate-800 focus:border-brand-500 focus:outline-none">
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <label for="modal-kode-sosmed-input" class="text-xs font-bold text-slate-700">Kode Sosmed:</label>
+                        <input type="text" name="kode_sosmed" id="modal-kode-sosmed-input" placeholder="SOSMED 17" class="w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-mono font-bold text-slate-800 focus:border-brand-500 focus:outline-none">
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <label for="modal-new-password-input" class="text-xs font-bold text-slate-700">Reset Sandi:</label>
+                        <input type="password" name="new_password" id="modal-new-password-input" minlength="6" placeholder="Kosongkan jika tetap" class="w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 focus:border-brand-500 focus:outline-none">
                     </div>
                 </div>
 
@@ -532,9 +549,17 @@
                 <input type="text" name="name" required placeholder="Contoh: Budi Pratama" class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/10">
             </div>
 
-            <div>
-                <label class="block text-xs font-bold text-slate-700">Alamat Email <span class="text-rose-500">*</span></label>
-                <input type="email" name="email" required placeholder="budi@gadgetmart.id" class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/10">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700">Username Login</label>
+                    <input type="text" name="username" placeholder="Contoh: sosmed 17" class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-mono font-medium text-slate-800 placeholder-slate-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/10">
+                    <p class="mt-1 text-[10px] text-slate-400">Opsional: dipakai untuk login langsung tanpa email.</p>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700">Alamat Email</label>
+                    <input type="email" name="email" placeholder="Opsional jika username diisi" class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/10">
+                    <p class="mt-1 text-[10px] text-slate-400">Otomatis dibuat internal jika dikosongkan.</p>
+                </div>
             </div>
 
             <div>
@@ -553,14 +578,9 @@
             </div>
 
             <div>
-                <label class="block text-xs font-bold text-slate-700">Kode Admin Sosmed (Khusus Admin CRM)</label>
-                <input type="text" name="kode_sosmed" list="dcms-kode-sosmed-suggestions" placeholder="Contoh: SOSMED 17 (kosongkan jika Manager)" class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-mono font-medium text-slate-800 placeholder-slate-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/10">
-                <p class="mt-1 text-[10px] text-slate-400">Akun Admin hanya melihat data CRM dengan kode sosmed yang sama.</p>
-                <datalist id="dcms-kode-sosmed-suggestions">
-                    @for ($i = 1; $i <= 30; $i++)
-                        <option value="SOSMED {{ $i }}"></option>
-                    @endfor
-                </datalist>
+                <label class="block text-xs font-bold text-slate-700">Kode Admin Sosmed (Khusus Admin Sosmed)</label>
+                <input type="text" name="kode_sosmed" placeholder="Contoh: SOSMED 17 (kosongkan jika Manager)" class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-mono font-medium text-slate-800 placeholder-slate-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/10">
+                <p class="mt-1 text-[10px] text-slate-400">Akun Admin hanya melihat data Format Keep, Master Customer, dan CRM dengan kode sosmed yang sama.</p>
             </div>
 
             <div>
@@ -581,6 +601,48 @@
                     <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>
                     <span>Simpan Akun Baru</span>
                 </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ================================================== -->
+<!-- MODAL: GENERATE AKUN ADMIN SOSMED MASSAL (1 - 30)  -->
+<!-- ================================================== -->
+<div id="modal-generate-sosmed" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 opacity-0 pointer-events-none transition-opacity duration-200">
+    <div class="relative flex flex-col w-full max-w-md rounded-3xl bg-white shadow-2xl overflow-hidden transform scale-95 transition-transform duration-200" id="modal-generate-sosmed-panel">
+        <div class="flex items-center justify-between border-b border-slate-200 bg-slate-900 px-6 py-4 text-white shrink-0">
+            <div>
+                <span class="rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-indigo-300">Auto Setup Multi-Session</span>
+                <h3 class="text-lg font-black tracking-tight text-white mt-0.5">Generate Akun Admin Sosmed</h3>
+            </div>
+            <button type="button" onclick="closeGenerateSosmedModal()" class="rounded-xl p-2 text-slate-400 hover:bg-white/10 hover:text-white transition cursor-pointer">
+                <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <form method="POST" action="{{ route('settings.users.generate_sosmed') }}" class="p-6 space-y-4">
+            @csrf
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700">Mulai Nomor</label>
+                    <input type="number" name="start_number" value="1" min="1" max="99" required class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-bold text-slate-800 focus:border-indigo-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700">Sampai Nomor</label>
+                    <input type="number" name="end_number" value="30" min="1" max="99" required class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-bold text-slate-800 focus:border-indigo-500 focus:outline-none">
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-slate-700">Password Default Semua Akun</label>
+                <input type="text" name="default_password" value="admin123" minlength="6" required class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-mono font-bold text-slate-800 focus:border-indigo-500 focus:outline-none">
+                <p class="mt-1 text-[10px] text-slate-400">Otomatis membuat akun username <span class="font-mono font-semibold text-slate-600">sosmed 1</span> s/d <span class="font-mono font-semibold text-slate-600">sosmed 30</span> dengan role <strong>Admin</strong> &amp; kode sosmed masing-masing. Akun yang sudah ada akan dilewati.</p>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onclick="closeGenerateSosmedModal()" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer">Batal</button>
+                <button type="submit" class="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white shadow-sm shadow-indigo-600/30 hover:bg-indigo-700 transition cursor-pointer">Generate Sekarang</button>
             </div>
         </form>
     </div>
@@ -615,8 +677,12 @@ function openEditPermissionsModal(userData) {
     document.getElementById('modal-user-email').innerText = userData.email;
     document.getElementById('modal-user-role-badge').innerText = (userData.role || 'user').toUpperCase();
     document.getElementById('modal-role-select').value = userData.role || 'user';
+    const userInp = document.getElementById('modal-username-input');
+    if (userInp) userInp.value = userData.username || '';
     const kodeInp = document.getElementById('modal-kode-sosmed-input');
     if (kodeInp) kodeInp.value = userData.kode_sosmed || '';
+    const passInp = document.getElementById('modal-new-password-input');
+    if (passInp) passInp.value = '';
     document.getElementById('perm-form-action').value = 'save';
     
     form.action = '/settings/users/' + userData.id + '/permissions';
@@ -683,6 +749,22 @@ function submitResetDefault() {
 
 function onRoleChangedInModal(newRole) {
     document.getElementById('modal-user-role-badge').innerText = newRole.toUpperCase();
+}
+
+function openGenerateSosmedModal() {
+    const modal = document.getElementById('modal-generate-sosmed');
+    const panel = document.getElementById('modal-generate-sosmed-panel');
+    modal.classList.remove('opacity-0', 'pointer-events-none');
+    panel.classList.remove('scale-95');
+    panel.classList.add('scale-100');
+}
+
+function closeGenerateSosmedModal() {
+    const modal = document.getElementById('modal-generate-sosmed');
+    const panel = document.getElementById('modal-generate-sosmed-panel');
+    modal.classList.add('opacity-0', 'pointer-events-none');
+    panel.classList.remove('scale-100');
+    panel.classList.add('scale-95');
 }
 
 function openAddUserModal() {

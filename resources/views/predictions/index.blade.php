@@ -4,13 +4,19 @@
 <!-- Header Halaman -->
 <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
     <div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             <span class="inline-flex items-center gap-1.5 rounded-full bg-brand-500/10 px-2.5 py-0.5 text-xs font-bold text-brand-700">
                 <span class="size-2 rounded-full bg-brand-500"></span>
                 Master Customer & Repeat Order Intelligence
             </span>
             <span class="text-xs text-slate-400">&bull;</span>
-            <span class="text-xs font-medium text-slate-500">Database Konsumen & Retensi</span>
+            @if (!empty($isManagerScope))
+                <span class="inline-flex items-center rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">Mode Manager: Semua Kode Sosmed</span>
+            @elseif (!empty($userKodeSosmed))
+                <span class="inline-flex items-center rounded-full bg-sky-50 border border-sky-200 px-2.5 py-0.5 text-[11px] font-bold text-sky-700">Mode Admin: {{ $userKodeSosmed }}</span>
+            @else
+                <span class="text-xs font-medium text-slate-500">Database Konsumen & Retensi</span>
+            @endif
         </div>
         <h1 class="mt-1 text-2xl font-black text-slate-900">Master Customer</h1>
         <p class="mt-1 text-xs text-slate-500">Analisis menyeluruh loyalitas konsumen repeat order, prediksi jadwal beli kembali, dan follow up berkala.</p>
@@ -410,7 +416,7 @@
 <!-- ======================================================== -->
 <!-- FORM PENCARIAN & FILTER TERPADU                          -->
 <!-- ======================================================== -->
-<form method="GET" class="dcms-card mb-5 grid gap-2.5 p-4 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-[minmax(180px,1.2fr)_140px_140px_140px_130px_130px_140px_110px_auto_auto] items-center">
+<form method="GET" class="dcms-card mb-5 grid gap-2.5 p-4 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 {{ (!empty($isManagerScope) && isset($kodeSosmedOptions) && $kodeSosmedOptions->isNotEmpty()) ? 'xl:grid-cols-[minmax(160px,1.2fr)_130px_130px_130px_120px_120px_130px_100px_140px_auto_auto]' : 'xl:grid-cols-[minmax(180px,1.2fr)_140px_140px_140px_130px_130px_140px_110px_auto_auto]' }} items-center">
     <input name="search" value="{{ request('search') }}" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="Cari pelanggan, HP, item, cabang" class="dcms-input py-2.5 text-xs">
     
     <!-- Filter Cabang -->
@@ -478,8 +484,18 @@
         <option value="200" @selected($perPage == 200)>200 baris</option>
     </select>
 
+    @if (!empty($isManagerScope) && isset($kodeSosmedOptions) && $kodeSosmedOptions->isNotEmpty())
+        <select name="kode_sosmed" class="dcms-input py-2.5 text-xs font-medium">
+            <option value="">Semua Kode Sosmed</option>
+            <option value="__UNASSIGNED__" @selected(request('kode_sosmed') === '__UNASSIGNED__')>Belum Diatur (Non-Sosmed)</option>
+            @foreach ($kodeSosmedOptions as $kodeOpt)
+                <option value="{{ $kodeOpt }}" @selected(request('kode_sosmed') === $kodeOpt)>{{ $kodeOpt }}</option>
+            @endforeach
+        </select>
+    @endif
+
     <button type="submit" class="dcms-primary-button px-4 py-2.5 text-xs font-bold whitespace-nowrap">Filter</button>
-    @if(request()->hasAny(['search', 'classification', 'period', 'category', 'brand', 'phone_status', 'cabang', 'per_page']))
+    @if(request()->hasAny(['search', 'classification', 'period', 'category', 'brand', 'phone_status', 'cabang', 'per_page', 'kode_sosmed']))
         <a href="{{ route('predictions.index') }}" class="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-center text-xs font-semibold text-slate-600 hover:bg-slate-50 transition whitespace-nowrap">Reset</a>
     @endif
 </form>
@@ -510,6 +526,19 @@
             <button id="bulk-broadcast-button" type="submit" disabled class="dcms-primary-button px-5 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50">
                 Assign ke Leads <span class="selected-count-badge">(0)</span>
             </button>
+            @if(auth()->check() && auth()->user()->isManager() && isset($adminKodeList) && $adminKodeList->isNotEmpty())
+            <div class="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-2 py-1">
+                <select id="master-assign-kode-select" class="rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none">
+                    <option value="">-- Kode Admin Sosmed --</option>
+                    @foreach ($adminKodeList as $kode)
+                        <option value="{{ $kode }}">{{ $kode }}</option>
+                    @endforeach
+                </select>
+                <button id="bulk-assign-sosmed-btn" type="button" disabled onclick="submitMasterAssignSosmed()" class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 transition cursor-pointer">
+                    Set Sosmed <span class="selected-count-badge">(0)</span>
+                </button>
+            </div>
+            @endif
             @else
             <span class="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900">
                 🔒 Mode Tamu: Aksi Mutasi Dibatasi
@@ -563,6 +592,11 @@
                                 @if($prediction->cabang)
                                     <span class="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 border border-slate-200" title="Cabang: {{ $prediction->cabang }}">
                                         🏢 {{ $prediction->cabang }}
+                                    </span>
+                                @endif
+                                @if(!empty($prediction->kode_sosmed_norm))
+                                    <span class="inline-flex items-center rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-700 border border-indigo-200" title="Admin Sosmed">
+                                        {{ $prediction->kode_sosmed_norm }}
                                     </span>
                                 @endif
                             </div>
@@ -761,6 +795,41 @@ function syncSelectedCounts() {
     if (broadcastBtn) {
         broadcastBtn.disabled = selected === 0;
     }
+    const sosmedBtn = document.getElementById('bulk-assign-sosmed-btn');
+    if (sosmedBtn) {
+        sosmedBtn.disabled = selected === 0;
+    }
+}
+
+function submitMasterAssignSosmed() {
+    const selectEl = document.getElementById('master-assign-kode-select');
+    const kode = selectEl ? selectEl.value.trim() : '';
+    const checkedIds = [...document.querySelectorAll('.prediction-checkbox:checked')].map(el => el.value).filter(Boolean);
+
+    if (checkedIds.length === 0) {
+        dcmsAlert('Silakan pilih minimal 1 pelanggan terlebih dahulu.', { title: 'Belum Ada Pilihan', type: 'warning' });
+        return;
+    }
+    if (!kode) {
+        dcmsAlert('Silakan pilih Kode Admin Sosmed tujuan terlebih dahulu.', { title: 'Kode Sosmed Kosong', type: 'warning' });
+        return;
+    }
+
+    const form = document.getElementById('master-assign-sosmed-form');
+    const container = document.getElementById('master-assign-sosmed-ids');
+    const kodeInput = document.getElementById('master-assign-sosmed-kode');
+    if (!form || !container || !kodeInput) return;
+
+    kodeInput.value = kode;
+    container.innerHTML = '';
+    checkedIds.forEach(id => {
+        const inp = document.createElement('input');
+        inp.type = 'hidden';
+        inp.name = 'prediction_ids[]';
+        inp.value = id;
+        container.appendChild(inp);
+    });
+    form.submit();
 }
 
 // Hook into change events
@@ -982,4 +1051,11 @@ document.addEventListener('DOMContentLoaded', () => {
 </script>
 
 @include('broadcasts.partials.progress-modal')
+@if(auth()->check() && auth()->user()->isManager())
+<form id="master-assign-sosmed-form" method="POST" action="{{ route('predictions.assign_sosmed') }}" class="hidden">
+    @csrf
+    <input type="hidden" name="kode_sosmed" id="master-assign-sosmed-kode">
+    <div id="master-assign-sosmed-ids"></div>
+</form>
+@endif
 @endsection

@@ -18,8 +18,8 @@
         <form method="POST" action="{{ route('login') }}" class="space-y-5">
             @csrf
             <div>
-                <label class="mb-2 block text-sm font-semibold" for="email">Email</label>
-                <input id="email" name="email" type="email" value="{{ old('email') }}" required autofocus class="dcms-input">
+                <label class="mb-2 block text-sm font-semibold" for="email">Email atau Username</label>
+                <input id="email" name="email" type="text" value="{{ old('email') }}" placeholder="Email atau Username (mis. sosmed 17)" required autofocus class="dcms-input">
                 @error('email')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
             </div>
             <div>

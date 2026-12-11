@@ -169,7 +169,10 @@ class LeadCustomerController extends Controller
         ]);
 
         $assigned = 0;
-        $predictions = RepeatOrderPrediction::whereIn('id', $validated['prediction_ids'])->get();
+        $predictions = RepeatOrderPrediction::query()
+            ->visibleTo($request->user())
+            ->whereIn('id', $validated['prediction_ids'])
+            ->get();
 
         foreach ($predictions as $prediction) {
             LeadCustomer::query()->updateOrCreate([

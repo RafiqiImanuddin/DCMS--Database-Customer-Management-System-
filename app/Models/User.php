@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'phone', 'password', 'role', 'kode_sosmed', 'kode_sosmed_norm', 'permissions'])]
+#[Fillable(['name', 'email', 'username', 'phone', 'password', 'role', 'kode_sosmed', 'kode_sosmed_norm', 'permissions'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -56,11 +56,32 @@ class User extends Authenticatable
     }
 
     /**
-     * Cek apakah akun berhak mengakses seluruh data CRM lintas kode admin sosmed.
+     * Cek apakah akun berhak mengakses seluruh data operasional (CRM, Format Keep, Master Customer) lintas kode admin sosmed.
+     */
+    public function canViewAllOperationalData(): bool
+    {
+        return $this->isSuperAdmin() || $this->isManager() || $this->isGuest();
+    }
+
+    /**
+     * Alias kompatibilitas untuk cek akses global CRM.
      */
     public function canViewAllCrm(): bool
     {
-        return $this->isSuperAdmin() || $this->isManager() || $this->isGuest();
+        return $this->canViewAllOperationalData();
+    }
+
+    /**
+     * Ambil kode admin sosmed yang telah dinormalisasi pada akun ini (mis. "SOSMED 17").
+     */
+    public function normalizedKodeSosmed(): string
+    {
+        $raw = $this->kode_sosmed_norm ?: $this->kode_sosmed;
+        if (trim((string) $raw) === '' && preg_match('/(?:SOSMED\s*[-_.]*\s*0*\d+|\.SOS\.0*\d+)/i', (string) ($this->username ?? ''))) {
+            $raw = $this->username;
+        }
+
+        return self::normalizeKodeSosmed($raw);
     }
 
     /**
@@ -404,11 +425,12 @@ class User extends Authenticatable
             return false;
         }
 
-        // Fallback izin bawaan jika permissions belum diatur secara eksplisit
+        // Fallback izin bawaan jika permissions belum diatur secara eksplisit (selaras dengan defaultPermissionsForRole)
         $features = static::availableFeatures();
         if (isset($features[$feature])) {
             $userRole = $this->role ?? 'user';
-            return in_array($userRole, $features[$feature]['default_roles'], true);
+
+            return in_array($feature, static::defaultPermissionsForRole($userRole), true);
         }
 
         return false;

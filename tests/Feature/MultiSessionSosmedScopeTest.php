@@ -1,0 +1,305 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\CrossSelling;
+use App\Models\RepeatOrderPrediction;
+use App\Models\SosmedKeep;
+use App\Models\User;
+use App\Services\RepeatOrderPredictor;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class MultiSessionSosmedScopeTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_user_can_login_with_username_or_kode_sosmed_and_email_remains_working(): void
+    {
+        $admin17 = User::factory()->create([
+            'name' => 'Admin SOSMED 17',
+            'email' => 'sosmed17@dcms.local',
+            'username' => 'sosmed 17',
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 17',
+            'kode_sosmed_norm' => 'SOSMED 17',
+            'password' => Hash::make('admin123'),
+        ]);
+
+        $manager = User::factory()->create([
+            'name' => 'Manager Utama',
+            'email' => 'manager@gadgetmart.id',
+            'role' => 'manager',
+            'password' => Hash::make('secret123'),
+        ]);
+
+        // 1. Login via username "sosmed 17"
+        $this->post(route('login'), [
+            'email' => 'sosmed 17',
+            'password' => 'admin123',
+        ])->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($admin17);
+
+        // Logout then login via compact variant "sosmed17" (uppercase/no space)
+        $this->post(route('logout'));
+        $this->post(route('login'), [
+            'email' => 'SOSMED17',
+            'password' => 'admin123',
+        ])->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($admin17);
+
+        // Wrong password fails
+        $this->post(route('logout'));
+        $this->from(route('login'))
+            ->post(route('login'), ['email' => 'sosmed 17', 'password' => 'wrongpass'])
+            ->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        // Traditional email login continues working
+        $this->post(route('login'), [
+            'email' => 'manager@gadgetmart.id',
+            'password' => 'secret123',
+        ])->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($manager);
+    }
+
+    public function test_superadmin_can_generate_sosmed_accounts_in_bulk_and_edit_username(): void
+    {
+        $superadmin = User::factory()->create(['role' => 'superadmin']);
+
+        $this->actingAs($superadmin)
+            ->post(route('settings.users.generate_sosmed'), [
+                'start_number' => 16,
+                'end_number' => 18,
+                'default_password' => 'admin123',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $u17 = User::where('username', 'sosmed 17')->firstOrFail();
+        $this->assertSame('admin', $u17->role);
+        $this->assertSame('SOSMED 17', $u17->kode_sosmed_norm);
+
+        // Verify generated account can authenticate immediately
+        $this->post(route('logout'));
+        $this->post(route('login'), [
+            'email' => 'sosmed 17',
+            'password' => 'admin123',
+        ])->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($u17);
+
+        // Verify Superadmin can update username + kode_sosmed via User Management
+        $this->actingAs($superadmin)
+            ->put(route('settings.users.permissions.update', $u17), [
+                'role' => 'admin',
+                'username' => 'admin_s17',
+                'kode_sosmed' => 'BJM.SOS.017 - SOSMED 17',
+                'permissions' => ['dashboard', 'workspace_format_keep', 'predictions'],
+            ])
+            ->assertRedirect();
+
+        $u17->refresh();
+        $this->assertSame('admin_s17', $u17->username);
+        $this->assertSame('SOSMED 17', $u17->kode_sosmed_norm);
+    }
+
+    public function test_format_keep_is_strictly_scoped_per_admin_kode_sosmed_and_protects_mutations(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $admin17 = User::factory()->create([
+            'username' => 'sosmed 17',
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 17',
+            'kode_sosmed_norm' => 'SOSMED 17',
+        ]);
+
+        $keep17 = SosmedKeep::create([
+            'nama' => 'Customer Tujuh Belas',
+            'nomor_wa' => '6281111111117',
+            'barang_keep' => 'iPhone 15',
+            'kode_sosmed' => 'BJM.SOS.017 - SOSMED 17',
+            'status' => 'PENDING',
+        ]);
+
+        $keep5 = SosmedKeep::create([
+            'nama' => 'Customer Lima',
+            'nomor_wa' => '6281111111105',
+            'barang_keep' => 'Samsung A55',
+            'kode_sosmed' => 'SOSMED 5',
+            'status' => 'PENDING',
+        ]);
+
+        $keep1 = SosmedKeep::create([
+            'nama' => 'Customer Satu',
+            'nomor_wa' => '6281111111101',
+            'barang_keep' => 'Xiaomi 14',
+            'kode_sosmed' => 'SOSMED 1',
+            'status' => 'PENDING',
+        ]);
+
+        // Admin SOSMED 17 sees only SOSMED 17 (must NOT see SOSMED 5 or false-match SOSMED 1)
+        $res17 = $this->actingAs($admin17)->getJson('/api/sosmed-keeps');
+        $res17->assertOk()->assertJsonPath('total', 1);
+        $this->assertSame('Customer Tujuh Belas', $res17->json('data.0.nama'));
+
+        // Latest polling is also scoped
+        $latest17 = $this->actingAs($admin17)->getJson('/api/sosmed-keeps/latest?after_id=0');
+        $latest17->assertOk()->assertJsonPath('latest_id', $keep17->id);
+
+        // Mutating another admin's Format Keep row returns 403
+        $this->actingAs($admin17)
+            ->postJson('/api/update-keep-status', ['id' => $keep5->id, 'status' => 'WIN'])
+            ->assertStatus(403);
+        $this->actingAs($admin17)
+            ->postJson('/api/update-report-ar', ['id' => $keep5->id, 'arDoc' => 'AR-999'])
+            ->assertStatus(403);
+        $this->actingAs($admin17)
+            ->postJson('/api/assign-keep-fu', ['id' => $keep5->id, 'nama_fu' => 'Test', 'nomor_fu' => '08123456789'])
+            ->assertStatus(403);
+
+        // Mutating own SOSMED 17 row succeeds
+        $this->actingAs($admin17)
+            ->postJson('/api/update-keep-status', ['id' => $keep17->id, 'status' => 'ON PROGRESS'])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+        $this->assertSame('ON PROGRESS', $keep17->fresh()->status);
+
+        // Manager sees all 3 rows
+        $resMgr = $this->actingAs($manager)->getJson('/api/sosmed-keeps');
+        $resMgr->assertOk()->assertJsonPath('total', 3);
+    }
+
+    public function test_master_customer_predictions_rebuild_and_scoping_isolate_per_admin_kode_sosmed(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $admin17 = User::factory()->create([
+            'username' => 'sosmed 17',
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 17',
+            'kode_sosmed_norm' => 'SOSMED 17',
+        ]);
+
+        // Fallback SosmedKeep for Customer C (who bought via regular store sales in CrossSelling)
+        SosmedKeep::create([
+            'nama' => 'Customer C Keep17',
+            'nomor_wa' => '6281333333303',
+            'barang_keep' => 'Oppo Reno',
+            'kode_sosmed' => 'SOSMED 17',
+            'status' => 'WIN',
+        ]);
+
+        // Customer A: Explicit Sosmed 17 in CrossSelling.slp_name
+        CrossSelling::create([
+            'customer_vendor_code' => 'CUST-A17',
+            'customer_vendor_name' => 'Customer A Tujuh Belas',
+            'no_hp_customer' => '6281111111101',
+            'cabang' => 'BJMC',
+            'item_code' => 'GAD.SAM.A55',
+            'dscription' => 'Samsung A55',
+            'slp_name' => 'BJM.SOS.017 - SOSMED 17',
+            'posting_date' => '2026-11-10',
+            'quantity' => 1,
+            'harga_jual' => 5000000,
+        ]);
+
+        // Customer B: Explicit Sosmed 5 in CrossSelling.slp_name
+        CrossSelling::create([
+            'customer_vendor_code' => 'CUST-B05',
+            'customer_vendor_name' => 'Customer B Lima',
+            'no_hp_customer' => '6281222222202',
+            'cabang' => 'BJMC',
+            'item_code' => 'GAD.XMI.14',
+            'dscription' => 'Xiaomi 14',
+            'slp_name' => 'BJM.SOS.005 - SOSMED 5',
+            'posting_date' => '2026-11-12',
+            'quantity' => 1,
+            'harga_jual' => 7000000,
+        ]);
+
+        // Customer C: Regular SPG in CrossSelling, matched to SOSMED 17 via SosmedKeep phone
+        CrossSelling::create([
+            'customer_vendor_code' => 'CUST-C17',
+            'customer_vendor_name' => 'Customer C Fallback17',
+            'no_hp_customer' => '6281333333303',
+            'cabang' => 'BJMA',
+            'item_code' => 'GAD.OPP.R12',
+            'dscription' => 'Oppo Reno 12',
+            'slp_name' => 'SPG TOKO BJMA',
+            'posting_date' => '2026-11-14',
+            'quantity' => 1,
+            'harga_jual' => 4500000,
+        ]);
+
+        // Customer D: Regular SPG with no Sosmed history
+        CrossSelling::create([
+            'customer_vendor_code' => 'CUST-D00',
+            'customer_vendor_name' => 'Customer D Unassigned',
+            'no_hp_customer' => '6281444444404',
+            'cabang' => 'BJMC',
+            'item_code' => 'GAD.VIV.V40',
+            'dscription' => 'Vivo V40',
+            'slp_name' => 'SPG REGULER',
+            'posting_date' => '2026-11-15',
+            'quantity' => 1,
+            'harga_jual' => 6000000,
+        ]);
+
+        app(RepeatOrderPredictor::class)->rebuild();
+
+        $predA = RepeatOrderPrediction::where('customer_vendor_code', 'CUST-A17')->firstOrFail();
+        $predB = RepeatOrderPrediction::where('customer_vendor_code', 'CUST-B05')->firstOrFail();
+        $predC = RepeatOrderPrediction::where('customer_vendor_code', 'CUST-C17')->firstOrFail();
+        $predD = RepeatOrderPrediction::where('customer_vendor_code', 'CUST-D00')->firstOrFail();
+
+        $this->assertSame('SOSMED 17', $predA->kode_sosmed_norm);
+        $this->assertSame('SOSMED 5', $predB->kode_sosmed_norm);
+        $this->assertSame('SOSMED 17', $predC->kode_sosmed_norm);
+        $this->assertNull($predD->kode_sosmed_norm);
+
+        // Admin SOSMED 17 sees A & C only, not B or D
+        $adminRes = $this->followingRedirects()->actingAs($admin17)->get(route('predictions.index'));
+        $adminRes->assertOk()
+            ->assertSee('Mode Admin: SOSMED 17')
+            ->assertSee('Customer A Tujuh Belas')
+            ->assertSee('Customer C Fallback17')
+            ->assertDontSee('Customer B Lima')
+            ->assertDontSee('Customer D Unassigned');
+
+        // Admin SOSMED 17 cannot assign or single-broadcast Customer B
+        $this->actingAs($admin17)->post(route('predictions.assign'), [
+            'prediction_ids' => [$predB->id],
+        ]);
+        $this->assertDatabaseMissing('lead_customers', [
+            'user_id' => $admin17->id,
+            'repeat_order_prediction_id' => $predB->id,
+        ]);
+
+        $this->actingAs($admin17)->post(route('broadcasts.store', $predB), [
+            'message' => 'Test unauthorized',
+            'gateway_target' => 'broadcast',
+        ])->assertStatus(403);
+
+        // Manager sees ALL 4 customers and can assign Customer D to SOSMED 17
+        $mgrRes = $this->followingRedirects()->actingAs($manager)->get(route('predictions.index'));
+        $mgrRes->assertOk()
+            ->assertSee('Mode Manager: Semua Kode Sosmed')
+            ->assertSee('Customer A Tujuh Belas')
+            ->assertSee('Customer B Lima')
+            ->assertSee('Customer D Unassigned');
+
+        $this->actingAs($manager)->post(route('predictions.assign_sosmed'), [
+            'prediction_ids' => [$predD->id],
+            'kode_sosmed' => 'SOSMED 17',
+        ])->assertRedirect();
+
+        $this->assertSame('SOSMED 17', $predD->fresh()->kode_sosmed_norm);
+
+        // Now Admin SOSMED 17 can see Customer D too
+        $this->followingRedirects()
+            ->actingAs($admin17)
+            ->get(route('predictions.index'))
+            ->assertOk()
+            ->assertSee('Customer D Unassigned');
+    }
+}

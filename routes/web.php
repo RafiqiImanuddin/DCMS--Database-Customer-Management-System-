@@ -73,6 +73,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/predictions/rebuild', [RepeatOrderPredictionController::class, 'rebuild'])->name('predictions.rebuild');
     Route::get('/predictions', RepeatOrderPredictionController::class)->name('predictions.index');
     Route::post('/predictions/assign', [LeadCustomerController::class, 'assign'])->name('predictions.assign');
+    Route::post('/predictions/assign-sosmed', [RepeatOrderPredictionController::class, 'assignSosmed'])->name('predictions.assign_sosmed');
 
     // Fitur Leads Customer & Download
     Route::get('/leads/download', [LeadCustomerController::class, 'download'])->name('leads.download');
@@ -184,6 +185,7 @@ Route::middleware('auth')->group(function () {
     // Manajemen Akun & Checklist Hak Akses Fitur (Khusus Superadmin)
     Route::get('/settings/users', [\App\Http\Controllers\UserController::class, 'manageUsers'])->name('settings.users.index');
     Route::post('/settings/users', [\App\Http\Controllers\UserController::class, 'storeByAdmin'])->name('settings.users.store');
+    Route::post('/settings/users/generate-sosmed', [\App\Http\Controllers\UserController::class, 'generateSosmedAccounts'])->name('settings.users.generate_sosmed');
     Route::put('/settings/users/{user}/permissions', [\App\Http\Controllers\UserController::class, 'updatePermissions'])->name('settings.users.permissions.update');
     Route::delete('/settings/users/{user}', [\App\Http\Controllers\UserController::class, 'destroy'])->name('settings.users.destroy');
 

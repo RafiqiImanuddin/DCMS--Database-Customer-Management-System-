@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class AuthController extends Controller
@@ -20,13 +22,53 @@ class AuthController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $credentials = $request->validate([
-            'email' => ['required', 'email'],
+        $validated = $request->validate([
+            'email' => ['required', 'string', 'max:255'],
             'password' => ['required', 'string'],
         ]);
 
-        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
-            return back()->withErrors(['email' => 'Email atau password tidak sesuai.'])->withInput($request->only('email'));
+        $loginInput = trim((string) $validated['email']);
+        $password = (string) $validated['password'];
+        $remember = $request->boolean('remember');
+        $authenticated = false;
+
+        if (filter_var($loginInput, FILTER_VALIDATE_EMAIL)) {
+            $authenticated = Auth::attempt([
+                'email' => strtolower($loginInput),
+                'password' => $password,
+            ], $remember);
+        } else {
+            $lowerLogin = strtolower($loginInput);
+            $compactLogin = preg_replace('/\s+/', '', $lowerLogin) ?? $lowerLogin;
+            $normSosmed = User::normalizeKodeSosmed($loginInput);
+
+            $candidate = User::query()
+                ->where(function ($q) use ($lowerLogin, $compactLogin, $normSosmed): void {
+                    if (Schema::hasColumn('users', 'username')) {
+                        $q->whereRaw('LOWER(TRIM(COALESCE(username, ""))) = ?', [$lowerLogin])
+                            ->orWhereRaw('REPLACE(LOWER(TRIM(COALESCE(username, ""))), " ", "") = ?', [$compactLogin]);
+                    }
+                    if ($normSosmed !== '' && Schema::hasColumn('users', 'kode_sosmed_norm')) {
+                        $q->orWhere(function ($sub) use ($normSosmed): void {
+                            $sub->where('kode_sosmed_norm', $normSosmed)
+                                ->whereIn('role', ['admin', 'user']);
+                        });
+                    }
+                })
+                ->first();
+
+            if ($candidate) {
+                $authenticated = Auth::attempt([
+                    'id' => $candidate->id,
+                    'password' => $password,
+                ], $remember);
+            }
+        }
+
+        if (! $authenticated) {
+            return back()
+                ->withErrors(['email' => 'Email/Username atau password tidak sesuai.'])
+                ->withInput($request->only('email'));
         }
 
         $request->session()->regenerate();

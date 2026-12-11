@@ -243,6 +243,8 @@ class BroadcastReportController extends Controller
 
     public function store(Request $request, RepeatOrderPrediction $prediction, BroadcastService $service): RedirectResponse
     {
+        abort_unless($prediction->isAccessibleBy($request->user()), 403, 'Akses ditolak: Customer ini bukan milik kode admin sosmed Anda.');
+
         $validated = $request->validate([
             'title' => ['nullable', 'string', 'max:255'],
             'message' => ['required', 'string', 'max:2500'],
@@ -446,7 +448,11 @@ class BroadcastReportController extends Controller
         ]);
 
         $requestedIds = array_values(array_map('intval', $validated['prediction_ids']));
-        $predictionsById = RepeatOrderPrediction::whereIn('id', $requestedIds)->get()->keyBy('id');
+        $predictionsById = RepeatOrderPrediction::query()
+            ->visibleTo($request->user())
+            ->whereIn('id', $requestedIds)
+            ->get()
+            ->keyBy('id');
         $predictions = collect($requestedIds)
             ->map(fn (int $id) => $predictionsById->get($id))
             ->filter()

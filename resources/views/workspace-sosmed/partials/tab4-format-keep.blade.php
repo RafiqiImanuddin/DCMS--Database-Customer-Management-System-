@@ -3,13 +3,21 @@
         <!-- 1. Header: Selaras dengan Customer & Outreach (Leads & Master Customer) -->
         <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                     <span class="inline-flex items-center gap-1.5 rounded-full bg-brand-500/10 px-2.5 py-0.5 text-xs font-bold text-brand-700">
                         <span class="size-2 rounded-full bg-brand-500"></span>
                         Format Keep
                     </span>
                     <span class="text-xs text-slate-400">&bull;</span>
                     <span class="text-xs font-medium text-slate-500">Rekap Data Booking & Keep Sosmed</span>
+                    @if (auth()->check() && ! auth()->user()->canViewAllOperationalData())
+                        @php($userKodeKeep = auth()->user()->normalizedKodeSosmed())
+                        @if ($userKodeKeep !== '')
+                            <span class="inline-flex items-center rounded-full bg-sky-50 border border-sky-200 px-2.5 py-0.5 text-[11px] font-bold text-sky-700">Mode Admin: {{ $userKodeKeep }}</span>
+                        @else
+                            <span class="inline-flex items-center rounded-full bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">Kode Admin Sosmed Belum Diatur</span>
+                        @endif
+                    @endif
                 </div>
                 <h1 class="mt-1 text-2xl font-black text-slate-900">Format Keep Customer</h1>
             </div>
@@ -175,11 +183,19 @@
                 </div>
 
                 <!-- Kode Sosmed Dropdown -->
+                @if (! auth()->check() || auth()->user()->canViewAllOperationalData())
                 <div class="lg:col-span-2">
                     <select id="keepFilterSosmed" class="dcms-input py-2.5 text-xs font-semibold text-slate-700" onchange="applyKeepFilters()">
                         <option value="ALL">Semua Kode Sosmed</option>
                     </select>
                 </div>
+                @else
+                <div class="lg:col-span-2">
+                    <div class="dcms-input py-2.5 px-3 text-xs font-mono font-bold text-sky-700 bg-sky-50/70 border-sky-200 truncate" title="Terscope ke kode sosmed akun Anda">
+                        {{ auth()->user()->normalizedKodeSosmed() ?: 'Kode Belum Diatur' }}
+                    </div>
+                </div>
+                @endif
 
                 <!-- Status & Reset Button -->
                 <div class="lg:col-span-2 flex items-center gap-2">

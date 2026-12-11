@@ -329,7 +329,11 @@ class GoogleSheetKeepSyncService
                 150
             );
 
-            $rows[] = [
+            $rawKodeSosmed = $this->cleanUtf8($data['kode sosmed'] ?? null, 60);
+            $rawRemarks = $this->cleanUtf8($data['remarks'] ?? $data['remaks'] ?? null, 120);
+            $normKodeSosmed = \App\Models\User::normalizeKodeSosmed($rawKodeSosmed ?: $rawRemarks);
+
+            $rowPayload = [
                 'message_id' => $this->cleanUtf8($data['messageid'] ?? $data['message id'] ?? null, 100) ?: null,
                 'keep_timestamp' => $parsedTimestamp ? $parsedTimestamp->format('Y-m-d H:i:s') : $nowStr,
                 'nomor_sender' => $this->normalizePhone((string) ($data['nomor sender'] ?? '')) ?: $this->cleanUtf8($data['nomor sender'] ?? null, 35),
@@ -342,8 +346,8 @@ class GoogleSheetKeepSyncService
                 'barang_keep' => $barangKeep,
                 'tanggal_ambil' => $this->cleanUtf8($data['tanggal ambil'] ?? null, 100),
                 'catatan' => $this->cleanUtf8($data['catatan'] ?? null),
-                'remarks' => $this->cleanUtf8($data['remarks'] ?? $data['remaks'] ?? null, 120),
-                'kode_sosmed' => $this->cleanUtf8($data['kode sosmed'] ?? null, 60),
+                'remarks' => $rawRemarks,
+                'kode_sosmed' => $rawKodeSosmed,
                 'report_ar' => $this->cleanUtf8($data['report ar'] ?? null, 50),
                 'tanggal_input_ar' => $parsedTglInput ? $parsedTglInput->format('Y-m-d H:i:s') : null,
                 'ar_vlookup' => $this->cleanUtf8($data['ar dari vlookup'] ?? null, 50),
@@ -360,6 +364,10 @@ class GoogleSheetKeepSyncService
                 'item' => $this->cleanUtf8($data['item'] ?? null, 150),
                 'nomor_fu' => $rawFuColumnPhone ?: ($rawFollowUpPhone ?: $this->cleanUtf8($data['nomor fu'] ?? null, 50)),
             ];
+            if (\Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'kode_sosmed_norm')) {
+                $rowPayload['kode_sosmed_norm'] = $normKodeSosmed !== '' ? $normKodeSosmed : null;
+            }
+            $rows[] = $rowPayload;
         }
 
         fclose($stream);
@@ -427,13 +435,17 @@ class GoogleSheetKeepSyncService
             return ['inserted' => 0, 'updated' => 0, 'unchanged' => 0];
         }
 
-        $dbQuery = DB::table('sosmed_keeps')->select([
+        $selectCols = [
             'id', 'message_id', 'keep_timestamp', 'nomor_sender', 'grup_id', 'sender', 'grup',
             'jenis_chat', 'nama', 'nomor_wa', 'barang_keep', 'tanggal_ambil', 'catatan', 'remarks',
             'kode_sosmed', 'report_ar', 'tanggal_input_ar', 'ar_vlookup', 'tanggal_vlookup',
             'cabang', 'evidence', 'nomor_follow_up', 'nama_tim_follow_up', 'status',
             'feedback_tim_fu', 'nama_toko_kompetitor', 'user_kredit', 'periode', 'item', 'nomor_fu',
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'kode_sosmed_norm')) {
+            $selectCols[] = 'kode_sosmed_norm';
+        }
+        $dbQuery = DB::table('sosmed_keeps')->select($selectCols);
 
         if ($scope !== 'all' && ! empty($targetPeriods)) {
             $dbQuery->where(function ($q) use ($targetPeriods): void {
@@ -613,6 +625,9 @@ class GoogleSheetKeepSyncService
             'cabang', 'evidence', 'nomor_follow_up', 'nama_tim_follow_up',
             'feedback_tim_fu', 'nama_toko_kompetitor', 'user_kredit', 'periode', 'item', 'nomor_fu',
         ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'kode_sosmed_norm')) {
+            $directSyncFields[] = 'kode_sosmed_norm';
+        }
 
         foreach ($directSyncFields as $field) {
             $newVal = $sheetRow[$field] ?? null;

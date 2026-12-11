@@ -8,6 +8,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class UserController extends Controller
@@ -280,6 +282,12 @@ class UserController extends Controller
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('email', 'like', "%{$search}%")
                     ->orWhere('phone', 'like', "%{$search}%");
+                if (Schema::hasColumn('users', 'username')) {
+                    $q->orWhere('username', 'like', "%{$search}%");
+                }
+                if (Schema::hasColumn('users', 'kode_sosmed')) {
+                    $q->orWhere('kode_sosmed', 'like', "%{$search}%");
+                }
             });
         }
 
@@ -336,7 +344,8 @@ class UserController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'username' => ['nullable', 'string', 'max:80', 'unique:users,username'],
+            'email' => ['nullable', 'string', 'email', 'max:255', 'unique:users,email'],
             'phone' => ['nullable', 'string', 'max:25'],
             'role' => ['required', 'string', 'in:manager,admin,user'],
             'kode_sosmed' => ['nullable', 'string', 'max:80'],
@@ -345,26 +354,47 @@ class UserController extends Controller
             'permissions.*' => ['string', 'in:' . implode(',', $featureKeys)],
         ], [
             'name.required' => 'Nama lengkap wajib diisi.',
-            'email.required' => 'Email wajib diisi.',
+            'username.unique' => 'Username sudah terdaftar pada akun lain.',
+            'email.email' => 'Format email tidak valid.',
             'email.unique' => 'Email sudah terdaftar pada akun lain.',
             'password.required' => 'Kata sandi wajib diisi.',
             'password.min' => 'Kata sandi minimal 6 karakter.',
         ]);
+
+        $rawUsername = strtolower(trim((string) ($validated['username'] ?? '')));
+        $rawKodeSosmed = trim((string) ($validated['kode_sosmed'] ?? ''));
+        $normKodeSosmed = User::normalizeKodeSosmed($rawKodeSosmed);
+
+        if ($rawUsername === '' && $normKodeSosmed !== '') {
+            $rawUsername = strtolower($normKodeSosmed);
+        }
+
+        $email = strtolower(trim((string) ($validated['email'] ?? '')));
+        if ($email === '') {
+            $slugSource = $rawUsername !== '' ? $rawUsername : ($normKodeSosmed !== '' ? $normKodeSosmed : $validated['name']);
+            $baseSlug = Str::slug($slugSource) ?: 'user';
+            $email = "{$baseSlug}@dcms.local";
+            $suffix = 1;
+            while (User::where('email', $email)->exists()) {
+                $email = "{$baseSlug}{$suffix}@dcms.local";
+                $suffix++;
+            }
+        }
 
         $role = $validated['role'];
         $permissions = isset($validated['permissions'])
             ? array_values($validated['permissions'])
             : User::defaultPermissionsForRole($role);
 
-        $rawKodeSosmed = trim((string) ($validated['kode_sosmed'] ?? ''));
-        $normKodeSosmed = User::normalizeKodeSosmed($rawKodeSosmed);
-
         $userData = [
             'name' => trim($validated['name']),
-            'email' => strtolower(trim($validated['email'])),
+            'email' => $email,
             'password' => Hash::make($validated['password']),
             'role' => $role,
         ];
+        if (Schema::hasColumn('users', 'username') && $rawUsername !== '') {
+            $userData['username'] = $rawUsername;
+        }
         if (Schema::hasColumn('users', 'phone') && ! empty($validated['phone'])) {
             $userData['phone'] = trim($validated['phone']);
         }
@@ -381,6 +411,81 @@ class UserController extends Controller
         User::create($userData);
 
         return back()->with('success', 'Akun ' . $validated['name'] . ' berhasil ditambahkan beserta izin checklist fiturnya.');
+    }
+
+    /**
+     * Generate akun Admin Sosmed massal (mis. sosmed 1 s/d sosmed 30) beserta username & kode sosmed.
+     */
+    public function generateSosmedAccounts(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()?->isSuperAdmin(), 403, 'Akses terbatas.');
+
+        $validated = $request->validate([
+            'start_number' => ['required', 'integer', 'min:1', 'max:99'],
+            'end_number' => ['required', 'integer', 'min:1', 'max:99', 'gte:start_number'],
+            'default_password' => ['required', 'string', 'min:6', 'max:64'],
+        ]);
+
+        $start = (int) $validated['start_number'];
+        $end = (int) $validated['end_number'];
+        $passwordHash = Hash::make($validated['default_password']);
+        $defaultPerms = User::defaultPermissionsForRole('admin');
+        $hasUsername = Schema::hasColumn('users', 'username');
+        $hasKode = Schema::hasColumn('users', 'kode_sosmed');
+        $hasKodeNorm = Schema::hasColumn('users', 'kode_sosmed_norm');
+        $hasPerms = Schema::hasColumn('users', 'permissions');
+
+        $created = 0;
+        $skipped = 0;
+
+        for ($num = $start; $num <= $end; $num++) {
+            $kodeNorm = "SOSMED {$num}";
+            $username = "sosmed {$num}";
+            $email = "sosmed{$num}@dcms.local";
+
+            $exists = User::query()
+                ->where(function ($q) use ($username, $email, $kodeNorm, $hasUsername, $hasKodeNorm): void {
+                    $q->where('email', $email);
+                    if ($hasUsername) {
+                        $q->orWhereRaw('LOWER(TRIM(COALESCE(username, ""))) = ?', [$username]);
+                    }
+                    if ($hasKodeNorm) {
+                        $q->orWhere(function ($sub) use ($kodeNorm): void {
+                            $sub->where('kode_sosmed_norm', $kodeNorm)->where('role', 'admin');
+                        });
+                    }
+                })
+                ->exists();
+
+            if ($exists) {
+                $skipped++;
+                continue;
+            }
+
+            $payload = [
+                'name' => "Admin {$kodeNorm}",
+                'email' => $email,
+                'password' => $passwordHash,
+                'role' => 'admin',
+            ];
+            if ($hasUsername) {
+                $payload['username'] = $username;
+            }
+            if ($hasKode) {
+                $payload['kode_sosmed'] = $kodeNorm;
+            }
+            if ($hasKodeNorm) {
+                $payload['kode_sosmed_norm'] = $kodeNorm;
+            }
+            if ($hasPerms) {
+                $payload['permissions'] = $defaultPerms;
+            }
+
+            User::create($payload);
+            $created++;
+        }
+
+        return back()->with('success', "Berhasil membuat {$created} akun Admin Sosmed baru (dilewati karena sudah ada: {$skipped}). Login menggunakan username mis. \"sosmed {$start}\".");
     }
 
     /**
@@ -407,13 +512,20 @@ class UserController extends Controller
 
         $validated = $request->validate([
             'role' => ['sometimes', 'required', 'string', 'in:manager,admin,user'],
+            'username' => ['nullable', 'string', 'max:80', Rule::unique('users', 'username')->ignore($user->id)],
             'kode_sosmed' => ['nullable', 'string', 'max:80'],
+            'new_password' => ['nullable', 'string', 'min:6', 'max:64'],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', 'in:' . implode(',', $featureKeys)],
         ]);
 
         if (isset($validated['role'])) {
             $user->role = $validated['role'];
+        }
+
+        if ($request->has('username') && Schema::hasColumn('users', 'username')) {
+            $cleanUsername = strtolower(trim((string) ($validated['username'] ?? '')));
+            $user->username = $cleanUsername !== '' ? $cleanUsername : null;
         }
 
         if ($request->has('kode_sosmed') && Schema::hasColumn('users', 'kode_sosmed')) {
@@ -423,6 +535,10 @@ class UserController extends Controller
             if (Schema::hasColumn('users', 'kode_sosmed_norm')) {
                 $user->kode_sosmed_norm = $normKode !== '' ? $normKode : null;
             }
+        }
+
+        if (! empty($validated['new_password'])) {
+            $user->password = Hash::make($validated['new_password']);
         }
 
         if (Schema::hasColumn('users', 'permissions')) {

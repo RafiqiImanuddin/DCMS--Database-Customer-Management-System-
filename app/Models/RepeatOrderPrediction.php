@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Schema;
 
-#[Fillable(['cross_selling_import_id', 'customer_vendor_code', 'customer_vendor_name', 'no_hp_customer', 'cabang', 'item_code', 'dscription', 'first_order_date', 'last_order_date', 'transaction_count', 'total_quantity', 'total_value', 'average_gap_days', 'predicted_repeat_date', 'confidence', 'classification', 'period_label'])]
+#[Fillable(['cross_selling_import_id', 'customer_vendor_code', 'customer_vendor_name', 'no_hp_customer', 'cabang', 'kode_sosmed', 'kode_sosmed_norm', 'item_code', 'dscription', 'first_order_date', 'last_order_date', 'transaction_count', 'total_quantity', 'total_value', 'average_gap_days', 'predicted_repeat_date', 'confidence', 'classification', 'period_label'])]
 class RepeatOrderPrediction extends Model
 {
     protected function casts(): array
@@ -24,6 +26,50 @@ class RepeatOrderPrediction extends Model
     public function crossSellingImport(): BelongsTo
     {
         return $this->belongsTo(CrossSellingImport::class);
+    }
+
+    /**
+     * Scope visibilitas Master Customer berdasarkan role & kode admin sosmed user login.
+     */
+    public function scopeVisibleTo(Builder $query, ?User $user): Builder
+    {
+        if (! $user || $user->canViewAllOperationalData()) {
+            return $query;
+        }
+
+        $userNorm = $user->normalizedKodeSosmed();
+        if ($userNorm === '') {
+            return $query;
+        }
+
+        if (Schema::hasColumn($this->getTable(), 'kode_sosmed_norm')) {
+            return $query->where('repeat_order_predictions.kode_sosmed_norm', $userNorm);
+        }
+
+        return $query;
+    }
+
+    /**
+     * Cek apakah akun berhak mengakses atau mem-broadcast record Master Customer ini.
+     */
+    public function isAccessibleBy(?User $user): bool
+    {
+        if (! $user) {
+            return false;
+        }
+
+        if ($user->canViewAllOperationalData()) {
+            return true;
+        }
+
+        $userNorm = $user->normalizedKodeSosmed();
+        if ($userNorm === '') {
+            return false;
+        }
+
+        $rowNorm = User::normalizeKodeSosmed($this->kode_sosmed_norm ?: $this->kode_sosmed);
+
+        return $rowNorm !== '' && $rowNorm === $userNorm;
     }
 
     public function getCategoryAttribute(): string

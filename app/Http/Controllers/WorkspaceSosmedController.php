@@ -468,6 +468,9 @@ class WorkspaceSosmedController extends Controller
         }
 
         if ($keep) {
+            if (($actor = $request->user()) && ! $keep->isAccessibleBy($actor)) {
+                return response()->json(['error' => 'Akses ditolak: Anda hanya dapat mengelola Format Keep milik kode admin sosmed Anda.'], 403);
+            }
             if ($status !== null && $status !== '') {
                 $keep->status = trim((string) $status);
             }
@@ -515,6 +518,9 @@ class WorkspaceSosmedController extends Controller
         }
 
         if ($keep) {
+            if (($actor = $request->user()) && ! $keep->isAccessibleBy($actor)) {
+                return response()->json(['error' => 'Akses ditolak: Anda hanya dapat menginput AR Format Keep milik kode admin sosmed Anda.'], 403);
+            }
             $keep->report_ar = $cleanARDoc;
             $keep->tanggal_input_ar = $cleanARDoc !== '' ? now() : null;
             $keep->save();
@@ -570,6 +576,9 @@ class WorkspaceSosmedController extends Controller
         }
 
         if ($keep) {
+            if (($actor = $request->user()) && ! $keep->isAccessibleBy($actor)) {
+                return response()->json(['error' => 'Akses ditolak: Anda hanya dapat assign PIC untuk Format Keep milik kode admin sosmed Anda.'], 403);
+            }
             $keep->nama_tim_follow_up = $namaFU ?: $keep->nama_tim_follow_up;
             $keep->nomor_fu = $cleanNomorFU ?: $keep->nomor_fu;
             $keep->nomor_follow_up = $cleanNomorFU ?: $keep->nomor_follow_up;
@@ -621,6 +630,10 @@ class WorkspaceSosmedController extends Controller
 
         if (! $keep) {
             return response()->json(['error' => 'Data format keep tidak ditemukan di database.'], 404);
+        }
+
+        if (! $keep->isAccessibleBy($request->user())) {
+            return response()->json(['error' => 'Akses ditolak: Anda hanya dapat menghapus Format Keep milik kode admin sosmed Anda.'], 403);
         }
 
         $deletedId = $keep->id;

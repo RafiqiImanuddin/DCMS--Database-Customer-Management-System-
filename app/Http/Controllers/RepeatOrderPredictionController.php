@@ -5,13 +5,16 @@ namespace App\Http\Controllers;
 use App\Models\BroadcastTemplate;
 use App\Models\CrossSelling;
 use App\Models\RepeatOrderPrediction;
+use App\Models\User;
 use App\Services\FastXlsxWriter;
 use App\Services\WatzapService;
 use App\Support\BrandCategory;
 use App\Support\PhoneNumberSql;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -20,7 +23,8 @@ class RepeatOrderPredictionController extends Controller
 {
     public function __invoke(Request $request, WatzapService $watzap): View
     {
-        abort_unless($request->user()?->canAccessFeature('predictions'), 403, 'Akses terbatas: Fitur Master Customer tidak diaktifkan untuk akun Anda.');
+        $user = $request->user();
+        abort_unless($user?->canAccessFeature('predictions'), 403, 'Akses terbatas: Fitur Master Customer tidak diaktifkan untuk akun Anda.');
         $query = $this->buildFilteredQuery($request);
         $chartQuery = $this->buildFilteredQuery($request, false);
 
@@ -32,9 +36,14 @@ class RepeatOrderPredictionController extends Controller
         $validWaSql = PhoneNumberSql::validWhatsApp('no_hp_customer');
         $invalidWaSql = PhoneNumberSql::invalidWhatsApp('no_hp_customer');
 
-        // 1. Executive Summary Statistics (Digabung menjadi 1 query agregat + 1 distinct CrossSelling, cached 10 menit)
-        $summary = cache()->remember('repeat_order_executive_summary_stats_v2', now()->addMinutes(10), function () use ($today, $in30Days, $thisMonthStart, $thisMonthEnd, $validWaSql) {
+        $isManagerScope = $user->canViewAllOperationalData();
+        $userKodeNorm = $user->normalizedKodeSosmed();
+        $scopeKey = ($isManagerScope || $userKodeNorm === '') ? 'all' : ('kode_' . md5($userKodeNorm));
+
+        // 1. Executive Summary Statistics (Scoped per Manager vs Admin Kode Sosmed, cached 10 menit)
+        $summary = cache()->remember('repeat_order_executive_summary_stats_v3_' . $scopeKey, now()->addMinutes(10), function () use ($today, $in30Days, $thisMonthStart, $thisMonthEnd, $validWaSql, $user, $isManagerScope, $userKodeNorm) {
             $agg = RepeatOrderPrediction::query()
+                ->visibleTo($user)
                 ->selectRaw("
                     COUNT(*) as total_repeat_orders,
                     COUNT(DISTINCT customer_vendor_code) as total_repeat_customers,
@@ -70,7 +79,9 @@ class RepeatOrderPredictionController extends Controller
 
             $totalRepeatCustomers = (int) ($agg->total_repeat_customers ?? 0);
             $totalRepeatOrders = (int) ($agg->total_repeat_orders ?? 0);
-            $totalAllCustomers = CrossSelling::distinct('customer_vendor_code')->count('customer_vendor_code');
+            $totalAllCustomers = ($isManagerScope || $userKodeNorm === '')
+                ? CrossSelling::distinct('customer_vendor_code')->count('customer_vendor_code')
+                : $totalRepeatCustomers;
             $repeatOrderRate = $totalAllCustomers > 0 ? round(($totalRepeatCustomers / $totalAllCustomers) * 100, 1) : 0;
             $avgGapDays = round((float) ($agg->avg_gap_days ?? 0), 1);
 
@@ -129,8 +140,10 @@ class RepeatOrderPredictionController extends Controller
         // 6. Broadcast Templates & Cached Filter Options
         $templates = BroadcastTemplate::orderBy('id')->get();
 
-        $branches = collect(cache()->remember('repeat_order_branches_v2', now()->addMinutes(10), function () {
-            return RepeatOrderPrediction::whereNotNull('cabang')
+        $branches = collect(cache()->remember('repeat_order_branches_v3_' . $scopeKey, now()->addMinutes(10), function () use ($user) {
+            return RepeatOrderPrediction::query()
+                ->visibleTo($user)
+                ->whereNotNull('cabang')
                 ->whereRaw("TRIM(cabang) <> ''")
                 ->distinct()
                 ->orderBy('cabang')
@@ -142,8 +155,10 @@ class RepeatOrderPredictionController extends Controller
                 ->all();
         }));
 
-        $periods = collect(cache()->remember('repeat_order_periods_v2', now()->addMinutes(10), function () {
-            return RepeatOrderPrediction::whereNotNull('period_label')
+        $periods = collect(cache()->remember('repeat_order_periods_v3_' . $scopeKey, now()->addMinutes(10), function () use ($user) {
+            return RepeatOrderPrediction::query()
+                ->visibleTo($user)
+                ->whereNotNull('period_label')
                 ->distinct()
                 ->orderByDesc('period_label')
                 ->pluck('period_label')
@@ -153,6 +168,30 @@ class RepeatOrderPredictionController extends Controller
                 ->values()
                 ->all();
         }));
+
+        $kodeSosmedOptions = collect();
+        $adminKodeList = collect();
+        if ($isManagerScope && Schema::hasColumn('repeat_order_predictions', 'kode_sosmed_norm')) {
+            $kodeSosmedOptions = RepeatOrderPrediction::query()
+                ->whereNotNull('kode_sosmed_norm')
+                ->where('kode_sosmed_norm', '!=', '')
+                ->distinct()
+                ->pluck('kode_sosmed_norm')
+                ->sort(SORT_NATURAL | SORT_FLAG_CASE)
+                ->values();
+
+            $defaultRange = collect(range(1, 30))->map(fn (int $n): string => "SOSMED {$n}");
+            $adminKodeList = User::query()
+                ->whereNotNull('kode_sosmed_norm')
+                ->where('kode_sosmed_norm', '!=', '')
+                ->distinct()
+                ->pluck('kode_sosmed_norm')
+                ->merge($kodeSosmedOptions)
+                ->merge($defaultRange)
+                ->unique()
+                ->sort(SORT_NATURAL | SORT_FLAG_CASE)
+                ->values();
+        }
 
         $selectedCabang = $request->string('cabang')->trim()->toString();
         if ($selectedCabang !== '' && ! $branches->contains($selectedCabang)) {
@@ -220,6 +259,12 @@ class RepeatOrderPredictionController extends Controller
             // Templates & Date
             'templates' => $templates,
             'today' => $today,
+
+            // Multi-session Sosmed Scoping
+            'isManagerScope' => $isManagerScope,
+            'userKodeSosmed' => $userKodeNorm,
+            'kodeSosmedOptions' => $kodeSosmedOptions,
+            'adminKodeList' => $adminKodeList,
         ]);
     }
 
@@ -299,7 +344,8 @@ class RepeatOrderPredictionController extends Controller
 
     private function buildFilteredQuery(Request $request, bool $applyClassification = true): Builder
     {
-        $query = RepeatOrderPrediction::query();
+        $user = $request->user();
+        $query = RepeatOrderPrediction::query()->visibleTo($user);
         $applyMasterCustomerScope = function ($builder) use ($request) {
             $builder->whereNotExists(function ($exists) use ($request) {
                 $exists->selectRaw('1')
@@ -309,6 +355,20 @@ class RepeatOrderPredictionController extends Controller
             });
         };
         $query->where($applyMasterCustomerScope);
+
+        if ($user?->canViewAllOperationalData() && Schema::hasColumn('repeat_order_predictions', 'kode_sosmed_norm')) {
+            $kodeSosmed = trim((string) $request->query('kode_sosmed', ''));
+            if ($kodeSosmed === '__UNASSIGNED__') {
+                $query->where(function (Builder $q): void {
+                    $q->whereNull('kode_sosmed_norm')->orWhere('kode_sosmed_norm', '');
+                });
+            } elseif ($kodeSosmed !== '') {
+                $norm = User::normalizeKodeSosmed($kodeSosmed);
+                if ($norm !== '') {
+                    $query->where('kode_sosmed_norm', $norm);
+                }
+            }
+        }
 
         $selectedCabang = $request->string('cabang')->trim()->toString();
         if ($selectedCabang !== '') {
@@ -448,16 +508,50 @@ class RepeatOrderPredictionController extends Controller
         };
     }
 
+    /**
+     * Tetapkan Kode Admin Sosmed secara massal pada baris Master Customer terpilih (Khusus Manager/Superadmin).
+     */
+    public function assignSosmed(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if(! $user || $user->isGuest() || ! $user->isManager(), 403, 'Hanya Manager/Superadmin yang dapat mendistribusikan customer ke Admin Sosmed.');
+
+        $validated = $request->validate([
+            'prediction_ids' => ['required', 'array', 'min:1'],
+            'prediction_ids.*' => ['required', 'integer', 'distinct'],
+            'kode_sosmed' => ['required', 'string', 'max:80'],
+        ]);
+
+        $rawKode = trim((string) $validated['kode_sosmed']);
+        $normKode = User::normalizeKodeSosmed($rawKode);
+        $updated = RepeatOrderPrediction::whereIn('id', $validated['prediction_ids'])->update([
+            'kode_sosmed' => $rawKode,
+            'kode_sosmed_norm' => $normKode !== '' ? $normKode : $rawKode,
+            'updated_at' => now(),
+        ]);
+
+        // Clear all scoped executive summary caches on distribution
+        cache()->forget('repeat_order_executive_summary_stats_v3_all');
+        if ($normKode !== '') {
+            cache()->forget('repeat_order_executive_summary_stats_v3_kode_' . md5($normKode));
+        }
+
+        return redirect()->back()->with('success', "Berhasil menetapkan {$updated} customer ke {$rawKode}.");
+    }
+
     public function rebuild(Request $request, \App\Services\RepeatOrderPredictor $predictor): \Illuminate\Http\RedirectResponse|\Illuminate\Http\JsonResponse
     {
         abort_unless($request->user()->isSuperAdmin(), 403, 'Hanya Superadmin yang dapat memperbarui prediksi AI.');
 
         $predictor->rebuild();
         cache()->forget('repeat_order_executive_summary_stats_v2');
+        cache()->forget('repeat_order_executive_summary_stats_v3_all');
         cache()->forget('repeat_order_branches_v1');
         cache()->forget('repeat_order_branches_v2');
+        cache()->forget('repeat_order_branches_v3_all');
         cache()->forget('repeat_order_periods_v1');
         cache()->forget('repeat_order_periods_v2');
+        cache()->forget('repeat_order_periods_v3_all');
         cache()->forget('dashboard_default_payload_v2');
         cache()->forget('dashboard_default_payload_v3');
         $count = RepeatOrderPrediction::count();

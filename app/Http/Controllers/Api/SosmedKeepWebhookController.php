@@ -429,7 +429,8 @@ class SosmedKeepWebhookController extends Controller
                 }
             }
 
-            $query = SosmedKeep::query();
+            $user = $request->user();
+            $query = SosmedKeep::query()->visibleTo($user);
 
             if ($periode = $request->input('periode')) {
                 if ($periode !== 'ALL') {
@@ -472,13 +473,13 @@ class SosmedKeepWebhookController extends Controller
             $fields = [
                 'id', 'keep_timestamp', 'nomor_sender', 'grup_id', 'sender', 'grup', 'jenis_chat',
                 'nama', 'nomor_wa', 'barang_keep', 'tanggal_ambil', 'catatan', 'remarks',
-                'kode_sosmed', 'report_ar', 'tanggal_input_ar', 'ar_vlookup', 'tanggal_vlookup',
+                'kode_sosmed', 'kode_sosmed_norm', 'report_ar', 'tanggal_input_ar', 'ar_vlookup', 'tanggal_vlookup',
                 'cabang', 'evidence', 'nomor_follow_up', 'nama_tim_follow_up', 'status',
                 'feedback_tim_fu', 'nama_toko_kompetitor', 'user_kredit', 'periode', 'item', 'nomor_fu'
             ];
 
             static $cachedValidKeepFields = null;
-            if ($cachedValidKeepFields === null) {
+            if ($cachedValidKeepFields === null || app()->runningUnitTests()) {
                 try {
                     $existingCols = \Illuminate\Support\Facades\Schema::getColumnListing('sosmed_keeps');
                     $cachedValidKeepFields = ! empty($existingCols) ? array_values(array_intersect($fields, $existingCols)) : ['*'];
@@ -490,7 +491,7 @@ class SosmedKeepWebhookController extends Controller
 
             $keeps = $query->latest('id')->limit($limit)->toBase()->get($validFields);
 
-            if ($request->user()?->isGuest()) {
+            if ($user?->isGuest()) {
                 $keeps = $keeps->map(function ($k) {
                     $arr = (array) $k;
                     if (isset($arr['nomor_wa'])) {
@@ -511,6 +512,7 @@ class SosmedKeepWebhookController extends Controller
 
             return response()->json([
                 'success' => true,
+                'scope_mode' => (! $user || $user->canViewAllOperationalData()) ? 'all' : ($user->normalizedKodeSosmed() ?: 'unassigned'),
                 'total' => $keeps->count(),
                 'server_time' => now('Asia/Makassar')->toIso8601String(),
                 'data' => $keeps,
@@ -531,14 +533,15 @@ class SosmedKeepWebhookController extends Controller
      */
     public function getLatestKeeps(Request $request): JsonResponse
     {
+        $user = $request->user();
         $afterId = (int) $request->input('after_id', 0);
-        $maxId = (int) SosmedKeep::max('id');
+        $maxId = (int) SosmedKeep::query()->visibleTo($user)->max('id');
         $updatedSince = $request->input('updated_since');
 
         $fields = [
             'id', 'keep_timestamp', 'nomor_sender', 'grup_id', 'sender', 'grup', 'jenis_chat',
             'nama', 'nomor_wa', 'barang_keep', 'tanggal_ambil', 'catatan', 'remarks',
-            'kode_sosmed', 'report_ar', 'tanggal_input_ar', 'ar_vlookup', 'tanggal_vlookup',
+            'kode_sosmed', 'kode_sosmed_norm', 'report_ar', 'tanggal_input_ar', 'ar_vlookup', 'tanggal_vlookup',
             'cabang', 'evidence', 'nomor_follow_up', 'nama_tim_follow_up', 'status',
             'feedback_tim_fu', 'nama_toko_kompetitor', 'user_kredit', 'periode', 'item', 'nomor_fu',
             'updated_at'
@@ -549,7 +552,9 @@ class SosmedKeepWebhookController extends Controller
 
         $newKeeps = collect();
         if ($afterId > 0 && $maxId > $afterId) {
-            $newKeeps = SosmedKeep::where('id', '>', $afterId)
+            $newKeeps = SosmedKeep::query()
+                ->visibleTo($user)
+                ->where('id', '>', $afterId)
                 ->latest('id')
                 ->limit(30)
                 ->toBase()
@@ -560,7 +565,9 @@ class SosmedKeepWebhookController extends Controller
         if (! empty($updatedSince)) {
             try {
                 $sinceDt = \Carbon\Carbon::parse($updatedSince);
-                $updatedKeeps = SosmedKeep::where('updated_at', '>=', $sinceDt)
+                $updatedKeeps = SosmedKeep::query()
+                    ->visibleTo($user)
+                    ->where('updated_at', '>=', $sinceDt)
                     ->where(function ($q) use ($afterId) {
                         if ($afterId > 0) {
                             $q->where('id', '<=', $afterId);
