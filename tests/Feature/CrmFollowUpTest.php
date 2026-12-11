@@ -109,6 +109,7 @@ class CrmFollowUpTest extends TestCase
             'kode_sosmed_norm' => 'SOSMED 17',
             'customer_name' => 'Customer Sosmed 17',
             'phone_number' => '6281111111117',
+            'sender_display' => 'Rafiqi 1 (+6285181925304)',
             'status' => 'NEW',
             'broadcasted_at' => now(),
         ]);
@@ -123,11 +124,16 @@ class CrmFollowUpTest extends TestCase
             'broadcasted_at' => now(),
         ]);
 
-        // Manager sees both
+        // Manager sees both, and sees Pengirim Broadcast column (nama & nomor pengirim)
         $managerRes = $this->actingAs($manager)->get(route('crm.index'));
         $managerRes->assertOk()
             ->assertSee('Customer Sosmed 17')
-            ->assertSee('Customer Sosmed 5');
+            ->assertSee('Customer Sosmed 5')
+            ->assertSee('Pengirim Broadcast')
+            ->assertSee('Rafiqi 1')
+            ->assertSee('+6285181925304')
+            ->assertDontSee('PIC &amp; Report AR', false)
+            ->assertDontSee('Belum ada PIC');
 
         // Admin SOSMED 17 only sees SOSMED 17
         $admin17Res = $this->actingAs($admin17)->get(route('crm.index'));

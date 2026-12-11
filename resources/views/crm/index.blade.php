@@ -94,7 +94,7 @@
 <div class="dcms-card mb-5 p-4">
     <form method="GET" action="{{ route('crm.index') }}" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-12 items-center">
         <div class="sm:col-span-2 lg:col-span-4">
-            <input type="search" name="search" value="{{ request('search') }}" placeholder="Cari nama, no WA, kode, produk, AR, feedback..." class="dcms-input py-2.5 text-xs">
+            <input type="search" name="search" value="{{ request('search') }}" placeholder="Cari nama, no WA, pengirim, produk, feedback..." class="dcms-input py-2.5 text-xs">
         </div>
 
         <div class="lg:col-span-2">
@@ -176,11 +176,11 @@
                         </th>
                     @endif
                     <th class="px-4 py-3.5">Pelanggan</th>
-                    <th class="px-3 py-3.5">Campaign &amp; Pengirim</th>
+                    <th class="px-3 py-3.5">Campaign &amp; Waktu</th>
                     <th class="px-3 py-3.5">Produk &amp; Cabang</th>
                     <th class="px-3 py-3.5 text-center">Kode Sosmed</th>
                     <th class="px-3 py-3.5 text-center">Status &amp; Balasan</th>
-                    <th class="px-3 py-3.5">PIC &amp; Report AR</th>
+                    <th class="px-3 py-3.5">Pengirim Broadcast</th>
                     <th class="px-4 py-3.5 min-w-[230px]">Feedback Follow-Up</th>
                     <th class="px-3 py-3.5 text-center">Aksi</th>
                 </tr>
@@ -230,9 +230,8 @@
                             @endif
                         </td>
                         <td class="px-3 py-3 align-top max-w-[200px]">
-                            <div class="font-bold text-slate-800 truncate" title="{{ $item->campaign_title }}">{{ $item->campaign_title ?: '-' }}</div>
-                            <div class="mt-0.5 text-[11px] text-indigo-700 font-semibold truncate" title="{{ $item->sender_display }}">{{ $item->sender_display ?: '-' }}</div>
-                            <div class="mt-0.5 text-[10px] text-slate-400">{{ $item->broadcasted_at?->timezone('Asia/Makassar')->format('d M Y H:i') ?? '-' }} WITA</div>
+                            <div class="font-bold text-slate-800 line-clamp-2" title="{{ $item->campaign_title }}">{{ $item->campaign_title ?: '-' }}</div>
+                            <div class="mt-1 text-[10px] text-slate-400">{{ $item->broadcasted_at?->timezone('Asia/Makassar')->format('d M Y H:i') ?? '-' }} WITA</div>
                         </td>
                         <td class="px-3 py-3 align-top max-w-[210px]">
                             <div class="font-semibold text-slate-800 line-clamp-2">{{ $item->item_name ?: '-' }}</div>
@@ -271,12 +270,30 @@
                                 <div class="mt-0.5 text-[10px] font-semibold text-rose-600">{{ $item->lose_reason }}</div>
                             @endif
                         </td>
-                        <td class="px-3 py-3 align-top">
-                            <div id="crm-pic-{{ $item->id }}" class="font-bold text-slate-800">{{ $item->pic_name ?: 'Belum ada PIC' }}</div>
+                        <td class="px-3 py-3 align-top max-w-[190px]">
+                            @php
+                                $rawSender = trim((string) ($item->sender_display ?? ''));
+                                $senderName = $rawSender;
+                                $senderPhone = '';
+                                if ($rawSender !== '' && preg_match('/^(.*?)\s*\(\+?([0-9*]{7,20})\)$/', $rawSender, $senderMatch)) {
+                                    $senderName = trim($senderMatch[1]);
+                                    $rawPhoneDigits = trim($senderMatch[2]);
+                                    $senderPhone = $isGuest && ! str_contains($rawPhoneDigits, '*')
+                                        ? ('+' . \App\Support\DataMasker::maskPhone($rawPhoneDigits))
+                                        : ('+' . $rawPhoneDigits);
+                                } elseif ($rawSender === '' && $item->user?->name) {
+                                    $senderName = $item->user->name;
+                                }
+                                if ($senderName === '') {
+                                    $senderName = $item->user?->name ?: '-';
+                                }
+                            @endphp
+                            <div class="font-bold text-slate-800 truncate" title="{{ $senderName }}">{{ $senderName }}</div>
+                            @if ($senderPhone !== '')
+                                <div class="mt-0.5 font-mono text-[11px] font-semibold text-indigo-700">{{ $senderPhone }}</div>
+                            @endif
                             @if ($item->report_ar)
-                                <div id="crm-ar-{{ $item->id }}" class="mt-0.5 font-mono text-[11px] font-bold text-brand-700">AR: {{ $item->report_ar }}</div>
-                            @else
-                                <div id="crm-ar-{{ $item->id }}" class="mt-0.5 text-[10px] text-slate-400">AR: -</div>
+                                <div class="mt-1 inline-flex items-center rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700">AR: {{ $item->report_ar }}</div>
                             @endif
                         </td>
                         <td class="px-4 py-3 align-top">
