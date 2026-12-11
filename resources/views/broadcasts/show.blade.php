@@ -60,7 +60,7 @@
 </div>
 
 <!-- KPI Cards -->
-<div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+<div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
     <div class="dcms-card p-4">
         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Target Penerima</p>
         <p class="mt-1 text-2xl font-black text-slate-900">{{ number_format($batch->total_recipients) }}</p>
@@ -80,6 +80,16 @@
         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Delivery Rate</p>
         <p class="mt-1 text-2xl font-black text-purple-600">{{ $batch->delivery_rate }}%</p>
         <p class="mt-0.5 text-[10px] text-slate-400">Persentase keberhasilan</p>
+    </div>
+    <div class="dcms-card p-4 border-l-4 border-l-indigo-500">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-700">Responded</p>
+        <p class="mt-1 text-2xl font-black text-indigo-700">{{ number_format($batchMetrics['responded'] ?? 0) }}</p>
+        <p class="mt-0.5 text-[10px] font-semibold text-indigo-600">Response rate: {{ $batchMetrics['response_rate'] ?? 0 }}%</p>
+    </div>
+    <div class="dcms-card p-4 border-l-4 border-l-purple-500">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-purple-800">Conversion Rate</p>
+        <p class="mt-1 text-2xl font-black text-purple-700">{{ $batchMetrics['conversion_rate'] ?? 0 }}%</p>
+        <p class="mt-0.5 text-[10px] font-semibold text-emerald-700">{{ number_format($batchMetrics['win'] ?? 0) }} Closing WIN</p>
     </div>
 </div>
 

@@ -25,19 +25,34 @@ class CrmFollowUpController extends Controller
         $baseQuery = CrmFollowUp::query()->visibleTo($user);
         $this->applyNonStatusFilters($baseQuery, $request);
 
-        $allForKpi = (clone $baseQuery)->get(['status']);
+        $allForKpi = (clone $baseQuery)->get(['status', 'last_reply_at', 'last_reply_snippet']);
         $totalCount = $allForKpi->count();
         $newCount = $allForKpi->filter(fn ($r): bool => strtoupper((string) $r->status) === 'NEW')->count();
         $respondedCount = $allForKpi->filter(fn ($r): bool => strtoupper((string) $r->status) === 'RESPONDED')->count();
+        $respondedTotalCount = $allForKpi->filter(function ($r): bool {
+            return strtoupper((string) $r->status) === 'RESPONDED'
+                || $r->last_reply_at !== null
+                || trim((string) $r->last_reply_snippet) !== '';
+        })->count();
         $progressCount = $allForKpi->filter(fn ($r): bool => str_starts_with(strtoupper((string) $r->status), 'ON PROGRESS'))->count();
         $winCount = $allForKpi->filter(fn ($r): bool => strtoupper((string) $r->status) === 'WIN')->count();
         $loseCount = $allForKpi->filter(fn ($r): bool => strtoupper((string) $r->status) === 'LOSE')->count();
+        $responseRate = $totalCount > 0 ? round(($respondedTotalCount / $totalCount) * 100, 1) : 0;
         $closingRate = $totalCount > 0 ? round(($winCount / $totalCount) * 100, 1) : 0;
+        $winFromRespondedRate = $respondedTotalCount > 0 ? round(($winCount / $respondedTotalCount) * 100, 1) : 0;
 
         $tableQuery = clone $baseQuery;
         if ($status = trim((string) $request->query('status', ''))) {
             $upperStatus = strtoupper($status);
-            if ($upperStatus === 'ON PROGRESS') {
+            if ($upperStatus === 'REPLIED') {
+                $tableQuery->where(function (Builder $q): void {
+                    $q->whereRaw('UPPER(status) = ?', ['RESPONDED'])
+                        ->orWhereNotNull('last_reply_at')
+                        ->orWhere(function (Builder $sub): void {
+                            $sub->whereNotNull('last_reply_snippet')->where('last_reply_snippet', '!=', '');
+                        });
+                });
+            } elseif ($upperStatus === 'ON PROGRESS') {
                 $tableQuery->where('status', 'like', 'ON PROGRESS%');
             } else {
                 $tableQuery->whereRaw('UPPER(status) = ?', [$upperStatus]);
@@ -85,10 +100,13 @@ class CrmFollowUpController extends Controller
                 'total' => $totalCount,
                 'new' => $newCount,
                 'responded' => $respondedCount,
+                'responded_total' => $respondedTotalCount,
+                'response_rate' => $responseRate,
                 'progress' => $progressCount,
                 'win' => $winCount,
                 'lose' => $loseCount,
                 'closing_rate' => $closingRate,
+                'win_from_responded_rate' => $winFromRespondedRate,
             ],
             'campaigns' => $campaigns,
             'kodeSosmedOptions' => $kodeSosmedOptions,

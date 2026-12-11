@@ -95,6 +95,56 @@ class BroadcastReportController extends Controller
             ? \App\Models\BroadcastDevice::all()->keyBy('id')->all()
             : [];
 
+        $totalResponded = 0;
+        $totalWin = 0;
+        $totalCrmTracked = 0;
+        $batchConversionMetrics = [];
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('crm_follow_ups')) {
+            $crmBase = \App\Models\CrmFollowUp::query();
+            if (! $canViewAllBroadcasts) {
+                $crmBase->visibleTo($request->user());
+            }
+
+            $crmAgg = (clone $crmBase)
+                ->selectRaw("
+                    COUNT(*) as total_crm,
+                    SUM(CASE WHEN UPPER(status) = 'RESPONDED' OR last_reply_at IS NOT NULL OR (last_reply_snippet IS NOT NULL AND last_reply_snippet != '') THEN 1 ELSE 0 END) as responded_count,
+                    SUM(CASE WHEN UPPER(status) = 'WIN' THEN 1 ELSE 0 END) as win_count
+                ")
+                ->first();
+
+            $totalCrmTracked = (int) ($crmAgg->total_crm ?? 0);
+            $totalResponded = (int) ($crmAgg->responded_count ?? 0);
+            $totalWin = (int) ($crmAgg->win_count ?? 0);
+
+            $visibleBatchIds = $batches->pluck('id')->filter()->values()->all();
+            if (! empty($visibleBatchIds)) {
+                $perBatchRows = \App\Models\CrmFollowUp::query()
+                    ->whereIn('broadcast_batch_id', $visibleBatchIds)
+                    ->selectRaw("
+                        broadcast_batch_id,
+                        COUNT(*) as crm_total,
+                        SUM(CASE WHEN UPPER(status) = 'RESPONDED' OR last_reply_at IS NOT NULL OR (last_reply_snippet IS NOT NULL AND last_reply_snippet != '') THEN 1 ELSE 0 END) as responded_count,
+                        SUM(CASE WHEN UPPER(status) = 'WIN' THEN 1 ELSE 0 END) as win_count
+                    ")
+                    ->groupBy('broadcast_batch_id')
+                    ->get();
+
+                foreach ($perBatchRows as $row) {
+                    $batchConversionMetrics[(int) $row->broadcast_batch_id] = [
+                        'crm_total' => (int) $row->crm_total,
+                        'responded' => (int) $row->responded_count,
+                        'win' => (int) $row->win_count,
+                    ];
+                }
+            }
+        }
+
+        $conversionDenominator = $totalSent > 0 ? $totalSent : $totalCrmTracked;
+        $responseRate = $conversionDenominator > 0 ? round(($totalResponded / $conversionDenominator) * 100, 1) : 0;
+        $conversionRate = $conversionDenominator > 0 ? round(($totalWin / $conversionDenominator) * 100, 1) : 0;
+
         return view('broadcasts.index', [
             'tab' => $tab,
             'batches' => $batches,
@@ -104,6 +154,11 @@ class BroadcastReportController extends Controller
             'totalRecipients' => $totalRecipients,
             'totalSent' => $totalSent,
             'avgDeliveryRate' => $avgDeliveryRate,
+            'totalResponded' => $totalResponded,
+            'totalWin' => $totalWin,
+            'responseRate' => $responseRate,
+            'conversionRate' => $conversionRate,
+            'batchConversionMetrics' => $batchConversionMetrics,
             'safetySettings' => $safetySettings,
             'cycleInfo' => $cycleInfo,
             'todaySentCount' => $cycleInfo['sent_count'],
@@ -138,6 +193,26 @@ class BroadcastReportController extends Controller
             ? \App\Models\BroadcastDevice::all()->keyBy('id')->all()
             : [];
 
+        $batchResponded = 0;
+        $batchWin = 0;
+        $batchResponseRate = 0.0;
+        $batchConversionRate = 0.0;
+        if (\Illuminate\Support\Facades\Schema::hasTable('crm_follow_ups')) {
+            $batchAgg = \App\Models\CrmFollowUp::query()
+                ->where('broadcast_batch_id', $batchModel->id)
+                ->selectRaw("
+                    COUNT(*) as crm_total,
+                    SUM(CASE WHEN UPPER(status) = 'RESPONDED' OR last_reply_at IS NOT NULL OR (last_reply_snippet IS NOT NULL AND last_reply_snippet != '') THEN 1 ELSE 0 END) as responded_count,
+                    SUM(CASE WHEN UPPER(status) = 'WIN' THEN 1 ELSE 0 END) as win_count
+                ")
+                ->first();
+            $batchResponded = (int) ($batchAgg->responded_count ?? 0);
+            $batchWin = (int) ($batchAgg->win_count ?? 0);
+            $denom = (int) $batchModel->total_sent > 0 ? (int) $batchModel->total_sent : (int) ($batchAgg->crm_total ?? 0);
+            $batchResponseRate = $denom > 0 ? round(($batchResponded / $denom) * 100, 1) : 0.0;
+            $batchConversionRate = $denom > 0 ? round(($batchWin / $denom) * 100, 1) : 0.0;
+        }
+
         if ($request->wantsJson() || $request->ajax() || $request->query('format') === 'json') {
             $reports = $reportsQuery->latest()->get();
             return response()->json([
@@ -152,6 +227,10 @@ class BroadcastReportController extends Controller
                     'total_sent' => (int) $batchModel->total_sent,
                     'total_failed' => (int) $batchModel->total_failed,
                     'delivery_rate' => (float) $batchModel->delivery_rate,
+                    'responded_count' => $batchResponded,
+                    'response_rate' => $batchResponseRate,
+                    'win_count' => $batchWin,
+                    'conversion_rate' => $batchConversionRate,
                     'sent_at' => $batchModel->sent_at?->format('D, d M Y H:i') . ' WIB',
                     'sent_at_date' => $batchModel->sent_at?->format('d M Y, H:i') ?: '-',
                     'created_at' => $batchModel->created_at?->format('d M Y H:i'),
@@ -185,6 +264,12 @@ class BroadcastReportController extends Controller
             'batch' => $batchModel,
             'reports' => $reports,
             'broadcastDeviceMap' => $deviceMap,
+            'batchMetrics' => [
+                'responded' => $batchResponded,
+                'response_rate' => $batchResponseRate,
+                'win' => $batchWin,
+                'conversion_rate' => $batchConversionRate,
+            ],
         ]);
     }
 

@@ -32,7 +32,7 @@
 </div>
 
 <!-- KPI Mini Summary Cards -->
-<div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+<div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
     <div class="dcms-card p-4">
         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Batch</p>
         <p class="mt-1 text-2xl font-black text-slate-900">{{ number_format($totalBatches) }}</p>
@@ -46,8 +46,18 @@
     <div class="dcms-card p-4">
         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Pesan Terkirim</p>
         <p class="mt-1 text-2xl font-black text-emerald-600">{{ number_format($totalSent) }}</p>
-        <p class="mt-0.5 text-[10px] text-slate-400">Sukses terdistribusi</p>
+        <p class="mt-0.5 text-[10px] text-slate-400">Delivery rate: {{ $avgDeliveryRate }}%</p>
     </div>
+    <a href="{{ auth()->user()?->canAccessFeature('crm') ? route('crm.index', ['status' => 'REPLIED']) : '#' }}" class="dcms-card p-4 border-l-4 border-l-indigo-500 transition hover:shadow-md">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-700">Responded</p>
+        <p class="mt-1 text-2xl font-black text-indigo-700">{{ number_format($totalResponded ?? 0) }}</p>
+        <p class="mt-0.5 text-[10px] font-semibold text-indigo-600">Response rate: {{ $responseRate ?? 0 }}%</p>
+    </a>
+    <a href="{{ auth()->user()?->canAccessFeature('crm') ? route('crm.index', ['status' => 'WIN']) : '#' }}" class="dcms-card p-4 border-l-4 border-l-purple-500 transition hover:shadow-md">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-purple-800">Conversion Rate</p>
+        <p class="mt-1 text-2xl font-black text-purple-700">{{ $conversionRate ?? 0 }}%</p>
+        <p class="mt-0.5 text-[10px] font-semibold text-emerald-700">{{ number_format($totalWin ?? 0) }} Closing WIN</p>
+    </a>
     <div class="dcms-card p-4">
         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Rata-rata Delivery</p>
         <p class="mt-1 text-2xl font-black text-purple-600">{{ $avgDeliveryRate }}%</p>
@@ -156,6 +166,8 @@
                         </th>
                         <th class="px-4 py-3.5 text-center">Sent / Recipient</th>
                         <th class="px-4 py-3.5 text-center">Delivery Rate</th>
+                        <th class="px-4 py-3.5 text-center">Responded</th>
+                        <th class="px-4 py-3.5 text-center">Conversion Rate</th>
                         <th class="px-4 py-3.5">Send At</th>
                         <th class="px-4 py-3.5 text-center">Status</th>
                         <th class="px-4 py-3.5 text-right">Aksi</th>
@@ -203,6 +215,30 @@
                             <span class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold {{ $rateColor }}">
                                 {{ $batch->delivery_rate }}%
                             </span>
+                        </td>
+                        @php
+                            $bm = $batchConversionMetrics[$batch->id] ?? ['crm_total' => 0, 'responded' => 0, 'win' => 0];
+                            $bDenom = (int) $batch->total_sent > 0 ? (int) $batch->total_sent : (int) $bm['crm_total'];
+                            $bRespRate = $bDenom > 0 ? round(($bm['responded'] / $bDenom) * 100, 1) : 0;
+                            $bConvRate = $bDenom > 0 ? round(($bm['win'] / $bDenom) * 100, 1) : 0;
+                        @endphp
+                        <td class="px-4 py-4 text-center whitespace-nowrap">
+                            @if($bm['responded'] > 0)
+                                <a href="{{ route('crm.index', ['campaign' => $batch->title, 'status' => 'REPLIED']) }}" class="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
+                                    {{ $bm['responded'] }} <span class="text-[10px] font-semibold text-indigo-500">({{ $bRespRate }}%)</span>
+                                </a>
+                            @else
+                                <span class="text-xs text-slate-400">0 (0%)</span>
+                            @endif
+                        </td>
+                        <td class="px-4 py-4 text-center whitespace-nowrap">
+                            @if($bm['win'] > 0)
+                                <a href="{{ route('crm.index', ['campaign' => $batch->title, 'status' => 'WIN']) }}" class="inline-flex items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-xs font-bold text-purple-700 hover:bg-purple-100">
+                                    {{ $bConvRate }}% <span class="text-[10px] font-semibold text-emerald-600">({{ $bm['win'] }} WIN)</span>
+                                </a>
+                            @else
+                                <span class="text-xs text-slate-400">0%</span>
+                            @endif
                         </td>
                         <td class="px-4 py-4 whitespace-nowrap text-xs text-slate-600">
                             {{ $batch->sent_at?->format('D, d M Y H:i') ?: '-' }} WIB
@@ -262,7 +298,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="6" class="px-5 py-12 text-center">
+                        <td colspan="8" class="px-5 py-12 text-center">
                             <div class="mx-auto max-w-sm text-center">
                                 <div class="mx-auto flex size-12 items-center justify-center rounded-2xl bg-purple-50 text-purple-600 mb-3">
                                     <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/></svg>

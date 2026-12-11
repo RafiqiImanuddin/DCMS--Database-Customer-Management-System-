@@ -244,4 +244,92 @@ class CrmFollowUpTest extends TestCase
         $this->assertSame('manager', $createdUser->role);
         $this->assertTrue($createdUser->canViewAllCrm());
     }
+
+    public function test_crm_and_broadcast_report_display_response_rate_and_conversion_rate(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+
+        $batch = BroadcastBatch::create([
+            'user_id' => $manager->id,
+            'title' => 'PROMO CONVERSION TEST',
+            'message' => 'Halo Promo',
+            'total_recipients' => 4,
+            'total_sent' => 4,
+            'total_failed' => 0,
+            'delivery_rate' => 100.0,
+            'status' => 'completed',
+            'sent_at' => now(),
+        ]);
+
+        // 1 NEW, 1 RESPONDED, 1 WIN (pernah balas), 1 LOSE (tanpa balas)
+        // Total = 4, Responded total (status RESPONDED + last_reply_at) = 2 (50%), WIN = 1 (25%, dari balas 50%)
+        \App\Models\CrmFollowUp::create([
+            'broadcast_batch_id' => $batch->id,
+            'user_id' => $manager->id,
+            'customer_name' => 'Customer New',
+            'phone_number' => '628111111001',
+            'campaign_title' => $batch->title,
+            'status' => 'NEW',
+        ]);
+        \App\Models\CrmFollowUp::create([
+            'broadcast_batch_id' => $batch->id,
+            'user_id' => $manager->id,
+            'customer_name' => 'Customer Responded',
+            'phone_number' => '628111111002',
+            'campaign_title' => $batch->title,
+            'status' => 'RESPONDED',
+            'last_reply_at' => now()->subHour(),
+            'last_reply_snippet' => 'Berapa harganya?',
+        ]);
+        \App\Models\CrmFollowUp::create([
+            'broadcast_batch_id' => $batch->id,
+            'user_id' => $manager->id,
+            'customer_name' => 'Customer Win Replied',
+            'phone_number' => '628111111003',
+            'campaign_title' => $batch->title,
+            'status' => 'WIN',
+            'last_reply_at' => now()->subMinutes(30),
+            'last_reply_snippet' => 'Jadi ambil kak',
+        ]);
+        \App\Models\CrmFollowUp::create([
+            'broadcast_batch_id' => $batch->id,
+            'user_id' => $manager->id,
+            'customer_name' => 'Customer Lose',
+            'phone_number' => '628111111004',
+            'campaign_title' => $batch->title,
+            'status' => 'LOSE',
+        ]);
+
+        // Cek halaman CRM Follow-Up
+        $crmRes = $this->followingRedirects()->actingAs($manager)->get(route('crm.index'));
+        $crmRes->assertOk()
+            ->assertSee('Response Rate')
+            ->assertSee('50%')
+            ->assertSee('2/4 balas WA')
+            ->assertSee('Conversion Rate')
+            ->assertSee('25%')
+            ->assertSee('Dari balas: 50%');
+
+        // Filter ?status=REPLIED menampilkan semua yang pernah balas (Customer Responded + Customer Win Replied)
+        $repliedRes = $this->followingRedirects()->actingAs($manager)->get(route('crm.index', ['status' => 'REPLIED']));
+        $repliedRes->assertOk()
+            ->assertSee('Customer Responded')
+            ->assertSee('Customer Win Replied')
+            ->assertDontSee('Customer New')
+            ->assertDontSee('Customer Lose');
+
+        // Cek JSON Detail Batch (Modal di Manage Broadcast) & halaman Laporan Broadcast
+        $showJson = $this->actingAs($manager)->getJson(route('broadcasts.batches.show', $batch));
+        $showJson->assertOk()
+            ->assertJsonPath('batch.responded_count', 2)
+            ->assertJsonPath('batch.response_rate', 50)
+            ->assertJsonPath('batch.win_count', 1)
+            ->assertJsonPath('batch.conversion_rate', 25);
+
+        $bcRes = $this->followingRedirects()->actingAs($manager)->get(route('broadcasts.index'));
+        $bcRes->assertOk()
+            ->assertSee('Response rate: 50%')
+            ->assertSee('1 Closing WIN')
+            ->assertSee('25%');
+    }
 }

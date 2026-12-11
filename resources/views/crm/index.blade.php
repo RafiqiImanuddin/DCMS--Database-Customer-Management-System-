@@ -45,8 +45,8 @@
     </div>
 </div>
 
-<!-- 7 KPI Summary Cards (Clickable Filter) -->
-<div class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+<!-- 8 KPI Summary Cards (Clickable Filter) -->
+<div class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
     <a href="{{ route('crm.index', request()->except(['status', 'page'])) }}" class="dcms-card p-4 border-l-4 border-l-brand-500 transition hover:shadow-md {{ $activeStatus === '' ? 'ring-2 ring-brand-500 bg-brand-50/50' : '' }}">
         <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total CRM</div>
         <div class="mt-2 text-2xl font-black text-slate-900">{{ number_format($kpis['total'], 0, ',', '.') }}</div>
@@ -62,7 +62,13 @@
     <a href="{{ route('crm.index', array_merge(request()->except('page'), ['status' => 'RESPONDED'])) }}" class="dcms-card p-4 border-l-4 border-l-indigo-500 transition hover:shadow-md {{ $activeStatus === 'RESPONDED' ? 'ring-2 ring-indigo-500 bg-indigo-50/40' : '' }}">
         <div class="text-[11px] font-bold uppercase tracking-wider text-indigo-700">Responded</div>
         <div class="mt-2 text-2xl font-black text-indigo-700">{{ number_format($kpis['responded'], 0, ',', '.') }}</div>
-        <div class="mt-0.5 text-[11px] text-indigo-600 font-semibold">Membalas chat WA</div>
+        <div class="mt-0.5 text-[11px] text-indigo-600 font-semibold">Perlu balas / follow-up</div>
+    </a>
+
+    <a href="{{ route('crm.index', array_merge(request()->except('page'), ['status' => 'REPLIED'])) }}" class="dcms-card p-4 border-l-4 border-l-cyan-500 transition hover:shadow-md {{ $activeStatus === 'REPLIED' ? 'ring-2 ring-cyan-500 bg-cyan-50/40' : '' }}">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-cyan-700">Response Rate</div>
+        <div class="mt-2 text-2xl font-black text-cyan-700">{{ $kpis['response_rate'] }}%</div>
+        <div class="mt-0.5 text-[11px] text-slate-500">{{ number_format($kpis['responded_total'], 0, ',', '.') }}/{{ number_format($kpis['total'], 0, ',', '.') }} balas WA</div>
     </a>
 
     <a href="{{ route('crm.index', array_merge(request()->except('page'), ['status' => 'ON PROGRESS'])) }}" class="dcms-card p-4 border-l-4 border-l-sky-500 transition hover:shadow-md {{ str_starts_with($activeStatus, 'ON PROGRESS') ? 'ring-2 ring-sky-500 bg-sky-50' : '' }}">
@@ -84,9 +90,9 @@
     </a>
 
     <div class="dcms-card p-4 border-l-4 border-l-purple-500 bg-purple-50/40">
-        <div class="text-[11px] font-bold uppercase tracking-wider text-purple-800">Closing Rate</div>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-purple-800">Conversion Rate</div>
         <div class="mt-2 text-2xl font-black text-purple-700">{{ $kpis['closing_rate'] }}%</div>
-        <div class="mt-0.5 text-[11px] text-slate-500">Rasio konversi WIN</div>
+        <div class="mt-0.5 text-[11px] text-slate-500">WIN · Dari balas: {{ $kpis['win_from_responded_rate'] }}%</div>
     </div>
 </div>
 
@@ -110,7 +116,8 @@
             <select name="status" class="dcms-input py-2.5 text-xs font-semibold">
                 <option value="">Semua Status</option>
                 <option value="NEW" @selected($activeStatus === 'NEW')>New / Belum FU</option>
-                <option value="RESPONDED" @selected($activeStatus === 'RESPONDED')>Responded (Balas WA)</option>
+                <option value="RESPONDED" @selected($activeStatus === 'RESPONDED')>Responded (Menunggu FU)</option>
+                <option value="REPLIED" @selected($activeStatus === 'REPLIED')>Semua Pernah Balas WA</option>
                 <option value="ON PROGRESS" @selected($activeStatus === 'ON PROGRESS')>On Progress (Semua)</option>
                 <option value="ON PROGRESS HOT" @selected($activeStatus === 'ON PROGRESS HOT')>On Progress Hot</option>
                 <option value="ON PROGRESS MEDIUM" @selected($activeStatus === 'ON PROGRESS MEDIUM')>On Progress Medium</option>
