@@ -8,9 +8,11 @@ use App\Models\LeadCustomer;
 use App\Models\RepeatOrderPrediction;
 use App\Services\FastXlsxWriter;
 use App\Services\GadgetmartTemplateService;
+use App\Services\KeepLoseToLeadService;
 use App\Services\WatzapService;
 use App\Support\PhoneNumberSql;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -343,6 +345,64 @@ class LeadCustomerController extends Controller
         }
 
         return redirect()->route('leads.index')->with('success', implode(', ', $parts).'.');
+    }
+
+    /**
+     * Analisa & pratinjau kandidat data Keep berstatus LOSE yang layak ditarik ke Leads Broadcast.
+     */
+    public function previewLoseKeepLeads(Request $request, KeepLoseToLeadService $service, WatzapService $watzap): JsonResponse
+    {
+        abort_if(
+            ! $request->user() || $request->user()->isGuest() || ! $request->user()->canAccessFeature('leads'),
+            403,
+            'Akses terbatas: Anda tidak memiliki izin untuk menganalisa data Leads.'
+        );
+
+        $filters = [
+            'periode' => $request->query('periode', 'ALL'),
+            'cabang' => $request->query('cabang', 'ALL'),
+            'brand' => $request->query('brand', 'ALL'),
+            'reason_segment' => $request->query('reason_segment', 'ALL'),
+            'min_age_days' => (int) $request->query('min_age_days', 3),
+            'cooldown_days' => (int) $request->query('cooldown_days', 7),
+            'classification' => $request->query('classification', 'auto'),
+        ];
+
+        $options = $service->getFilterOptions();
+        $analysis = $service->analyzeCandidates($filters, $watzap);
+
+        return response()->json([
+            'success' => true,
+            'options' => $options,
+            'stats' => $analysis['stats'],
+            'preview' => $analysis['preview'],
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    }
+
+    /**
+     * Tarik kandidat Keep LOSE yang lolos filter & suppression ke antrean Leads Broadcast.
+     */
+    public function importLoseKeepLeads(Request $request, KeepLoseToLeadService $service, WatzapService $watzap): JsonResponse
+    {
+        abort_if(
+            ! $request->user() || $request->user()->isGuest() || ! $request->user()->canAccessFeature('leads'),
+            403,
+            'Akses terbatas: Anda tidak memiliki izin untuk menambah data Leads.'
+        );
+
+        $validated = $request->validate([
+            'periode' => ['nullable', 'string', 'max:50'],
+            'cabang' => ['nullable', 'string', 'max:60'],
+            'brand' => ['nullable', 'string', 'max:60'],
+            'reason_segment' => ['nullable', 'in:ALL,all,harga,stok,kredit,no_respon,lainnya'],
+            'min_age_days' => ['nullable', 'integer', 'min:0', 'max:90'],
+            'cooldown_days' => ['nullable', 'integer', 'min:0', 'max:90'],
+            'classification' => ['nullable', 'in:auto,tinggi,sedang,rendah,baru'],
+        ]);
+
+        $result = $service->importToLeads($validated, (int) $request->user()->id, $watzap);
+
+        return response()->json($result, $result['success'] ? 200 : 422);
     }
 
     /**
@@ -733,7 +793,8 @@ class LeadCustomerController extends Controller
                         ->orWhere('customer_vendor_code', 'like', 'IN-%')
                         ->orWhere('customer_vendor_code', 'like', 'INM-%')
                         ->orWhere('customer_vendor_code', 'like', 'INP-%')
-                        ->orWhere('customer_vendor_code', 'like', 'INX-%');
+                        ->orWhere('customer_vendor_code', 'like', 'INX-%')
+                        ->orWhere('customer_vendor_code', 'like', 'KPL-%');
                 })
                 ->whereNotExists(function ($sub): void {
                     $sub->selectRaw('1')

@@ -29,6 +29,16 @@
                 </div>
 
                 @if(!\App\Support\DataMasker::isGuest())
+                @if(auth()->user()?->canAccessFeature('leads'))
+                <button type="button"
+                        onclick="try{sessionStorage.setItem('dcms_open_lose_modal','1');sessionStorage.setItem('dcms_open_lose_modal_periode',document.getElementById('keepFilterPeriode')?.value||'ALL');}catch(e){} window.location.href='{{ route('leads.index') }}';"
+                        id="btnRetargetKeepLose"
+                        class="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-700 px-3.5 py-2 text-xs font-bold shadow-2xs transition cursor-pointer"
+                        title="Analisa &amp; broadcast ulang data Format Keep yang LOSE lewat Leads Customer">
+                    <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12 3.269 3.126A59.768 59.768 0 0 1 21.485 12 59.77 59.77 0 0 1 3.27 20.876L5.999 12Zm0 0h7.5"/></svg>
+                    <span>Retarget LOSE</span>
+                </button>
+                @endif
                 <button type="button"
                         onclick="openGoogleSheetKeepSyncModal()"
                         id="btnOpenSyncGoogleSheet"

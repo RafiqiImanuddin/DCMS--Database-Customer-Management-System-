@@ -76,6 +76,8 @@ Route::middleware('auth')->group(function () {
     // Fitur Leads Customer & Download
     Route::get('/leads/download', [LeadCustomerController::class, 'download'])->name('leads.download');
     Route::get('/leads/import-template', [LeadCustomerController::class, 'downloadImportTemplate'])->name('leads.import_template');
+    Route::get('/leads/lose-keep/preview', [LeadCustomerController::class, 'previewLoseKeepLeads'])->name('leads.lose_keep.preview');
+    Route::post('/leads/lose-keep/import', [LeadCustomerController::class, 'importLoseKeepLeads'])->name('leads.lose_keep.import');
     Route::get('/leads', [LeadCustomerController::class, 'index'])->name('leads.index');
     Route::post('/leads', [LeadCustomerController::class, 'store'])->name('leads.store');
     Route::delete('/leads/bulk', [LeadCustomerController::class, 'bulkDestroy'])->name('leads.bulkDestroy');
