@@ -283,7 +283,7 @@ class UserController extends Controller
             });
         }
 
-        if ($roleFilter !== '' && in_array($roleFilter, ['superadmin', 'admin', 'user'], true)) {
+        if ($roleFilter !== '' && in_array($roleFilter, ['superadmin', 'manager', 'admin', 'user'], true)) {
             $query->where('role', $roleFilter);
         }
 
@@ -293,7 +293,7 @@ class UserController extends Controller
             $query->whereNotIn('id', $onlineUserIds);
         }
 
-        $users = $query->orderByRaw("CASE WHEN role = 'superadmin' THEN 1 WHEN role = 'admin' THEN 2 ELSE 3 END")
+        $users = $query->orderByRaw("CASE WHEN role = 'superadmin' THEN 1 WHEN role = 'manager' THEN 2 WHEN role = 'admin' THEN 3 ELSE 4 END")
             ->orderBy('name')
             ->paginate(15)
             ->withQueryString();
@@ -338,7 +338,8 @@ class UserController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'phone' => ['nullable', 'string', 'max:25'],
-            'role' => ['required', 'string', 'in:admin,user'],
+            'role' => ['required', 'string', 'in:manager,admin,user'],
+            'kode_sosmed' => ['nullable', 'string', 'max:80'],
             'password' => ['required', 'string', 'min:6'],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', 'in:' . implode(',', $featureKeys)],
@@ -355,6 +356,9 @@ class UserController extends Controller
             ? array_values($validated['permissions'])
             : User::defaultPermissionsForRole($role);
 
+        $rawKodeSosmed = trim((string) ($validated['kode_sosmed'] ?? ''));
+        $normKodeSosmed = User::normalizeKodeSosmed($rawKodeSosmed);
+
         $userData = [
             'name' => trim($validated['name']),
             'email' => strtolower(trim($validated['email'])),
@@ -363,6 +367,12 @@ class UserController extends Controller
         ];
         if (Schema::hasColumn('users', 'phone') && ! empty($validated['phone'])) {
             $userData['phone'] = trim($validated['phone']);
+        }
+        if (Schema::hasColumn('users', 'kode_sosmed')) {
+            $userData['kode_sosmed'] = $rawKodeSosmed !== '' ? $rawKodeSosmed : null;
+        }
+        if (Schema::hasColumn('users', 'kode_sosmed_norm')) {
+            $userData['kode_sosmed_norm'] = $normKodeSosmed !== '' ? $normKodeSosmed : null;
         }
         if (Schema::hasColumn('users', 'permissions')) {
             $userData['permissions'] = $permissions;
@@ -396,13 +406,23 @@ class UserController extends Controller
         $featureKeys = array_keys(User::availableFeatures());
 
         $validated = $request->validate([
-            'role' => ['sometimes', 'required', 'string', 'in:admin,user'],
+            'role' => ['sometimes', 'required', 'string', 'in:manager,admin,user'],
+            'kode_sosmed' => ['nullable', 'string', 'max:80'],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', 'in:' . implode(',', $featureKeys)],
         ]);
 
         if (isset($validated['role'])) {
             $user->role = $validated['role'];
+        }
+
+        if ($request->has('kode_sosmed') && Schema::hasColumn('users', 'kode_sosmed')) {
+            $rawKode = trim((string) ($validated['kode_sosmed'] ?? ''));
+            $normKode = User::normalizeKodeSosmed($rawKode);
+            $user->kode_sosmed = $rawKode !== '' ? $rawKode : null;
+            if (Schema::hasColumn('users', 'kode_sosmed_norm')) {
+                $user->kode_sosmed_norm = $normKode !== '' ? $normKode : null;
+            }
         }
 
         if (Schema::hasColumn('users', 'permissions')) {

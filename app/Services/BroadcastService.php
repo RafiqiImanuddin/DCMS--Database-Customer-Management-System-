@@ -216,6 +216,15 @@ class BroadcastService
             if ($res['success']) {
                 $this->recordCycleStart();
 
+                try {
+                    app(CrmFollowUpService::class)->recordFromBroadcastReport(
+                        $report,
+                        $senderDisplay ?? null,
+                        $report->batch?->title ?: null
+                    );
+                } catch (Throwable) {
+                }
+
                 // Sinkronkan langsung ke Inbox Follow-Up (Tab 9) & Live Chat Widget DCMS
                 $batchTitle = $report->batch?->title ?: 'Test Baileys Broadcast';
                 $this->recordBroadcastToInbox(

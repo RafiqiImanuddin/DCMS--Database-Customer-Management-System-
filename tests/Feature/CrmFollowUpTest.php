@@ -1,0 +1,241 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\BroadcastBatch;
+use App\Models\BroadcastReport;
+use App\Models\CrmFollowUp;
+use App\Models\RepeatOrderPrediction;
+use App\Models\User;
+use App\Services\BroadcastService;
+use App\Services\CrmFollowUpService;
+use App\Services\WatzapService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Mockery;
+use Tests\TestCase;
+
+class CrmFollowUpTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_successful_broadcast_automatically_creates_crm_ticket_and_inbound_reply_marks_responded(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'kode_sosmed' => 'BJM.SOS.017 - SOSMED 17',
+            'kode_sosmed_norm' => 'SOSMED 17',
+        ]);
+
+        $prediction = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'KPL-11122026-001',
+            'customer_vendor_name' => 'Rina Test',
+            'no_hp_customer' => '6281234567811',
+            'cabang' => 'BJMC',
+            'item_code' => 'IPHONE',
+            'dscription' => 'iPhone 15 128GB',
+            'classification' => 'tinggi',
+        ]);
+
+        $batch = BroadcastBatch::create([
+            'user_id' => $admin->id,
+            'title' => 'Promo Akhir Tahun',
+            'message' => 'Halo {nama}',
+            'total_recipients' => 1,
+            'status' => 'processing',
+            'gateway_target' => 'broadcast',
+        ]);
+
+        $watzap = Mockery::mock(WatzapService::class);
+        $watzap->shouldReceive('isBaileysBroadcastEnabled')->andReturn(true);
+        $watzap->shouldReceive('sendOmnichannel')
+            ->once()
+            ->andReturn([
+                'success' => true,
+                'message_id' => 'WA_CRM_001',
+                'message' => 'Sent',
+                'sender_label' => 'QR 2 — Broadcast',
+                'sender_phone' => '6285111000222',
+            ]);
+
+        $service = new BroadcastService($watzap);
+        $report = $service->send(
+            $prediction,
+            'Halo Rina Test',
+            $admin->id,
+            null,
+            $batch->id,
+            'broadcast'
+        );
+
+        $this->assertEquals('sent', $report->status);
+
+        $this->assertDatabaseHas('crm_follow_ups', [
+            'broadcast_report_id' => $report->id,
+            'kode_sosmed_norm' => 'SOSMED 17',
+            'customer_name' => 'Rina Test',
+            'phone_number' => '6281234567811',
+            'status' => 'NEW',
+            'campaign_title' => 'Promo Akhir Tahun',
+        ]);
+
+        // Simulate inbound WhatsApp reply -> NEW auto-upgrades to RESPONDED
+        $updated = app(CrmFollowUpService::class)->markCustomerReplied('081234567811', 'Masih ada stok warna hitam kak?');
+        $this->assertSame(1, $updated);
+
+        $this->assertDatabaseHas('crm_follow_ups', [
+            'broadcast_report_id' => $report->id,
+            'status' => 'RESPONDED',
+            'last_reply_snippet' => 'Masih ada stok warna hitam kak?',
+        ]);
+    }
+
+    public function test_manager_sees_all_crm_data_while_admin_is_scoped_to_kode_sosmed(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $admin17 = User::factory()->create([
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 17',
+            'kode_sosmed_norm' => 'SOSMED 17',
+        ]);
+        $admin5 = User::factory()->create([
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 5',
+            'kode_sosmed_norm' => 'SOSMED 5',
+        ]);
+
+        $crm17 = CrmFollowUp::create([
+            'user_id' => $admin17->id,
+            'kode_sosmed' => 'BJM.SOS.017 - SOSMED 17',
+            'kode_sosmed_norm' => 'SOSMED 17',
+            'customer_name' => 'Customer Sosmed 17',
+            'phone_number' => '6281111111117',
+            'status' => 'NEW',
+            'broadcasted_at' => now(),
+        ]);
+
+        $crm5 = CrmFollowUp::create([
+            'user_id' => $admin5->id,
+            'kode_sosmed' => 'SOSMED 5',
+            'kode_sosmed_norm' => 'SOSMED 5',
+            'customer_name' => 'Customer Sosmed 5',
+            'phone_number' => '6281111111105',
+            'status' => 'ON PROGRESS HOT',
+            'broadcasted_at' => now(),
+        ]);
+
+        // Manager sees both
+        $managerRes = $this->actingAs($manager)->get(route('crm.index'));
+        $managerRes->assertOk()
+            ->assertSee('Customer Sosmed 17')
+            ->assertSee('Customer Sosmed 5');
+
+        // Admin SOSMED 17 only sees SOSMED 17
+        $admin17Res = $this->actingAs($admin17)->get(route('crm.index'));
+        $admin17Res->assertOk()
+            ->assertSee('Customer Sosmed 17')
+            ->assertDontSee('Customer Sosmed 5');
+
+        // Admin SOSMED 17 cannot update Admin SOSMED 5's ticket
+        $this->actingAs($admin17)
+            ->patchJson(route('crm.update', $crm5), ['status' => 'WIN'])
+            ->assertStatus(403);
+
+        // Admin SOSMED 17 can update their own SOSMED 17 ticket
+        $this->actingAs($admin17)
+            ->patchJson(route('crm.update', $crm17), [
+                'status' => 'WIN',
+                'pic_name' => 'Marlina',
+                'report_ar' => '260339991',
+                'feedback' => 'Deal iPhone 15',
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        $this->assertDatabaseHas('crm_follow_ups', [
+            'id' => $crm17->id,
+            'status' => 'WIN',
+            'pic_name' => 'Marlina',
+            'report_ar' => '260339991',
+            'feedback' => 'Deal iPhone 15',
+        ]);
+    }
+
+    public function test_crm_backfill_sync_export_and_guest_restrictions(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+        $guest = User::factory()->create(['role' => 'guest']);
+
+        $pred = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'C-BACKFILL-1',
+            'customer_vendor_name' => 'Budi Backfill',
+            'no_hp_customer' => '6285555555501',
+            'item_code' => 'SAMSUNG',
+            'dscription' => 'Samsung A55',
+            'classification' => 'tinggi',
+        ]);
+
+        BroadcastReport::create([
+            'user_id' => $manager->id,
+            'repeat_order_prediction_id' => $pred->id,
+            'customer_vendor_code' => 'C-BACKFILL-1',
+            'phone_number' => '6285555555501',
+            'channel' => 'whatsapp',
+            'message' => 'Promo Samsung',
+            'status' => 'sent',
+            'provider_response' => '[Pengirim: QR 2 — Broadcast (+6285111000222)] Sent',
+            'sent_at' => now()->subDay(),
+        ]);
+
+        // Backfill sync imports sent report
+        $syncRes = $this->actingAs($manager)->postJson(route('crm.sync'));
+        $syncRes->assertOk()->assertJson(['success' => true, 'imported' => 1]);
+
+        $this->assertDatabaseHas('crm_follow_ups', [
+            'customer_name' => 'Budi Backfill',
+            'phone_number' => '6285555555501',
+            'status' => 'NEW',
+        ]);
+
+        // Export Excel returns spreadsheetml.sheet
+        $exportRes = $this->actingAs($manager)->get(route('crm.export'));
+        $exportRes->assertOk();
+        $this->assertStringContainsString(
+            'spreadsheetml.sheet',
+            (string) $exportRes->headers->get('content-type')
+        );
+
+        // Guest can view (with masked phone 6285****501), cannot mutate/export
+        $this->actingAs($guest)->get(route('crm.index'))->assertOk()->assertSee('6285****501')->assertDontSee('6285555555501');
+        $this->actingAs($guest)->postJson(route('crm.sync'))->assertStatus(403);
+        $this->actingAs($guest)->get(route('crm.export'))->assertStatus(403);
+    }
+
+    public function test_superadmin_can_assign_manager_role_and_kode_sosmed_to_users(): void
+    {
+        $superadmin = User::factory()->create(['role' => 'superadmin']);
+
+        $this->actingAs($superadmin)->post(route('settings.users.store'), [
+            'name' => 'Rina Sosmed 12',
+            'email' => 'rina12@gadgetmart.id',
+            'role' => 'admin',
+            'kode_sosmed' => 'BJM.SOS.012 - SOSMED 12',
+            'password' => 'secret123',
+        ])->assertRedirect();
+
+        $createdUser = User::where('email', 'rina12@gadgetmart.id')->firstOrFail();
+        $this->assertSame('admin', $createdUser->role);
+        $this->assertSame('SOSMED 12', $createdUser->kode_sosmed_norm);
+        $this->assertTrue($createdUser->canAccessFeature('crm'));
+        $this->assertFalse($createdUser->canViewAllCrm());
+
+        $this->actingAs($superadmin)->put(route('settings.users.permissions.update', $createdUser), [
+            'role' => 'manager',
+            'kode_sosmed' => '',
+            'permissions' => ['crm', 'leads', 'broadcasts'],
+        ])->assertRedirect();
+
+        $createdUser->refresh();
+        $this->assertSame('manager', $createdUser->role);
+        $this->assertTrue($createdUser->canViewAllCrm());
+    }
+}

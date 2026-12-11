@@ -61,6 +61,14 @@ class RouteCipher
             'controller' => \App\Http\Controllers\LeadCustomerController::class,
             'method' => 'downloadImportTemplate',
         ],
+        'crm.index' => [
+            'controller' => \App\Http\Controllers\CrmFollowUpController::class,
+            'method' => 'index',
+        ],
+        'crm.export' => [
+            'controller' => \App\Http\Controllers\CrmFollowUpController::class,
+            'method' => 'export',
+        ],
         'broadcasts.index' => [
             'controller' => \App\Http\Controllers\BroadcastReportController::class,
             'method' => 'index',

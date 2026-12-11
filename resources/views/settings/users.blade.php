@@ -150,6 +150,7 @@
                 <select name="role" class="dcms-select w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-brand-500 focus:outline-none">
                     <option value="">Semua Peran (Role)</option>
                     <option value="superadmin" {{ $roleFilter === 'superadmin' ? 'selected' : '' }}>Superadmin</option>
+                    <option value="manager" {{ $roleFilter === 'manager' ? 'selected' : '' }}>Manager</option>
                     <option value="admin" {{ $roleFilter === 'admin' ? 'selected' : '' }}>Admin</option>
                     <option value="user" {{ $roleFilter === 'user' ? 'selected' : '' }}>Staff / User</option>
                 </select>
@@ -254,6 +255,10 @@
                                         <svg class="size-3 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z"/></svg>
                                         Superadmin
                                     </span>
+                                @elseif ($u->role === 'manager')
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-700 border border-emerald-500/20">
+                                        Manager (Akses Semua CRM)
+                                    </span>
                                 @elseif ($u->role === 'admin')
                                     <span class="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2.5 py-1 text-[11px] font-bold text-indigo-700 border border-indigo-500/20">
                                         Admin
@@ -262,6 +267,11 @@
                                     <span class="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-700 border border-sky-500/20">
                                         Staff / User
                                     </span>
+                                @endif
+                                @if (!empty($u->kode_sosmed))
+                                    <div class="mt-1.5">
+                                        <span class="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700">{{ $u->kode_sosmed }}</span>
+                                    </div>
                                 @endif
                             </td>
 
@@ -329,6 +339,7 @@
                                                     'name' => $u->name,
                                                     'email' => $u->email,
                                                     'role' => $u->role ?? 'user',
+                                                    'kode_sosmed' => $u->kode_sosmed ?? '',
                                                     'permissions' => $effectivePermissions,
                                                     'is_custom' => $isCustom,
                                                 ]) }})" 
@@ -402,12 +413,19 @@
 
             <!-- Subheader: Role selector & Toolbar actions -->
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-6 py-3 shrink-0">
-                <div class="flex items-center gap-3">
-                    <label class="text-xs font-bold text-slate-700">Peran Akun:</label>
-                    <select name="role" id="modal-role-select" onchange="onRoleChangedInModal(this.value)" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-800 focus:border-brand-500 focus:outline-none">
-                        <option value="admin">Admin (Monitoring, Setup & Workspace Lengkap)</option>
-                        <option value="user">Staff / User (Operasional & Panduan SOP)</option>
-                    </select>
+                <div class="flex flex-wrap items-center gap-3">
+                    <div class="flex items-center gap-2">
+                        <label class="text-xs font-bold text-slate-700">Peran:</label>
+                        <select name="role" id="modal-role-select" onchange="onRoleChangedInModal(this.value)" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-800 focus:border-brand-500 focus:outline-none">
+                            <option value="manager">Manager (Akses Semua CRM &amp; Operasional)</option>
+                            <option value="admin">Admin (Per Kode Admin Sosmed)</option>
+                            <option value="user">Staff / User (Operasional &amp; SOP)</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <label for="modal-kode-sosmed-input" class="text-xs font-bold text-slate-700">Kode Admin Sosmed:</label>
+                        <input type="text" name="kode_sosmed" id="modal-kode-sosmed-input" list="dcms-kode-sosmed-suggestions" placeholder="Mis. SOSMED 17" class="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-mono font-bold text-slate-800 focus:border-brand-500 focus:outline-none">
+                    </div>
                 </div>
 
                 <div class="flex items-center gap-2">
@@ -529,8 +547,20 @@
                 <label class="block text-xs font-bold text-slate-700">Peran Akun (Role) <span class="text-rose-500">*</span></label>
                 <select name="role" required class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:border-purple-500 focus:outline-none">
                     <option value="user">Staff / User (Akses default: CRM & Workspace umum)</option>
-                    <option value="admin">Admin (Akses default: Monitoring Sales & Gateway)</option>
+                    <option value="admin">Admin (Per Kode Admin Sosmed di CRM)</option>
+                    <option value="manager">Manager (Akses Semua Data CRM & Operasional)</option>
                 </select>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-slate-700">Kode Admin Sosmed (Khusus Admin CRM)</label>
+                <input type="text" name="kode_sosmed" list="dcms-kode-sosmed-suggestions" placeholder="Contoh: SOSMED 17 (kosongkan jika Manager)" class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-mono font-medium text-slate-800 placeholder-slate-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/10">
+                <p class="mt-1 text-[10px] text-slate-400">Akun Admin hanya melihat data CRM dengan kode sosmed yang sama.</p>
+                <datalist id="dcms-kode-sosmed-suggestions">
+                    @for ($i = 1; $i <= 30; $i++)
+                        <option value="SOSMED {{ $i }}"></option>
+                    @endfor
+                </datalist>
             </div>
 
             <div>
@@ -559,6 +589,7 @@
 <script>
 const roleDefaultPermissions = {
     'superadmin': @json(array_keys(\App\Models\User::availableFeatures())),
+    'manager': @json(\App\Models\User::defaultPermissionsForRole('manager')),
     'admin': @json(\App\Models\User::defaultPermissionsForRole('admin')),
     'user': @json(\App\Models\User::defaultPermissionsForRole('user')),
 };
@@ -584,6 +615,8 @@ function openEditPermissionsModal(userData) {
     document.getElementById('modal-user-email').innerText = userData.email;
     document.getElementById('modal-user-role-badge').innerText = (userData.role || 'user').toUpperCase();
     document.getElementById('modal-role-select').value = userData.role || 'user';
+    const kodeInp = document.getElementById('modal-kode-sosmed-input');
+    if (kodeInp) kodeInp.value = userData.kode_sosmed || '';
     document.getElementById('perm-form-action').value = 'save';
     
     form.action = '/settings/users/' + userData.id + '/permissions';

@@ -1623,6 +1623,13 @@ class WorkspaceSosmedController extends Controller
                             ->update(['status' => 'read']);
                     }
                 } catch (\Throwable) {}
+
+                try {
+                    app(\App\Services\CrmFollowUpService::class)->markCustomerReplied(
+                        (string) $cleanPhone,
+                        (string) ($rawText ?: ($mediaType ? "[{$mediaType}]" : ''))
+                    );
+                } catch (\Throwable) {}
             }
 
             try {

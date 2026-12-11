@@ -4,6 +4,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BroadcastMediaController;
 use App\Http\Controllers\BroadcastReportController;
 use App\Http\Controllers\BroadcastTemplateController;
+use App\Http\Controllers\CrmFollowUpController;
 use App\Http\Controllers\CrossSellingImportController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeSettingController;
@@ -83,6 +84,14 @@ Route::middleware('auth')->group(function () {
     Route::delete('/leads/bulk', [LeadCustomerController::class, 'bulkDestroy'])->name('leads.bulkDestroy');
     Route::delete('/leads/all', [LeadCustomerController::class, 'destroyAll'])->name('leads.destroyAll');
     Route::delete('/leads/{lead}', [LeadCustomerController::class, 'destroy'])->name('leads.destroy');
+
+    // Fitur CRM Follow-Up Hasil Broadcast (Multi-User: Manager semua data, Admin per kode admin sosmed)
+    Route::get('/crm', [CrmFollowUpController::class, 'index'])->name('crm.index');
+    Route::get('/crm/export', [CrmFollowUpController::class, 'export'])->name('crm.export');
+    Route::post('/crm/sync', [CrmFollowUpController::class, 'sync'])->name('crm.sync');
+    Route::post('/crm/bulk-assign', [CrmFollowUpController::class, 'bulkAssign'])->name('crm.bulk_assign');
+    Route::patch('/crm/{crm}', [CrmFollowUpController::class, 'update'])->name('crm.update');
+    Route::delete('/crm/{crm}', [CrmFollowUpController::class, 'destroy'])->name('crm.destroy');
 
     // Fitur Broadcast, Template & Download
     Route::get('/broadcasts/template-feed/products', [BroadcastReportController::class, 'templateFeedProducts'])->name('broadcasts.template_feed.products');

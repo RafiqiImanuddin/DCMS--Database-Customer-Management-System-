@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'phone', 'password', 'role', 'permissions'])]
+#[Fillable(['name', 'email', 'phone', 'password', 'role', 'kode_sosmed', 'kode_sosmed_norm', 'permissions'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -40,11 +40,48 @@ class User extends Authenticatable
     }
 
     /**
-     * Cek apakah akun memiliki hak akses Admin (atau Superadmin).
+     * Cek apakah akun merupakan Manager (akses lihat seluruh data CRM & operasional).
+     */
+    public function isManager(): bool
+    {
+        return in_array($this->role, ['superadmin', 'manager'], true);
+    }
+
+    /**
+     * Cek apakah akun memiliki hak akses Admin (Superadmin, Manager, atau Admin).
      */
     public function isAdmin(): bool
     {
-        return in_array($this->role, ['superadmin', 'admin'], true);
+        return in_array($this->role, ['superadmin', 'manager', 'admin'], true);
+    }
+
+    /**
+     * Cek apakah akun berhak mengakses seluruh data CRM lintas kode admin sosmed.
+     */
+    public function canViewAllCrm(): bool
+    {
+        return $this->isSuperAdmin() || $this->isManager() || $this->isGuest();
+    }
+
+    /**
+     * Normalisasi kode admin sosmed menjadi bentuk kanonik (mis. "BJM.SOS.017 - SOSMED 17" -> "SOSMED 17").
+     */
+    public static function normalizeKodeSosmed(?string $raw): string
+    {
+        $val = strtoupper(trim((string) $raw));
+        if ($val === '' || $val === '-') {
+            return '';
+        }
+
+        if (preg_match('/\bSOSMED\s*[-_.]*\s*0*(\d+)\b/i', $val, $m)) {
+            return 'SOSMED ' . (int) $m[1];
+        }
+
+        if (preg_match('/\.SOS\.0*(\d+)\b/i', $val, $m)) {
+            return 'SOSMED ' . (int) $m[1];
+        }
+
+        return $val;
     }
 
     /**
@@ -100,7 +137,13 @@ class User extends Authenticatable
                 'name' => 'Leads Customer',
                 'description' => 'Melihat daftar calon pembeli dan memantau status interaksi leads.',
                 'category' => 'Customer & Outreach',
-                'default_roles' => ['admin', 'user'],
+                'default_roles' => ['manager', 'admin', 'user'],
+            ],
+            'crm' => [
+                'name' => 'CRM Follow-Up Broadcast',
+                'description' => 'Mengelola progres follow-up hasil broadcast (New, Responded, On Progress, WIN, LOSE) sesuai hak akses Manager/Admin Sosmed.',
+                'category' => 'Customer & Outreach',
+                'default_roles' => ['manager', 'admin', 'user'],
             ],
             'broadcasts' => [
                 'name' => 'Laporan Broadcast WhatsApp',
@@ -293,6 +336,15 @@ class User extends Authenticatable
             return array_keys(static::availableFeatures());
         }
 
+        if ($role === 'manager') {
+            return array_values(array_diff(array_keys(static::availableFeatures()), [
+                'imports',
+                'watzap_settings',
+                'employee_settings',
+                'monthly_targets',
+            ]));
+        }
+
         if ($role === 'guest') {
             $blockedForGuest = [
                 'predictions_assign',
@@ -399,6 +451,10 @@ class User extends Authenticatable
 
         if ($this->canAccessFeature('leads')) {
             return route('leads.index');
+        }
+
+        if ($this->canAccessFeature('crm')) {
+            return route('crm.index');
         }
 
         if ($this->canAccessFeature('broadcasts')) {
