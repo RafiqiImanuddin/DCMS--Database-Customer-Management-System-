@@ -7,12 +7,15 @@ use App\Models\CrossSelling;
 use App\Models\RepeatOrderPrediction;
 use App\Support\BrandCategory;
 use App\Support\PhoneNumberSql;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
+    private const DEFAULT_CACHE_KEY = 'dashboard_default_payload_v3';
+
     public function __invoke(Request $request): View|RedirectResponse
     {
         if ($request->user() && ! $request->user()->canAccessFeature('dashboard')) {
@@ -24,10 +27,13 @@ class DashboardController extends Controller
             $selectedPhoneStatus = '';
         }
 
-        $isDefaultView = ($selectedBrand === '' && $selectedPhoneStatus === '') && ! app()->runningUnitTests();
+        $isDefaultView = ($selectedBrand === '' && $selectedPhoneStatus === '') && (! app()->runningUnitTests() || config('cache.default') === 'file');
 
-        if ($isDefaultView && cache()->has('dashboard_default_payload_v2')) {
-            return view('dashboard.index', cache()->get('dashboard_default_payload_v2'));
+        if ($isDefaultView) {
+            $cached = cache()->get(self::DEFAULT_CACHE_KEY);
+            if (is_array($cached) && array_key_exists('potentialChart', $cached)) {
+                return view('dashboard.index', $this->hydrateCachedPayload($cached));
+            }
         }
 
         $crossSellingQuery = CrossSelling::query();
@@ -183,13 +189,19 @@ class DashboardController extends Controller
             ")
             ->first();
 
+        $topPredictions = (clone $predictionQuery)
+            ->whereNotNull('predicted_repeat_date')
+            ->orderBy('predicted_repeat_date')
+            ->take(5)
+            ->get();
+
         $payload = [
             'totalTransactions' => (clone $crossSellingQuery)->count(),
             'totalCustomers' => (int) ($predictionAgg->total_customers ?? 0),
             'totalPredictions' => (int) ($predictionAgg->total_predictions ?? 0),
             'highPotentials' => (int) ($predictionAgg->high_potentials ?? 0),
             'broadcastSent' => BroadcastReport::where('status', 'sent')->count(),
-            'topPredictions' => (clone $predictionQuery)->whereNotNull('predicted_repeat_date')->orderBy('predicted_repeat_date')->take(5)->get(),
+            'topPredictions' => $topPredictions,
             'periods' => $periods,
             'brandSales' => $filteredBrandSales,
             'potentialChart' => $potentialChart,
@@ -199,10 +211,70 @@ class DashboardController extends Controller
         ];
 
         if ($isDefaultView) {
-            cache()->put('dashboard_default_payload_v2', $payload, now()->addMinutes(10));
+            // Simpan array/skalar murni di cache karena Laravel 13 menonaktifkan unserialize class PHP (serializable_classes => false)
+            cache()->put(self::DEFAULT_CACHE_KEY, [
+                'totalTransactions' => $payload['totalTransactions'],
+                'totalCustomers' => $payload['totalCustomers'],
+                'totalPredictions' => $payload['totalPredictions'],
+                'highPotentials' => $payload['highPotentials'],
+                'broadcastSent' => $payload['broadcastSent'],
+                'topPredictions' => $topPredictions->map(fn (RepeatOrderPrediction $p): array => [
+                    'customer_vendor_name' => $p->customer_vendor_name,
+                    'customer_vendor_code' => $p->customer_vendor_code,
+                    'item_code' => $p->item_code,
+                    'predicted_repeat_date' => $p->predicted_repeat_date?->toDateString(),
+                    'classification' => $p->classification,
+                ])->all(),
+                'periods' => $periods->map(fn ($p): array => [
+                    'period_label' => (string) $p->period_label,
+                    'transaction_count' => (int) $p->transaction_count,
+                    'customer_count' => (int) $p->customer_count,
+                    'total_value' => (float) $p->total_value,
+                ])->all(),
+                'brandSales' => $filteredBrandSales->all(),
+                'potentialChart' => $potentialChart->all(),
+                'brandOptions' => $brandOptions,
+                'selectedBrand' => $selectedBrand,
+                'selectedPhoneStatus' => $selectedPhoneStatus,
+            ], now()->addMinutes(10));
         }
 
         return view('dashboard.index', $payload);
+    }
+
+    /**
+     * Rekonstruksi Collection dan tanggal Carbon dari payload cache berbasis array murni.
+     *
+     * @param  array<string, mixed>  $cached
+     * @return array<string, mixed>
+     */
+    private function hydrateCachedPayload(array $cached): array
+    {
+        return [
+            'totalTransactions' => (int) ($cached['totalTransactions'] ?? 0),
+            'totalCustomers' => (int) ($cached['totalCustomers'] ?? 0),
+            'totalPredictions' => (int) ($cached['totalPredictions'] ?? 0),
+            'highPotentials' => (int) ($cached['highPotentials'] ?? 0),
+            'broadcastSent' => (int) ($cached['broadcastSent'] ?? 0),
+            'topPredictions' => collect($cached['topPredictions'] ?? [])->map(fn (array $row): object => (object) [
+                'customer_vendor_name' => $row['customer_vendor_name'] ?? null,
+                'customer_vendor_code' => $row['customer_vendor_code'] ?? null,
+                'item_code' => $row['item_code'] ?? null,
+                'predicted_repeat_date' => ! empty($row['predicted_repeat_date']) ? Carbon::parse((string) $row['predicted_repeat_date']) : null,
+                'classification' => $row['classification'] ?? null,
+            ]),
+            'periods' => collect($cached['periods'] ?? [])->map(fn (array $row): object => (object) [
+                'period_label' => (string) ($row['period_label'] ?? ''),
+                'transaction_count' => (int) ($row['transaction_count'] ?? 0),
+                'customer_count' => (int) ($row['customer_count'] ?? 0),
+                'total_value' => (float) ($row['total_value'] ?? 0),
+            ]),
+            'brandSales' => collect($cached['brandSales'] ?? []),
+            'potentialChart' => collect($cached['potentialChart'] ?? []),
+            'brandOptions' => (array) ($cached['brandOptions'] ?? []),
+            'selectedBrand' => (string) ($cached['selectedBrand'] ?? ''),
+            'selectedPhoneStatus' => (string) ($cached['selectedPhoneStatus'] ?? ''),
+        ];
     }
 
     private function validWhatsAppCondition(): callable

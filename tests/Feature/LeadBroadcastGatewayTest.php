@@ -204,6 +204,34 @@ class LeadBroadcastGatewayTest extends TestCase
         $response->assertSee('Prediksi Terdekat');
     }
 
+    public function test_dashboard_cached_payload_renders_safely_when_serializable_classes_is_false(): void
+    {
+        $user = $this->createAdminUser();
+        $this->createPrediction('6281234567890');
+
+        config([
+            'cache.default' => 'file',
+            'cache.serializable_classes' => false,
+        ]);
+        cache()->forget('dashboard_default_payload_v3');
+
+        try {
+            // 1. Prime cache using file store (serializes payload)
+            $first = $this->followingRedirects()->actingAs($user)->get(route('dashboard'));
+            $first->assertOk()->assertSee('Pelanggan Potensial');
+
+            // 2. Hit cache with unserialize(..., ['allowed_classes' => false])
+            $second = $this->followingRedirects()->actingAs($user)->get(route('dashboard'));
+            $second->assertOk()
+                ->assertSee('Pelanggan Potensial')
+                ->assertSee('Periode Cross-selling')
+                ->assertSee('Brand Terlaris')
+                ->assertSee('Prediksi Terdekat');
+        } finally {
+            cache()->forget('dashboard_default_payload_v3');
+        }
+    }
+
     public function test_pause_and_resume_broadcast_batch_preserves_unsent_leads_and_resumes_remaining_targets(): void
     {
         $user = $this->createAdminUser();
