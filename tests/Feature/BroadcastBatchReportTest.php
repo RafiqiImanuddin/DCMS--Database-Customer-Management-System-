@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BroadcastBatch;
+use App\Models\BroadcastDevice;
 use App\Models\BroadcastReport;
 use App\Models\LeadCustomer;
 use App\Models\RepeatOrderPrediction;
@@ -11,6 +12,7 @@ use App\Models\User;
 use App\Services\BroadcastService;
 use App\Services\WatzapService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Mockery;
 use Tests\TestCase;
 
@@ -547,6 +549,103 @@ class BroadcastBatchReportTest extends TestCase
         $response->assertSessionHas('success');
 
         $this->assertFalse($service->getCycleInfo()['is_active']);
+    }
+
+    public function test_per_device_limit_defaults_to_20_and_accumulates_across_multiple_active_numbers(): void
+    {
+        Http::fake([
+            '*' => Http::response([
+                'success' => true,
+                'message_id' => 'wa_msg_test',
+                'message' => 'Sent',
+            ], 200),
+        ]);
+
+        $manager = User::factory()->create(['role' => 'manager']);
+        Setting::forget('broadcast_daily_limit');
+
+        $devices = [];
+        for ($i = 1; $i <= 4; $i++) {
+            $devices[] = BroadcastDevice::create([
+                'user_id' => $manager->id,
+                'label' => "WA Sosmed {$i}",
+                'session_key' => "bc_sosmed_{$i}",
+                'server_url' => 'https://bc.example.com',
+                'api_key' => 'key123',
+                'phone' => "62811111110{$i}",
+                'status' => 'connected',
+                'is_active' => true,
+            ]);
+        }
+
+        $service = app(BroadcastService::class);
+        $this->assertSame(20, $service->getPerDeviceDailyLimit());
+
+        $infoRotate = $service->getCycleInfo($manager, 'rotate');
+        $this->assertSame(20, $infoRotate['per_device_limit']);
+        $this->assertSame(4, $infoRotate['device_count']);
+        $this->assertSame(80, $infoRotate['daily_limit']);
+        $this->assertSame(80, $infoRotate['remaining_quota']);
+
+        // Isi 20 pesan terkirim pada Device 1 -> Device 1 habis, Device 2-4 masih penuh 20 masing-masing (sisa akumulasi = 60)
+        for ($j = 0; $j < 20; $j++) {
+            BroadcastReport::create([
+                'user_id' => $manager->id,
+                'broadcast_device_id' => $devices[0]->id,
+                'sender_key' => 'device:'.$devices[0]->id,
+                'phone_number' => '62812000000'.$j,
+                'channel' => 'whatsapp',
+                'message' => 'Test quota '.$j,
+                'status' => 'sent',
+                'sent_at' => now()->subMinutes(10),
+            ]);
+        }
+
+        $infoDev1 = $service->getCycleInfo($manager, 'device:'.$devices[0]->id);
+        $this->assertSame(20, $infoDev1['sent_count']);
+        $this->assertSame(0, $infoDev1['remaining_quota']);
+
+        $infoDev2 = $service->getCycleInfo($manager, 'device:'.$devices[1]->id);
+        $this->assertSame(0, $infoDev2['sent_count']);
+        $this->assertSame(20, $infoDev2['remaining_quota']);
+
+        $infoRotateAfter = $service->getCycleInfo($manager, 'rotate');
+        $this->assertSame(20, $infoRotateAfter['sent_count']);
+        $this->assertSame(80, $infoRotateAfter['daily_limit']);
+        $this->assertSame(60, $infoRotateAfter['remaining_quota']);
+
+        $pred = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'C-QUOTA-1',
+            'customer_vendor_name' => 'Pelanggan Test',
+            'no_hp_customer' => '6281234567890',
+            'item_code' => 'ITEM1',
+            'classification' => 'tinggi',
+        ]);
+
+        // Kirim langsung ke device:1 yang sudah penuh -> diblokir oleh per-nomor limit
+        $blockedReport = $service->send($pred, 'Halo Test', $manager->id, null, null, 'device:'.$devices[0]->id);
+        $this->assertSame('logged', $blockedReport->status);
+        $this->assertStringContainsString('20 pesan / 24 jam', (string) $blockedReport->provider_response);
+
+        // Kirim via mode rotasi -> otomatis melewati Device 1 dan memilih salah satu dari Device 2..4
+        $rotatedReport = $service->send($pred, 'Halo Rotasi', $manager->id, null, null, 'rotate', 0);
+        $this->assertSame('sent', $rotatedReport->status);
+        $this->assertNotEquals($devices[0]->id, $rotatedReport->broadcast_device_id);
+        $this->assertNotSame('device:'.$devices[0]->id, $rotatedReport->sender_key);
+
+        // Ubah setting batas per nomor jadi 30 -> 4 nomor = 120 kapasitas harian
+        $this->actingAs($manager)->post(route('broadcasts.settings.update'), [
+            'delay_min' => 5,
+            'delay_max' => 15,
+            'batch_size' => 20,
+            'batch_cooldown' => 30,
+            'spintax_enabled' => '1',
+            'daily_limit' => 30,
+        ])->assertRedirect();
+
+        $updatedRotate = $service->getCycleInfo($manager, 'rotate');
+        $this->assertSame(30, $updatedRotate['per_device_limit']);
+        $this->assertSame(120, $updatedRotate['daily_limit']);
     }
 }
 

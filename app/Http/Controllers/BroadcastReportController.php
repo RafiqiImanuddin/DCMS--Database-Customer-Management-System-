@@ -87,10 +87,10 @@ class BroadcastReportController extends Controller
             'batch_size' => (int) Setting::get('broadcast_batch_size', '20'),
             'batch_cooldown' => (int) Setting::get('broadcast_batch_cooldown', '30'),
             'spintax_enabled' => Setting::get('broadcast_spintax_enabled', '1') === '1',
-            'daily_limit' => (int) Setting::get('broadcast_daily_limit', '250'),
+            'daily_limit' => (int) Setting::get('broadcast_daily_limit', '20'),
         ];
 
-        $cycleInfo = $broadcastService->getCycleInfo();
+        $cycleInfo = $broadcastService->getCycleInfo($request->user());
         $deviceMap = \Illuminate\Support\Facades\Schema::hasTable('broadcast_devices')
             ? \App\Models\BroadcastDevice::all()->keyBy('id')->all()
             : [];
@@ -253,15 +253,21 @@ class BroadcastReportController extends Controller
             'gateway_target' => $this->gatewayTargetRules(),
         ]);
 
-        $cycleInfo = $service->getCycleInfo();
+        $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
+        $this->ensureGatewayTargetAuthorized($request, $gatewayTarget);
+
+        $cycleInfo = $service->getCycleInfo($request->user(), $gatewayTarget);
         if ($cycleInfo['remaining_quota'] < 1) {
             $resetNotice = $cycleInfo['reset_at']
                 ? ' Kuota akan direset otomatis pada '.$cycleInfo['reset_time_formatted'].' (sisa '.$cycleInfo['remaining_text'].').'
                 : ' Kuota broadcast 1x24 jam telah habis.';
+            $scopeText = ($cycleInfo['device_count'] ?? 1) > 1
+                ? " ({$cycleInfo['daily_limit']} pesan untuk {$cycleInfo['device_count']} nomor aktif @ {$cycleInfo['per_device_limit']}/nomor)"
+                : " ({$cycleInfo['daily_limit']} pesan / 1x24 jam)";
 
             return redirect()->back()->with(
                 'error',
-                'Batas kuota broadcast ('.$cycleInfo['daily_limit'].' pesan / 1x24 jam) telah tercapai.'.$resetNotice
+                'Batas kuota broadcast'.$scopeText.' telah tercapai.'.$resetNotice
             );
         }
 
@@ -281,8 +287,6 @@ class BroadcastReportController extends Controller
             'sent_at' => now(),
         ]);
 
-        $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
-        $this->ensureGatewayTargetAuthorized($request, $gatewayTarget);
         $report = $service->send($prediction, $validated['message'], $request->user()->id, $imageUrl, $batch->id, $gatewayTarget);
         $isSent = $report->status === 'sent';
 
@@ -322,17 +326,20 @@ class BroadcastReportController extends Controller
 
         $predictions = RepeatOrderPrediction::whereIn('id', $validated['prediction_ids'])->get();
 
-        $cycleInfo = $service->getCycleInfo();
+        $cycleInfo = $service->getCycleInfo($request->user(), $gatewayTarget);
         $targetCount = count($predictions);
 
         if ($cycleInfo['remaining_quota'] < 1) {
             $resetNotice = $cycleInfo['reset_at']
                 ? ' Kuota akan direset otomatis pada '.$cycleInfo['reset_time_formatted'].' (sisa '.$cycleInfo['remaining_text'].').'
                 : ' Kuota 1x24 jam telah habis.';
+            $scopeText = ($cycleInfo['device_count'] ?? 1) > 1
+                ? " ({$cycleInfo['daily_limit']} pesan untuk {$cycleInfo['device_count']} nomor aktif @ {$cycleInfo['per_device_limit']}/nomor)"
+                : " ({$cycleInfo['daily_limit']} pesan / 1x24 jam)";
 
             return redirect()->back()->with(
                 'error',
-                'Batas kuota broadcast ('.$cycleInfo['daily_limit'].' pesan / 1x24 jam) telah tercapai.'.$resetNotice
+                'Batas kuota broadcast'.$scopeText.' telah tercapai.'.$resetNotice
             );
         }
 
@@ -343,7 +350,7 @@ class BroadcastReportController extends Controller
 
             return redirect()->back()->with(
                 'error',
-                "Target penerima ({$targetCount} kontak) melebihi sisa kuota broadcast ({$cycleInfo['remaining_quota']} dari batas {$cycleInfo['daily_limit']} per 24 jam). Silakan sesuaikan jumlah target atau tunggu reset kuota.{$resetNotice}"
+                "Target penerima ({$targetCount} kontak) melebihi sisa kuota broadcast ({$cycleInfo['remaining_quota']} dari total {$cycleInfo['daily_limit']} per 24 jam, maks {$cycleInfo['per_device_limit']}/nomor). Silakan sesuaikan jumlah target atau tambah/aktifkan nomor WA pengirim lain.{$resetNotice}"
             );
         }
 
@@ -468,14 +475,15 @@ class BroadcastReportController extends Controller
             ], 422);
         }
 
-        if ($quotaError = $this->validateDailyQuota($service, $targetCount)) {
+        $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
+        $this->ensureGatewayTargetAuthorized($request, $gatewayTarget);
+
+        if ($quotaError = $this->validateDailyQuota($service, $targetCount, $request->user(), $gatewayTarget)) {
             return $quotaError;
         }
 
         $imageUrl = $this->resolveImageUrl($request, $validated['image_url'] ?? null);
         $title = trim((string) ($request->input('title') ?: '')) ?: ('Broadcast - '.now()->format('d M Y H:i'));
-        $gatewayTarget = $validated['gateway_target'] ?? 'broadcast';
-        $this->ensureGatewayTargetAuthorized($request, $gatewayTarget);
         $redirectTo = $validated['redirect_to'] ?? null;
 
         $variants = $this->extractCleanMessageVariants($validated['message_variants'] ?? []);
@@ -605,7 +613,7 @@ class BroadcastReportController extends Controller
             ], 422);
         }
 
-        if ($quotaError = $this->validateDailyQuota($service, $predictions->count())) {
+        if ($quotaError = $this->validateDailyQuota($service, $predictions->count(), $request->user(), $batch->gateway_target ?: 'broadcast')) {
             return $quotaError;
         }
 
@@ -795,17 +803,24 @@ class BroadcastReportController extends Controller
         ));
     }
 
-    private function validateDailyQuota(BroadcastService $service, int $targetCount): ?JsonResponse
-    {
-        $cycleInfo = $service->getCycleInfo();
+    private function validateDailyQuota(
+        BroadcastService $service,
+        int $targetCount,
+        ?\App\Models\User $user = null,
+        ?string $gatewayTarget = null
+    ): ?JsonResponse {
+        $cycleInfo = $service->getCycleInfo($user, $gatewayTarget);
         if ($cycleInfo['remaining_quota'] < 1) {
             $resetNotice = $cycleInfo['reset_at']
                 ? ' Kuota akan direset otomatis pada '.$cycleInfo['reset_time_formatted'].' (sisa '.$cycleInfo['remaining_text'].').'
                 : ' Kuota 1x24 jam telah habis.';
+            $scopeText = ($cycleInfo['device_count'] ?? 1) > 1
+                ? " ({$cycleInfo['daily_limit']} pesan untuk {$cycleInfo['device_count']} nomor aktif @ {$cycleInfo['per_device_limit']}/nomor)"
+                : " ({$cycleInfo['daily_limit']} pesan / 1x24 jam)";
 
             return response()->json([
                 'success' => false,
-                'message' => 'Batas kuota broadcast ('.$cycleInfo['daily_limit'].' pesan / 1x24 jam) telah tercapai.'.$resetNotice,
+                'message' => 'Batas kuota broadcast'.$scopeText.' telah tercapai.'.$resetNotice,
             ], 422);
         }
 
@@ -814,9 +829,13 @@ class BroadcastReportController extends Controller
                 ? ' Kuota akan direset pada '.$cycleInfo['reset_time_formatted'].'.'
                 : '';
 
+            $capacityNote = ($cycleInfo['device_count'] ?? 1) > 1
+                ? "akumulasi {$cycleInfo['device_count']} nomor aktif ({$cycleInfo['remaining_quota']} dari total {$cycleInfo['daily_limit']} pesan, maks {$cycleInfo['per_device_limit']}/nomor)"
+                : "nomor ini ({$cycleInfo['remaining_quota']} dari batas {$cycleInfo['daily_limit']} per 24 jam)";
+
             return response()->json([
                 'success' => false,
-                'message' => "Target penerima ({$targetCount} kontak) melebihi sisa kuota broadcast ({$cycleInfo['remaining_quota']} dari batas {$cycleInfo['daily_limit']} per 24 jam).{$resetNotice}",
+                'message' => "Target penerima ({$targetCount} kontak) melebihi sisa kuota {$capacityNote}.{$resetNotice}",
             ], 422);
         }
 
@@ -948,7 +967,7 @@ class BroadcastReportController extends Controller
             'batch_size' => ['required', 'integer', 'min:5', 'max:500'],
             'batch_cooldown' => ['required', 'integer', 'min:0', 'max:600'],
             'spintax_enabled' => ['nullable'],
-            'daily_limit' => ['required', 'integer', 'min:10', 'max:5000'],
+            'daily_limit' => ['required', 'integer', 'min:1', 'max:5000'],
         ]);
 
         $min = (int) $validated['delay_min'];

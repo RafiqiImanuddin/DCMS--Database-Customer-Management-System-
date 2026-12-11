@@ -72,7 +72,7 @@
                 <span class="rounded-md bg-white/80 px-2 py-0.5 border border-emerald-200/70">Jeda <strong>{{ $safetySettings['delay_min'] }}-{{ $safetySettings['delay_max'] }}s</strong></span>
                 <span class="rounded-md bg-white/80 px-2 py-0.5 border border-emerald-200/70">Istirahat tiap <strong>{{ $safetySettings['batch_size'] }}</strong> pesan (<strong>{{ $safetySettings['batch_cooldown'] }}s</strong>)</span>
                 <span class="rounded-md bg-white/80 px-2 py-0.5 border border-emerald-200/70">Spintax: <strong>{{ $safetySettings['spintax_enabled'] ? 'ON' : 'OFF' }}</strong></span>
-                <span class="rounded-md bg-white/80 px-2 py-0.5 border border-emerald-200/70">Kuota 24j: <strong>{{ $cycleInfo['sent_count'] }}/{{ $safetySettings['daily_limit'] }}</strong></span>
+                <span class="rounded-md bg-white/80 px-2 py-0.5 border border-emerald-200/70">Kuota 24j: <strong>{{ $cycleInfo['sent_count'] }}/{{ $cycleInfo['daily_limit'] }}</strong> @if(($cycleInfo['device_count'] ?? 1) > 1)<span class="text-emerald-700 font-semibold">({{ $cycleInfo['device_count'] }} nomor × {{ $cycleInfo['per_device_limit'] }})</span>@else<span class="text-emerald-700 font-semibold">({{ $safetySettings['daily_limit'] }}/nomor)</span>@endif</span>
                 @if($cycleInfo['is_active'])
                     <span class="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-100/90 px-2 py-0.5 font-semibold text-emerald-950">
                         <svg class="size-3 text-emerald-700 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
@@ -1073,32 +1073,32 @@ function testSpintaxPreview() {
                 </div>
             </div>
 
-            <!-- Section 4: Batas Maksimal Broadcast (Siklus 1x24 Jam) -->
+            <!-- Section 4: Batas Maksimal Broadcast per Nomor (Siklus 1x24 Jam) -->
             <div class="rounded-xl border border-slate-200/90 bg-slate-50/70 p-4">
                 <div class="flex items-center justify-between mb-2">
                     <span class="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
                         <svg class="size-4 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/></svg>
-                        4. Batas Maksimal Broadcast (Siklus 1x24 Jam)
+                        4. Batas Maksimal per Nomor WA (Siklus 1x24 Jam)
                     </span>
-                    <span class="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Batas Aman Akun</span>
+                    <span class="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Anti-Suspend</span>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-center">
                     <div>
                         <div class="relative">
-                            <input type="number" id="daily_limit" name="daily_limit" min="10" max="5000" value="{{ $safetySettings['daily_limit'] }}" class="dcms-input text-xs font-bold font-mono pl-3 pr-16" required>
-                            <span class="pointer-events-none absolute right-3 top-2.5 text-xs text-slate-400 font-semibold">pesan/24j</span>
+                            <input type="number" id="daily_limit" name="daily_limit" min="1" max="5000" value="{{ $safetySettings['daily_limit'] }}" class="dcms-input text-xs font-bold font-mono pl-3 pr-24" required>
+                            <span class="pointer-events-none absolute right-3 top-2.5 text-xs text-slate-400 font-semibold">pesan/nomor</span>
                         </div>
-                        <p class="mt-1 text-[11px] text-slate-400">Rekomendasi nomor berumur: maks 250 - 500 pesan per 24 jam.</p>
+                        <p class="mt-1 text-[11px] text-slate-400">Standar aman: <strong>20</strong> pesan/nomor per 24 jam (misal 4 nomor aktif = total <strong>80 pesan/hari</strong>). Bisa dinaikkan/diturunkan sesuai kondisi nomor.</p>
                     </div>
                     <div class="rounded-lg border border-slate-200 bg-white p-3 text-xs">
                         <div class="flex items-center justify-between text-slate-500 text-[11px]">
-                            <span>Terkirim di Siklus Aktif:</span>
+                            <span>Terkirim ({{ $cycleInfo['device_count'] ?? 1 }} Nomor × {{ $cycleInfo['per_device_limit'] ?? $safetySettings['daily_limit'] }}):</span>
                             <span class="font-bold {{ $cycleInfo['remaining_quota'] <= 0 ? 'text-rose-600' : 'text-emerald-600' }}">
                                 Sisa: {{ $cycleInfo['remaining_quota'] }}
                             </span>
                         </div>
                         <div class="text-base font-black text-slate-900 mt-0.5">
-                            {{ $cycleInfo['sent_count'] }} <span class="text-xs font-medium text-slate-400">/ {{ $safetySettings['daily_limit'] }}</span>
+                            {{ $cycleInfo['sent_count'] }} <span class="text-xs font-medium text-slate-400">/ {{ $cycleInfo['daily_limit'] }}</span>
                         </div>
                         <div class="mt-1.5 text-[11px] text-slate-600 font-medium flex items-start gap-1">
                             <span class="text-emerald-600 font-bold shrink-0">⏳</span>
