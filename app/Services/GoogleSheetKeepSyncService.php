@@ -332,6 +332,7 @@ class GoogleSheetKeepSyncService
             $rawKodeSosmed = $this->cleanUtf8($data['kode sosmed'] ?? null, 60);
             $rawRemarks = $this->cleanUtf8($data['remarks'] ?? $data['remaks'] ?? null, 120);
             $normKodeSosmed = \App\Models\User::normalizeKodeSosmed($rawKodeSosmed ?: $rawRemarks);
+            $reportArClean = $this->cleanUtf8($data['report ar'] ?? null, 50);
 
             $rowPayload = [
                 'message_id' => $this->cleanUtf8($data['messageid'] ?? $data['message id'] ?? null, 100) ?: null,
@@ -348,7 +349,7 @@ class GoogleSheetKeepSyncService
                 'catatan' => $this->cleanUtf8($data['catatan'] ?? null),
                 'remarks' => $rawRemarks,
                 'kode_sosmed' => $rawKodeSosmed,
-                'report_ar' => $this->cleanUtf8($data['report ar'] ?? null, 50),
+                'report_ar' => $reportArClean,
                 'tanggal_input_ar' => $parsedTglInput ? $parsedTglInput->format('Y-m-d H:i:s') : null,
                 'ar_vlookup' => $this->cleanUtf8($data['ar dari vlookup'] ?? null, 50),
                 'tanggal_vlookup' => $this->cleanUtf8($data['tanggal vlookup'] ?? null, 50),
@@ -501,7 +502,10 @@ class GoogleSheetKeepSyncService
 
             if ($matched === null) {
                 $insertRow = $row;
-                $insertRow['status'] = $insertRow['status'] !== '' ? $insertRow['status'] : 'PENDING';
+                $insertRow['status'] = \App\Models\SosmedKeep::resolveAutoStatusFromReportAr(
+                    $insertRow['status'] ?? null,
+                    $insertRow['report_ar'] ?? null
+                );
                 $insertRow['created_at'] = $now;
                 $insertRow['updated_at'] = $now;
                 $toInsert[] = $insertRow;
@@ -665,12 +669,12 @@ class GoogleSheetKeepSyncService
         // Sinkronisasi Status (Spreadsheet = patokan utama, kecuali label DIHAPUS GRUP di DCMS)
         if (! $isProtectedDeleted) {
             $sheetStatus = strtoupper(trim((string) ($sheetRow['status'] ?? '')));
-            $targetStatus = $sheetStatus !== '' ? $sheetStatus : ($existingStatus !== '' ? $existingStatus : 'PENDING');
+            $rawTargetStatus = $sheetStatus !== '' ? $sheetStatus : ($existingStatus !== '' ? $existingStatus : 'PENDING');
+            $effectiveReportAr = (string) ($updates['report_ar'] ?? $existing->report_ar ?? '');
+            $targetStatus = \App\Models\SosmedKeep::resolveAutoStatusFromReportAr($rawTargetStatus, $effectiveReportAr);
 
-            // Jangan turunkan status DCMS jika sheet masih kosong
-            if ($sheetStatus !== '' && $targetStatus !== $existingStatus) {
-                $updates['status'] = $targetStatus;
-            } elseif ($existingStatus === '' && $targetStatus !== '') {
+            // Jangan turunkan status DCMS jika sheet masih kosong; tetap promosikan ke WIN jika Report AR valid tersedia
+            if ($targetStatus !== $existingStatus && ($sheetStatus !== '' || $existingStatus === '' || \App\Models\SosmedKeep::hasValidReportAr($effectiveReportAr))) {
                 $updates['status'] = $targetStatus;
             }
         }

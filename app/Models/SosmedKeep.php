@@ -24,6 +24,10 @@ class SosmedKeep extends Model
     protected static function booted(): void
     {
         static::saving(function (SosmedKeep $keep): void {
+            if (self::hasValidReportAr($keep->report_ar)) {
+                $keep->status = self::resolveAutoStatusFromReportAr($keep->status, $keep->report_ar);
+            }
+
             if (! Schema::hasColumn($keep->getTable(), 'kode_sosmed_norm')) {
                 return;
             }
@@ -31,6 +35,52 @@ class SosmedKeep extends Model
             $norm = User::normalizeKodeSosmed($keep->kode_sosmed ?: $keep->remarks);
             $keep->kode_sosmed_norm = $norm !== '' ? $norm : null;
         });
+    }
+
+    /**
+     * Pastikan nilai Report AR benar-benar berisi nomor dokumen yang valid (bukan placeholder).
+     */
+    public static function hasValidReportAr(?string $reportAr): bool
+    {
+        $clean = trim((string) $reportAr);
+        if ($clean === '') {
+            return false;
+        }
+
+        return ! in_array(strtoupper($clean), ['-', '—', '--', '""', 'NULL', 'N/A', 'NA'], true);
+    }
+
+    /**
+     * Otomatis selesaikan status Format Keep menjadi WIN jika Report AR valid tersedia,
+     * dengan tetap menghormati status eksplisit seperti DIHAPUS GRUP, NEED TO CHECK, atau LOSE.
+     */
+    public static function resolveAutoStatusFromReportAr(?string $currentStatus, ?string $reportAr, bool $forceManualAr = false): string
+    {
+        $normStatus = strtoupper(trim((string) $currentStatus));
+        $deletedStatuses = ['DIHAPUS GRUP', 'HAPUS GRUP', 'DELETED_IN_GROUP', 'HAPUS'];
+
+        if (! self::hasValidReportAr($reportAr)) {
+            return $normStatus !== '' ? $normStatus : 'PENDING';
+        }
+
+        if (in_array($normStatus, $deletedStatuses, true)) {
+            return $normStatus;
+        }
+
+        if (
+            ! $forceManualAr &&
+            (
+                $normStatus === 'NEED TO CHECK' ||
+                $normStatus === 'LOSE' ||
+                $normStatus === 'TAKE OUT' ||
+                str_contains($normStatus, 'CANCEL') ||
+                str_contains($normStatus, 'BATAL')
+            )
+        ) {
+            return $normStatus;
+        }
+
+        return 'WIN';
     }
 
     /**

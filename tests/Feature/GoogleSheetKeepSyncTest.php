@@ -200,4 +200,78 @@ class GoogleSheetKeepSyncTest extends TestCase
             ->postJson(route('api.sosmed.import_google_sheet'), ['scope' => 'latest'])
             ->assertStatus(403);
     }
+
+    public function test_report_ar_automatically_promotes_pending_keep_to_win_on_sync_and_migration(): void
+    {
+        $csvHeaders = [
+            'Timestamp', 'Nomor Sender', 'Grup ID', 'Sender', 'GRUP', '!grup',
+            'Nama', 'Nomor WA', 'Barang Keep', 'Tanggal Ambil', 'Catatan', 'Remarks',
+            'Kode Sosmed', 'REPORT AR', 'Tanggal Input AR', 'AR dari VLOOKUP', 'Tanggal VLOOKUP',
+            'Cabang', 'Evidence', 'Nomor Follow Up', 'Nama Tim Follow Up', 'Status',
+            'Feedback Tim FU', 'NAMA TOKO KOMPETITOR (JIKA USER DEAL DI TOKO LAIN)',
+            'USER KREDIT', 'PERIODE', 'ITEM', 'HAPUS DATA', 'Nomor FU', 'Tanggal',
+        ];
+        $csvRows = [
+            [
+                '12/11/2026 15:24:32', '62895700189629', '120363331030729373@g.us', 'SHIFA', 'ORDER ONLINE', 'GRUP',
+                'Sutrio Wibowo', '', 'xiaomi 17 pro', '', '261211K7KBW515', 'SOSMED 23',
+                'BJM.SOS.023 - SOSMED 23', '520118839', '12/11/2026', '', '',
+                'ONLINE', '', '', '', 'PENDING',
+                '', '', 'NON KREDIT', 'Desember-26', '', 'FALSE', '', '12/11/2026',
+            ],
+        ];
+        $stream = fopen('php://temp', 'r+');
+        fputcsv($stream, $csvHeaders);
+        fputcsv($stream, $csvRows[0]);
+        rewind($stream);
+        $csv = (string) stream_get_contents($stream);
+        fclose($stream);
+
+        Http::fake([
+            'https://docs.google.com/spreadsheets/d/*' => Http::response($csv, 200),
+        ]);
+
+        // Baris legacy dengan report_ar valid tapi status masih PENDING
+        $legacyId = \Illuminate\Support\Facades\DB::table('sosmed_keeps')->insertGetId([
+            'nama' => 'Legacy Marketplace',
+            'nomor_wa' => '628123400001',
+            'barang_keep' => 'Stylus Pen',
+            'cabang' => 'ONLINE',
+            'report_ar' => '260338884',
+            'status' => 'PENDING',
+            'periode' => 'Desember-26',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // Status NEED TO CHECK tetap dipertahankan meski punya report_ar
+        $needCheckId = \Illuminate\Support\Facades\DB::table('sosmed_keeps')->insertGetId([
+            'nama' => 'Need Check Keep',
+            'nomor_wa' => '628123400002',
+            'barang_keep' => 'iPhone 16',
+            'cabang' => 'BJMA',
+            'report_ar' => '260338885',
+            'status' => 'NEED TO CHECK',
+            'periode' => 'Desember-26',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $migration = require database_path('migrations/2026_12_12_170000_auto_win_sosmed_keeps_with_report_ar.php');
+        $migration->up();
+
+        $this->assertDatabaseHas('sosmed_keeps', ['id' => $legacyId, 'status' => 'WIN']);
+        $this->assertDatabaseHas('sosmed_keeps', ['id' => $needCheckId, 'status' => 'NEED TO CHECK']);
+
+        $admin = User::factory()->create(['role' => 'superadmin']);
+        $this->actingAs($admin)
+            ->postJson(route('api.sosmed.import_google_sheet'), ['scope' => 'latest'])
+            ->assertOk();
+
+        $this->assertDatabaseHas('sosmed_keeps', [
+            'nama' => 'Sutrio Wibowo',
+            'report_ar' => '520118839',
+            'status' => 'WIN',
+        ]);
+    }
 }

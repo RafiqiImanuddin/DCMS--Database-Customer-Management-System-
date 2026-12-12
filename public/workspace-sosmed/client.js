@@ -2582,7 +2582,7 @@ async function exportKeepDataXlsx() {
     rowsToExport.forEach((r, idx) => {
       const rawWA = String(r['Nomor WA'] || r['nomor_wa'] || '').replace(/'/g, '').trim();
       const rawFUWA = String(r['Nomor FU'] || r['nomor_fu'] || r['Nomor Follow Up'] || '').replace(/'/g, '').trim();
-      const statusText = String(r['Status'] || r['status'] || 'UNASSIGN').toUpperCase();
+      const statusText = resolveEffectiveKeepStatus(r);
       const cab = (typeof resolveKeepRecordCabang === 'function') ? resolveKeepRecordCabang(r) : String(r['Cabang'] || r['cabang'] || '-');
 
       const phoneStr = rawWA ? (rawWA.startsWith('0') || rawWA.startsWith('62') ? "'" + rawWA : rawWA) : '-';
@@ -3096,6 +3096,38 @@ function isKeepUnassigned(r) {
 }
 window.isKeepUnassigned = isKeepUnassigned;
 
+function hasValidReportAR(r) {
+  if (!r) return false;
+  const ar = String(r['REPORT AR'] ?? r.report_ar ?? '').trim();
+  if (!ar) return false;
+  const norm = ar.toUpperCase();
+  return norm !== '-' && norm !== '—' && norm !== '--' && norm !== '""' && norm !== 'NULL' && norm !== 'N/A' && norm !== 'NA';
+}
+window.hasValidReportAR = hasValidReportAR;
+
+function resolveEffectiveKeepStatus(r) {
+  if (!r) return 'PENDING';
+  const rawSt = String(r['Status'] ?? r.status ?? '').trim().toUpperCase();
+  if (
+    rawSt === 'DIHAPUS GRUP' ||
+    rawSt === 'HAPUS GRUP' ||
+    rawSt === 'DELETED_IN_GROUP' ||
+    rawSt === 'HAPUS' ||
+    rawSt === 'NEED TO CHECK' ||
+    rawSt === 'LOSE' ||
+    rawSt === 'TAKE OUT' ||
+    rawSt.includes('CANCEL') ||
+    rawSt.includes('BATAL')
+  ) {
+    return rawSt;
+  }
+  if (hasValidReportAR(r)) {
+    return 'WIN';
+  }
+  return rawSt || 'PENDING';
+}
+window.resolveEffectiveKeepStatus = resolveEffectiveKeepStatus;
+
 function updateKeepActiveCardStyle(currentStatus) {
   const cards = {
     'ALL': document.getElementById('cardKeepTotal'),
@@ -3218,7 +3250,7 @@ function applyKeepFilters() {
   let unassignCount = 0;
 
   kpiRows.forEach(r => {
-    const st = String(r['Status'] || '').toUpperCase();
+    const st = resolveEffectiveKeepStatus(r);
     if (isKeepUnassigned(r)) unassignCount++;
 
     if (st === 'WIN') winCount++;
@@ -3262,7 +3294,7 @@ function applyKeepFilters() {
     });
   } else {
     filteredKeepRows = kpiRows.filter(r => {
-      const st = String(r['Status'] || '').trim().toUpperCase();
+      const st = resolveEffectiveKeepStatus(r);
       if (statusVal === 'ON PROGRESS') {
         return st.includes('PROGRESS');
       }
@@ -3637,7 +3669,7 @@ function getKeepOLAMeta(r, olaLimitMinutes = 15) {
 
   const fuName = String(r['Nama Tim Follow Up'] || '').trim();
   const fuNumber = String(r['Nomor Follow Up'] || '').trim();
-  const rawSt = String(r['Status'] || '').trim().toUpperCase();
+  const rawSt = resolveEffectiveKeepStatus(r);
 
   // Keep dianggap sudah di-claim jika memiliki PIC Tim FU atau status sudah berproses
   const isClaimed = Boolean(
@@ -3812,7 +3844,7 @@ function getBranchOLASummary(sourceRows, scope = 'PERIOD') {
     const b = branchMap[cab];
     b.total++;
 
-    const rawSt = String(r['Status'] || '').trim().toUpperCase();
+    const rawSt = resolveEffectiveKeepStatus(r);
     if (rawSt === 'WIN') b.win++;
     if (rawSt === 'LOSE' || rawSt === 'TAKE OUT' || rawSt.includes('CANCEL') || rawSt.includes('BATAL')) b.lose++;
 
@@ -4222,7 +4254,7 @@ function getPicOLASummary(sourceRows, scope = 'PERIOD') {
       p.cabang = cab;
     }
 
-    const rawSt = String(r['Status'] || '').trim().toUpperCase();
+    const rawSt = resolveEffectiveKeepStatus(r);
     if (rawSt === 'WIN') p.win++;
     if (rawSt === 'LOSE' || rawSt === 'TAKE OUT' || rawSt.includes('CANCEL') || rawSt.includes('BATAL')) p.lose++;
 
@@ -4426,7 +4458,7 @@ function renderTab10OLADashboard() {
   let tab10Unassign = 0;
 
   tab10KpiRows.forEach(r => {
-    const st = String(r['Status'] || '').toUpperCase();
+    const st = resolveEffectiveKeepStatus(r);
     if (isKeepUnassigned(r)) tab10Unassign++;
     if (st === 'WIN') tab10Win++;
     else if (st === 'NEED TO CHECK') tab10NeedToCheck++;
@@ -5299,7 +5331,7 @@ function renderKeepPage() {
     `;
 
     // 3. STATUS PILL
-    const rawSt = String(r['Status'] || '').trim().toUpperCase();
+    const rawSt = resolveEffectiveKeepStatus(r);
     const statusPillHtml = `
       <div class="inline-block ${window.IS_GUEST ? 'cursor-default' : 'cursor-pointer transition hover:scale-105'}" ${window.IS_GUEST ? '' : `onclick="openStatusChangeQuickModal('${rawWA}', ${keepRowIdx}, '${rawSt}')"`} title="${window.IS_GUEST ? 'Status transaksi' : 'Klik untuk mengubah status customer'}">
         ${getModernStatusPill(rawSt)}
@@ -5503,7 +5535,7 @@ function applyMarketplaceFilters() {
   const activeChannelRows = channelFiltered.filter(r => !isKeepDeletedInGroup(r));
   activeChannelRows.forEach(r => {
     if (isKeepUnassigned(r)) unassignCount++;
-    const st = String(r['Status'] || '').trim().toUpperCase();
+    const st = resolveEffectiveKeepStatus(r);
     if (st === 'WIN') winCount++;
     else if (st.includes('PROGRESS')) progressCount++;
   });
@@ -5530,7 +5562,7 @@ function applyMarketplaceFilters() {
     filteredMarketplaceRows = activeChannelRows.filter(r => isKeepUnassigned(r));
   } else {
     filteredMarketplaceRows = activeChannelRows.filter(r => {
-      const st = String(r['Status'] || '').trim().toUpperCase();
+      const st = resolveEffectiveKeepStatus(r);
       if (statusVal === 'ON PROGRESS') return st.includes('PROGRESS');
       if (statusVal === 'LOSE') return st === 'LOSE' || st === 'TAKE OUT' || st.includes('CANCEL') || st.includes('BATAL');
       return st === statusVal.toUpperCase();
@@ -5619,7 +5651,7 @@ function renderMarketplacePage() {
     const initials = getCustomerInitials(custName);
     const olaMeta = getKeepOLAMeta(r);
     const mpMeta = detectMarketplaceMeta(r);
-    const rawSt = String(r['Status'] || '').trim().toUpperCase();
+    const rawSt = resolveEffectiveKeepStatus(r);
     const isDeletedInGroup = isKeepDeletedInGroup(r);
 
     const canDeleteKeep = canDeleteKeepFormat();
@@ -5761,7 +5793,7 @@ async function exportMarketplaceDataXlsx() {
       r['Kode Sosmed'] || '-',
       r['REPORT AR'] || '-',
       r['Nama Tim Follow Up'] || r['Nomor FU'] || '-',
-      r['Status'] || 'PENDING',
+      resolveEffectiveKeepStatus(r),
       r['Feedback Tim FU'] || '-'
     ]);
   });
@@ -6308,12 +6340,16 @@ function submitKeepInputARModal() {
 
   const { keepIndex, rawWA, row } = currentKeepInputARContext;
   const keepId = row ? row.id : null;
+  const prevAR = row ? (row['REPORT AR'] || '') : '';
+  const prevStatus = row ? (row['Status'] || '') : '';
   row['REPORT AR'] = cleanAR;
+  row['Status'] = resolveEffectiveKeepStatus(row);
 
   if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
     rawKeepRows.forEach(k => {
       if ((keepId && k.id === keepId) || (rawWA && String(k['Nomor WA'] || '').replace(/\D/g, '') === rawWA)) {
         k['REPORT AR'] = cleanAR;
+        k['Status'] = resolveEffectiveKeepStatus(k);
       }
     });
   }
@@ -6321,8 +6357,9 @@ function submitKeepInputARModal() {
   rerenderAllKeepTables();
   closeKeepInputARModal();
 
-  triggerBackgroundReportARSync(rawWA, cleanAR, '', () => {
-    row['REPORT AR'] = '';
+  triggerBackgroundReportARSync(rawWA, cleanAR, prevAR, () => {
+    row['REPORT AR'] = prevAR;
+    row['Status'] = prevStatus;
     rerenderAllKeepTables();
   }, keepId);
 }
@@ -7769,14 +7806,21 @@ function saveInlineKeepReportAR(inputEl, rawWA, keepRowIdx) {
   // 1. Optimistic Update Local Memory (0ms)
   const cleanWA = String(rawWA).replace(/\D/g, '');
   const targetRow = resolveKeepRowRef(keepRowIdx);
+  const oldStatus = targetRow ? (targetRow['Status'] || '') : '';
   if (targetRow) {
     targetRow['REPORT AR'] = newAR;
+    if (hasValidReportAR(targetRow)) {
+      targetRow['Status'] = resolveEffectiveKeepStatus(targetRow);
+    }
   }
 
   if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
     rawKeepRows.forEach(k => {
       if ((targetRow && targetRow.id && k.id === targetRow.id) || (cleanWA && String(k['Nomor WA'] || '').replace(/\D/g, '') === cleanWA)) {
         k['REPORT AR'] = newAR;
+        if (hasValidReportAR(k)) {
+          k['Status'] = resolveEffectiveKeepStatus(k);
+        }
       }
     });
   }
@@ -7786,6 +7830,9 @@ function saveInlineKeepReportAR(inputEl, rawWA, keepRowIdx) {
       if (a.keep && String(a.keep['Nomor WA'] || '').replace(/\D/g, '') === cleanWA) {
         a.reportARDoc = newAR;
         a.keep['REPORT AR'] = newAR;
+        if (hasValidReportAR(a.keep)) {
+          a.keep['Status'] = resolveEffectiveKeepStatus(a.keep);
+        }
         if (newAR && typeof docMap !== 'undefined' && docMap.has(newAR)) {
           a.reportARItems = docMap.get(newAR);
           a.reportARDate = a.reportARItems[0]['Posting Date'];
@@ -7802,6 +7849,7 @@ function saveInlineKeepReportAR(inputEl, rawWA, keepRowIdx) {
   triggerBackgroundReportARSync(rawWA, newAR, oldAR, () => {
     if (targetRow) {
       targetRow['REPORT AR'] = oldAR;
+      targetRow['Status'] = oldStatus;
     }
     rerenderAllKeepTables();
   }, targetRow ? targetRow.id : null);

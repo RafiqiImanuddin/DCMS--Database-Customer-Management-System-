@@ -321,6 +321,35 @@ class FonnteWebhookAndSettingsTest extends TestCase
         $this->assertDatabaseHas('sosmed_keeps', [
             'id' => $keep->id,
             'report_ar' => 'AR-2026-9999',
+            'status' => 'WIN',
+        ]);
+
+        // Input Report AR pada keep PENDING otomatis menaikkan status menjadi WIN
+        $pendingOnlineKeep = SosmedKeep::create([
+            'nama' => 'Online Shopee Pending',
+            'nomor_wa' => '',
+            'barang_keep' => 'Infinix Note Edge 5G',
+            'cabang' => 'ONLINE',
+            'remarks' => 'SOSMED 24',
+            'status' => 'PENDING',
+        ]);
+
+        $pendingArResponse = $this->postJson(route('api.sosmed.update_report_ar'), [
+            'id' => $pendingOnlineKeep->id,
+            'arDoc' => '520109736',
+        ]);
+
+        $pendingArResponse->assertOk()->assertJson([
+            'success' => true,
+            'arDoc' => '520109736',
+            'status' => 'WIN',
+            'mysql_updated' => true,
+        ]);
+
+        $this->assertDatabaseHas('sosmed_keeps', [
+            'id' => $pendingOnlineKeep->id,
+            'report_ar' => '520109736',
+            'status' => 'WIN',
         ]);
     }
 

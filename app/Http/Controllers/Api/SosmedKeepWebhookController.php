@@ -689,12 +689,16 @@ class SosmedKeepWebhookController extends Controller
 
         $keep->report_ar = $cleanARDoc;
         $keep->tanggal_input_ar = $cleanARDoc !== '' ? now() : null;
+        if (SosmedKeep::hasValidReportAr($cleanARDoc)) {
+            $keep->status = SosmedKeep::resolveAutoStatusFromReportAr($keep->status, $cleanARDoc, true);
+        }
         $keep->save();
 
         return [
             'success' => true,
             'rowUpdated' => $keep->id,
             'reportAR' => $keep->report_ar,
+            'status' => $keep->status,
             'message' => "Report AR keep ID {$keep->id} berhasil diupdate: {$keep->report_ar}",
         ];
     }

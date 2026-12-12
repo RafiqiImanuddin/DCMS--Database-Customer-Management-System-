@@ -524,6 +524,9 @@ class WorkspaceSosmedController extends Controller
             }
             $keep->report_ar = $cleanARDoc;
             $keep->tanggal_input_ar = $cleanARDoc !== '' ? now() : null;
+            if (\App\Models\SosmedKeep::hasValidReportAr($cleanARDoc)) {
+                $keep->status = \App\Models\SosmedKeep::resolveAutoStatusFromReportAr($keep->status, $cleanARDoc, true);
+            }
             $keep->save();
         }
 
@@ -533,6 +536,7 @@ class WorkspaceSosmedController extends Controller
             'id' => $keep ? $keep->id : $id,
             'nomorWA' => $keep ? $keep->nomor_wa : $nomorWA,
             'arDoc' => $arDoc,
+            'status' => $keep ? $keep->status : null,
             'mysql_updated' => (bool) $keep,
         ]);
     }
