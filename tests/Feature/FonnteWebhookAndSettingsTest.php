@@ -462,4 +462,85 @@ class FonnteWebhookAndSettingsTest extends TestCase
             $h1Service->getH1KeepsQuery(now()->subDay()->toDateString())->where('id', $keep->id)->exists()
         );
     }
+
+    public function test_reaction_precision_resolves_employee_by_normalized_phone_avoids_short_name_collisions_and_unlinks(): void
+    {
+        \App\Models\Employee::create([
+            'nik' => 'SLS-01',
+            'name' => 'Ani Wijaya',
+            'phone' => '+62 811-2233-4455',
+            'cabang' => 'BJM',
+            'role' => 'Sales',
+            'status' => 'active',
+        ]);
+        \App\Models\Employee::create([
+            'nik' => 'SLS-02',
+            'name' => 'Rina Kartika',
+            'phone' => '085266778899',
+            'cabang' => 'BJM',
+            'role' => 'Sales',
+            'status' => 'active',
+        ]);
+
+        // Baris 1 sudah terikat ke MSG_OLD; Baris 2 (customer WA sama) belum punya message_id (mis. dari Sheet Sync)
+        $oldKeep = SosmedKeep::create([
+            'message_id' => 'MSG_OLD',
+            'nama' => 'Pelanggan Sama',
+            'nomor_wa' => '6287700112233',
+            'barang_keep' => 'iPhone 14',
+            'status' => 'WIN',
+            'nomor_fu' => '6289999999999',
+            'nama_tim_follow_up' => 'Sales Lama',
+        ]);
+        $unlinkedKeep = SosmedKeep::create([
+            'message_id' => null,
+            'nama' => 'Pelanggan Sama',
+            'nomor_wa' => '6287700112233',
+            'barang_keep' => 'iPhone 15',
+            'status' => 'PENDING',
+        ]);
+
+        // 1. LID dengan pushName terlalu pendek ("a") TIDAK boleh false-match ke Ani Wijaya
+        $lidRes = $this->postJson(route('api.fonnte_webhook'), [
+            'action' => 'UPDATE_REACTION_FU',
+            'message_id' => 'MSG_NEW_BAILEYS',
+            'customerPhone' => '6287700112233',
+            'nomorFU' => '123456789012345', // 15-digit LID
+            'sales_name' => 'a',
+        ]);
+        $lidRes->assertOk()->assertJson(['claimed' => true, 'row' => $unlinkedKeep->id]);
+        $this->assertSame('123456789012345', $unlinkedKeep->fresh()->nomor_fu);
+        $this->assertSame('a', $unlinkedKeep->fresh()->nama_tim_follow_up);
+        // Pastikan oldKeep tidak tersentuh
+        $this->assertSame('WIN', $oldKeep->fresh()->status);
+
+        // Unclaim dengan nama yang sama (karena existing masih LID) berhasil
+        $this->postJson(route('api.fonnte_webhook'), [
+            'action' => 'CLEAR_REACTION_FU',
+            'message_id' => 'MSG_NEW_BAILEYS',
+            'nomorFU' => '123456789012345',
+            'sales_name' => 'a',
+        ])->assertOk()->assertJson(['unclaimed' => true]);
+
+        // 2. Reaksi dengan nomor HP valid Rina (6285266778899) meskipun pushName WA-nya "." -> wajib pakai nama resmi Employee "Rina Kartika"
+        $realRes = $this->postJson(route('api.fonnte_webhook'), [
+            'action' => 'UPDATE_REACTION_FU',
+            'message_id' => 'MSG_NEW_BAILEYS',
+            'customerPhone' => '6287700112233',
+            'nomorFU' => '6285266778899',
+            'sales_name' => '.',
+        ]);
+        $realRes->assertOk()->assertJson([
+            'claimed' => true,
+            'pic_name' => 'Rina Kartika',
+            'row' => $unlinkedKeep->id,
+        ]);
+
+        // 3. Rina batalkan reaksi dengan format 08... padahal tercatat 628... -> tetap dikenali sebagai orang yang sama
+        $this->postJson(route('api.fonnte_webhook'), [
+            'action' => 'CLEAR_REACTION_FU',
+            'message_id' => 'MSG_NEW_BAILEYS',
+            'nomorFU' => '085266778899',
+        ])->assertOk()->assertJson(['unclaimed' => true]);
+    }
 }

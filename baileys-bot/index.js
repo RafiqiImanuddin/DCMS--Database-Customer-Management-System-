@@ -157,6 +157,62 @@ const messageCache = new Map();
 const MAX_CACHE = 1000;
 const revokedMessageCache = new Set();
 
+// Pemetaan in-memory LID <-> nomor WhatsApp asli & pushName pengirim agar reaksi tetap akurat di Baileys v7
+const lidPhoneMap = new Map();
+const jidPushNameMap = new Map();
+const recentReactionEvents = new Map();
+
+function normalizePhoneDigits(raw) {
+  let digits = String(raw || '').replace(/@.+$/, '').split(':')[0].replace(/\D/g, '');
+  if (digits.startsWith('0') && digits.length >= 9) {
+    digits = '62' + digits.substring(1);
+  }
+  return digits;
+}
+
+function isRealPhoneDigits(digits) {
+  if (!digits) return false;
+  // Nomor LID WhatsApp umumnya >= 14-15 digit dan tidak diawali kode telepon Indonesia 628/62
+  if (digits.startsWith('628')) {
+    return digits.length >= 10 && digits.length <= 14;
+  }
+  return digits.length >= 9 && digits.length <= 13;
+}
+
+function rememberJidIdentity(jidA, jidB, pushName = '') {
+  const candidates = [jidA, jidB].filter(Boolean);
+  let realPhone = '';
+  for (const cand of candidates) {
+    if (String(cand).includes('@s.whatsapp.net')) {
+      const p = normalizePhoneDigits(cand);
+      if (isRealPhoneDigits(p)) {
+        realPhone = p;
+        break;
+      }
+    }
+  }
+  if (realPhone) {
+    for (const cand of candidates) {
+      const s = String(cand);
+      if (s.includes('@lid')) {
+        const lidKey = s.replace(/@.+$/, '').split(':')[0];
+        if (lidKey) {
+          lidPhoneMap.set(s, realPhone);
+          lidPhoneMap.set(lidKey, realPhone);
+        }
+      }
+    }
+  }
+  const cleanName = String(pushName || '').trim();
+  if (cleanName) {
+    for (const cand of candidates) {
+      const baseKey = String(cand).replace(/@.+$/, '').split(':')[0];
+      if (baseKey) jidPushNameMap.set(baseKey, cleanName);
+    }
+    if (realPhone) jidPushNameMap.set(realPhone, cleanName);
+  }
+}
+
 // Riwayat raw message store untuk merespon Signal Protocol retry receipts ("Waiting for this message")
 const rawMessageStore = new Map();
 const MAX_RAW_MESSAGES = 2000;
@@ -627,6 +683,21 @@ async function startBaileysSocket(ctx) {
     }
   });
 
+  // Simpan pemetaan kontak & participant saat sinkronisasi untuk resolusi LID yang presisi
+  sock.ev.on('contacts.upsert', (contacts) => {
+    if (!Array.isArray(contacts)) return;
+    for (const c of contacts) {
+      rememberJidIdentity(c.id || c.jid, c.lid || c.phoneNumber, c.notify || c.name || c.verifiedName || '');
+    }
+  });
+
+  sock.ev.on('contacts.update', (contacts) => {
+    if (!Array.isArray(contacts)) return;
+    for (const c of contacts) {
+      rememberJidIdentity(c.id || c.jid, c.lid || c.phoneNumber, c.notify || c.name || c.verifiedName || '');
+    }
+  });
+
   // Chat personal DM diteruskan ke Inbox & CRM dari semua sesi (termasuk QR per admin),
   // sedangkan event Grup (Format Keep & reaksi jempol) hanya diproses sesi utama agar tidak duplikat.
   const canProcessKeepGroup = ENABLE_KEEP_LISTENER && ctx.key === SESSION_KEY;
@@ -747,6 +818,15 @@ async function startBaileysSocket(ctx) {
         continue;
       }
 
+      // Rekam pasangan LID <-> Phone & pushName setiap peserta yang mengirim aktivitas di grup
+      if (remoteJid.endsWith('@g.us')) {
+        rememberJidIdentity(
+          msg.key?.participant || msg.participant,
+          msg.key?.participantAlt || msg.key?.participantPn,
+          msg.pushName || ''
+        );
+      }
+
       // ========================================================================
       // CABANG B: JALUR GRUP (REAKSI EMOJI AUTO-CLAIM & FORMAT KEEP CACHING)
       // ========================================================================
@@ -759,7 +839,8 @@ async function startBaileysSocket(ctx) {
       if (reactionMsg && reactionMsg.key) {
         const targetMessageId = reactionMsg.key.id;
         // Orang yang me-react adalah participant pengirim pesan reaksi ini (Tim Follow Up)
-        const reactorJid = msg.key?.participantPn ||
+        const reactorJid = msg.key?.participantAlt ||
+                           msg.key?.participantPn ||
                            msg.key?.participant ||
                            msg.participant ||
                            (msg.key?.fromMe ? (sock.user?.id || '') : '') || '';
@@ -776,9 +857,11 @@ async function startBaileysSocket(ctx) {
       if (isProtoRevoke) {
         const targetMessageId = protoMsg.key.id;
         const targetGroupJid = protoMsg.key.remoteJid || remoteJid;
-        const actorJid = msg.key?.participantPn ||
+        const actorJid = msg.key?.participantAlt ||
+                         msg.key?.participantPn ||
                          msg.key?.participant ||
                          msg.participant ||
+                         protoMsg.key?.participantAlt ||
                          protoMsg.key?.participant ||
                          (msg.key?.fromMe ? (sock.user?.id || '') : '') || '';
         await handleGroupMessageRevokeEvent(targetMessageId, targetGroupJid, actorJid, msg.pushName || '');
@@ -795,7 +878,9 @@ async function startBaileysSocket(ctx) {
       if (isFormatKeep) {
         const custPhone = extractCustomerPhone(text);
         // Sender di sini adalah Admin Sosmed yang mengirimkan format keep ke grup
-        const adminSosmedSender = (msg.key?.participantPn || msg.key?.participant || msg.participant || '').replace(/@.+/, '');
+        const adminSosmedSender = normalizePhoneDigits(
+          msg.key?.participantAlt || msg.key?.participantPn || msg.key?.participant || msg.participant || ''
+        );
 
         messageCache.set(msg.key.id, {
           id: msg.key.id,
@@ -982,16 +1067,25 @@ async function startBaileysSocket(ctx) {
         const remoteJid = r.key?.remoteJid || '';
         const targetMessageId = r.key?.id;
 
-        // Di Baileys, pembuat reaksi dalam grup ada di r.key.participant (atau r.participantPn / r.participant)
-        const reactorJid = r.key?.participantPn ||
+        // PENTING (Baileys v6/v7): r.key adalah pengirim PESAN ASLI (Admin Sosmed / Bot),
+        // sedangkan pelaku reaksi emoji berada di r.reaction.key!
+        const rxKey = r.reaction?.key || {};
+        const reactorJid = rxKey.participantAlt ||
+                           rxKey.participantPn ||
+                           rxKey.participant ||
+                           r.participantAlt ||
                            r.participantPn ||
-                           r.key?.participant ||
                            r.participant ||
-                           (r.key?.fromMe ? (sock.user?.id || '') : '') ||
-                           (r.reaction?.key?.fromMe ? (sock.user?.id || '') : '') || '';
+                           (rxKey.fromMe ? (sock.user?.id || '') : '') || '';
         const emoji = (r.reaction?.text || '').trim();
 
-        await handleReactionEvent(targetMessageId, remoteJid, reactorJid, emoji);
+        if (!reactorJid) {
+          logger.warn(`[Event messages.reaction Ignored] Tidak ada JID pelaku di r.reaction.key untuk pesan ${targetMessageId}`);
+          continue;
+        }
+
+        const cachedName = jidPushNameMap.get(String(reactorJid).replace(/@.+$/, '').split(':')[0]) || '';
+        await handleReactionEvent(targetMessageId, remoteJid, reactorJid, emoji, cachedName);
       } catch (err) {
         logger.error('[Error Reaksi]', err.message);
       }
@@ -1025,44 +1119,57 @@ async function startBaileysSocket(ctx) {
   async function resolveParticipantPhone(reactorJid, remoteJid, pushName = '') {
     if (!reactorJid) return '';
 
+    const rawStr = String(reactorJid);
+    const baseKey = rawStr.replace(/@.+$/, '').split(':')[0];
+
     // 1. Jika sudah mengandung @s.whatsapp.net (nomor HP standar WhatsApp)
-    if (reactorJid.includes('@s.whatsapp.net')) {
-      const num = reactorJid.split('@')[0].split(':')[0].replace(/\D/g, '');
-      if (num.length >= 9 && num.length <= 15) {
+    if (rawStr.includes('@s.whatsapp.net')) {
+      const num = normalizePhoneDigits(rawStr);
+      if (isRealPhoneDigits(num)) {
+        rememberJidIdentity(rawStr, null, pushName);
         return num;
       }
     }
 
+    // 1B. Cek cache in-memory lidPhoneMap terlebih dahulu
+    const mappedCached = lidPhoneMap.get(rawStr) || lidPhoneMap.get(baseKey);
+    if (mappedCached && isRealPhoneDigits(mappedCached)) {
+      return mappedCached;
+    }
+
     // 2. Jika merupakan @lid, gunakan internal signalRepository.lidMapping bawaan Baileys
-    if (reactorJid.endsWith('@lid') && sock?.signalRepository?.lidMapping?.getPNForLID) {
+    if (rawStr.endsWith('@lid') && sock?.signalRepository?.lidMapping?.getPNForLID) {
       try {
-        const pn = await sock.signalRepository.lidMapping.getPNForLID(reactorJid);
+        const pn = await sock.signalRepository.lidMapping.getPNForLID(rawStr);
         if (pn && pn.includes('@s.whatsapp.net')) {
-          const cleanPn = pn.split('@')[0].split(':')[0].replace(/\D/g, '');
-          if (cleanPn.length >= 9 && cleanPn.length <= 15) {
-            logger.info(`[LID Resolved via signalRepo] ${reactorJid} -> ${cleanPn}`);
+          const cleanPn = normalizePhoneDigits(pn);
+          if (isRealPhoneDigits(cleanPn)) {
+            logger.info(`[LID Resolved via signalRepo] ${rawStr} -> ${cleanPn}`);
+            rememberJidIdentity(rawStr, pn, pushName);
             return cleanPn;
           }
         }
       } catch (e) {}
     }
 
-    // 3. Cari dari groupMetadata participants (WhatsApp group memetakan p.id dan p.lid)
+    // 3. Cari dari groupMetadata participants (Baileys v7 menyimpan p.id, p.phoneNumber, p.pn, p.lid, p.jid)
     if (remoteJid && remoteJid.endsWith('@g.us')) {
       try {
         const meta = await getGroupMetadataCached(remoteJid);
         if (meta && Array.isArray(meta.participants)) {
-          const matched = meta.participants.find(p => 
-            p.lid === reactorJid || 
-            p.id === reactorJid || 
-            (p.lid && reactorJid && p.lid.replace(/@.+/, '') === reactorJid.replace(/@.+/, ''))
+          const matched = meta.participants.find(p =>
+            p.lid === rawStr ||
+            p.id === rawStr ||
+            (p.lid && p.lid.replace(/@.+$/, '') === baseKey) ||
+            (p.id && p.id.replace(/@.+$/, '') === baseKey)
           );
           if (matched) {
-            const candidate = matched.id || matched.pn || matched.jid || '';
-            if (candidate.includes('@s.whatsapp.net')) {
-              const cleanPn = candidate.split('@')[0].split(':')[0].replace(/\D/g, '');
-              if (cleanPn.length >= 9 && cleanPn.length <= 15) {
-                logger.info(`[LID Resolved via groupMetadata] ${reactorJid} -> ${cleanPn}`);
+            const candidate = matched.phoneNumber || matched.pn || (matched.id && matched.id.includes('@s.whatsapp.net') ? matched.id : '') || matched.jid || '';
+            if (candidate) {
+              const cleanPn = normalizePhoneDigits(candidate);
+              if (isRealPhoneDigits(cleanPn)) {
+                logger.info(`[LID Resolved via groupMetadata] ${rawStr} -> ${cleanPn}`);
+                rememberJidIdentity(rawStr, cleanPn + '@s.whatsapp.net', pushName);
                 return cleanPn;
               }
             }
@@ -1071,7 +1178,7 @@ async function startBaileysSocket(ctx) {
       } catch (e) {}
     }
 
-    return (reactorJid || '').replace(/@.+/, '').replace(/\D/g, '');
+    return normalizePhoneDigits(rawStr);
   }
 
   // Helper pemrosesan reaksi emoji Tim Follow Up
@@ -1084,6 +1191,23 @@ async function startBaileysSocket(ctx) {
     const fuPhone = await resolveParticipantPhone(reactorJid, remoteJid, pushName);
     if (!fuPhone) return;
 
+    const resolvedPushName = (pushName || '').trim() ||
+      jidPushNameMap.get(fuPhone) ||
+      jidPushNameMap.get(String(reactorJid).replace(/@.+$/, '').split(':')[0]) || '';
+
+    // Deduplikasi cepat agar event ganda messages.upsert + messages.reaction dari Baileys tidak balapan
+    const dedupKey = `${targetMessageId}|${fuPhone}|${emoji}`;
+    const lastSeenAt = recentReactionEvents.get(dedupKey);
+    if (lastSeenAt && (Date.now() - lastSeenAt) < 8000) {
+      logger.info(`[Reaksi Dedup] Abaikan event duplikat ${dedupKey}`);
+      return;
+    }
+    recentReactionEvents.set(dedupKey, Date.now());
+    if (recentReactionEvents.size > 500) {
+      const oldestKey = recentReactionEvents.keys().next().value;
+      recentReactionEvents.delete(oldestKey);
+    }
+
     const cachedKeep = messageCache.get(targetMessageId);
     const custPhone = cachedKeep ? cachedKeep.customerPhone : '';
 
@@ -1091,14 +1215,14 @@ async function startBaileysSocket(ctx) {
       // =====================================================================
       // AKSI: TIM FOLLOW UP MENGKLAIM FORMAT KEEP (UPDATE_REACTION_FU)
       // =====================================================================
-      logger.info(`[Reaksi Tim Follow Up] ${emoji} oleh ${fuPhone}${pushName ? ' (' + pushName + ')' : ''} pada pesan keep ${targetMessageId}`);
+      logger.info(`[Reaksi Tim Follow Up] ${emoji} oleh ${fuPhone}${resolvedPushName ? ' (' + resolvedPushName + ')' : ''} pada pesan keep ${targetMessageId}`);
 
       const payload = {
         action: 'UPDATE_REACTION_FU',
         message_id: targetMessageId,
         customerPhone: custPhone,
         nomorFU: fuPhone,
-        sales_name: pushName || '',
+        sales_name: resolvedPushName,
         emoji: emoji,
         group_id: remoteJid
       };
@@ -1108,7 +1232,7 @@ async function startBaileysSocket(ctx) {
       addReactionLog({
         type: 'CLAIM',
         group: remoteJid.replace('@g.us', ''),
-        sales: fuPhone + (pushName ? ` (${pushName})` : ''),
+        sales: fuPhone + (resolvedPushName ? ` (${resolvedPushName})` : ''),
         emoji: emoji,
         message_id: targetMessageId,
         customer: custPhone,

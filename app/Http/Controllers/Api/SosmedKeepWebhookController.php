@@ -70,9 +70,10 @@ class SosmedKeepWebhookController extends Controller
             $messageId = $request->input('message_id') ?? $request->input('messageId');
             $custPhone = $request->input('customerPhone') ?? $request->input('customer_phone') ?? $request->input('nomorWA');
             $nomorFU = $request->input('nomorFU') ?? $request->input('nomor_fu');
+            $salesName = $request->input('salesName') ?? $request->input('sales_name') ?? $request->input('nama_sales');
             $id = $request->input('id');
 
-            return response()->json($this->clearNomorFUByCustomerPhone($custPhone, $nomorFU, $messageId, $id));
+            return response()->json($this->clearNomorFUByCustomerPhone($custPhone, $nomorFU, $messageId, $id, $salesName));
         }
 
         // =========================================================================
@@ -699,6 +700,245 @@ class SosmedKeepWebhookController extends Controller
     }
 
     /**
+     * Normalisasi nomor WhatsApp ke digit kanonik 628xxx (atau digit mentah jika non-standar / LID).
+     */
+    private function normalizeFollowUpPhone(?string $raw): string
+    {
+        $digits = preg_replace('/\D/', '', (string) $raw) ?? '';
+        if ($digits === '') {
+            return trim((string) $raw);
+        }
+
+        if (str_starts_with($digits, '08') && strlen($digits) >= 9 && strlen($digits) <= 14) {
+            return '62'.substr($digits, 1);
+        }
+
+        if (str_starts_with($digits, '8') && strlen($digits) >= 8 && strlen($digits) <= 13) {
+            return '62'.$digits;
+        }
+
+        return $digits;
+    }
+
+    /**
+     * Deteksi apakah angka adalah WhatsApp LID internal (>13 digit non-nomor HP RI) bukan nomor telepon asli.
+     */
+    private function isWhatsAppLidNumber(string $digits): bool
+    {
+        if ($digits === '') {
+            return false;
+        }
+
+        if (str_starts_with($digits, '628')) {
+            return strlen($digits) > 14;
+        }
+
+        return strlen($digits) > 13 || (! str_starts_with($digits, '62') && ! str_starts_with($digits, '08') && ! str_starts_with($digits, '8'));
+    }
+
+    /**
+     * Cari karyawan berdasarkan nomor telepon ternormalisasi (bebas format 08 / +62 / spasi / tanda hubung).
+     */
+    private function findEmployeeByPhone(string $cleanPhone): ?\App\Models\Employee
+    {
+        $normPhone = $this->normalizeFollowUpPhone($cleanPhone);
+        if ($this->isWhatsAppLidNumber($normPhone) || strlen($normPhone) < 9) {
+            return null;
+        }
+
+        $suffix9 = substr($normPhone, -9);
+
+        return \App\Models\Employee::query()
+            ->whereNotNull('phone')
+            ->where('phone', '!=', '')
+            ->get()
+            ->first(function (\App\Models\Employee $emp) use ($normPhone, $suffix9): bool {
+                $empPhone = $this->normalizeFollowUpPhone($emp->phone);
+
+                return $empPhone !== '' && ($empPhone === $normPhone || substr($empPhone, -9) === $suffix9);
+            });
+    }
+
+    /**
+     * Cocokkan karyawan berdasarkan nama secara ketat (mencegah false-match substring pendek seperti "a" atau "ri").
+     */
+    private function findEmployeeByExactOrWordName(string $salesName): ?\App\Models\Employee
+    {
+        $needle = trim(mb_strtolower($salesName));
+        if (mb_strlen($needle) < 4) {
+            return null;
+        }
+
+        $employees = \App\Models\Employee::query()
+            ->whereNotNull('phone')
+            ->where('phone', '!=', '')
+            ->get();
+
+        // 1. Persamaan persis (case-insensitive)
+        $exact = $employees->first(fn ($e): bool => mb_strtolower(trim((string) $e->name)) === $needle);
+        if ($exact) {
+            return $exact;
+        }
+
+        // 2. Kecocokan batas kata utuh (mis. nama WA "Siti" -> "SC.PTKC.01 - SITI") hanya jika unik (1 hasil)
+        $wordMatches = $employees->filter(function ($e) use ($needle): bool {
+            $haystack = mb_strtolower(trim((string) $e->name));
+
+            return (bool) preg_match('/(?:^|\b|\s|-)'.preg_quote($needle, '/').'(?:\b|\s|$)/u', $haystack);
+        })->values();
+
+        return $wordMatches->count() === 1 ? $wordMatches->first() : null;
+    }
+
+    /**
+     * Resolusi identitas resmi (nomor 628xxx & nama PIC) dari sinyal reaksi WhatsApp.
+     *
+     * @return array{phone: string, is_lid: bool, name: ?string}
+     */
+    private function resolveReactorIdentity(?string $nomorFU, ?string $salesName): array
+    {
+        $rawDigits = preg_replace('/\D/', '', (string) $nomorFU) ?? '';
+        $storedNomorFU = $rawDigits !== '' ? $rawDigits : trim((string) $nomorFU);
+        $cleanNomorFU = $this->normalizeFollowUpPhone($nomorFU);
+        $isLid = $this->isWhatsAppLidNumber($cleanNomorFU);
+        $trimmedSalesName = trim((string) $salesName);
+
+        // Jika masih berupa LID, coba pecahkan dari Employee / histori Keep dengan pencocokan nama yang ketat
+        if ($isLid && $trimmedSalesName !== '') {
+            $emp = $this->findEmployeeByExactOrWordName($trimmedSalesName);
+            if ($emp && ! empty($emp->phone)) {
+                $resolvedPhone = $this->normalizeFollowUpPhone($emp->phone);
+                if (! $this->isWhatsAppLidNumber($resolvedPhone) && strlen($resolvedPhone) >= 9) {
+                    $cleanNomorFU = $resolvedPhone;
+                    $storedNomorFU = $resolvedPhone;
+                    $isLid = false;
+                }
+            }
+
+            if ($isLid && mb_strlen($trimmedSalesName) >= 4) {
+                $pastMatches = SosmedKeep::whereRaw('LOWER(TRIM(nama_tim_follow_up)) = ?', [mb_strtolower($trimmedSalesName)])
+                    ->where(function ($q) {
+                        $q->where('nomor_fu', 'like', '628%')
+                            ->orWhere('nomor_fu', 'like', '08%')
+                            ->orWhere('nomor_follow_up', 'like', '628%');
+                    })
+                    ->latest('id')
+                    ->limit(5)
+                    ->get();
+
+                $distinctPhones = $pastMatches
+                    ->map(fn ($p): string => $this->normalizeFollowUpPhone($p->nomor_fu ?: $p->nomor_follow_up))
+                    ->filter(fn ($p): bool => $p !== '' && ! $this->isWhatsAppLidNumber($p))
+                    ->unique()
+                    ->values();
+
+                if ($distinctPhones->count() === 1) {
+                    $cleanNomorFU = $distinctPhones->first();
+                    $storedNomorFU = $cleanNomorFU;
+                    $isLid = false;
+                }
+            }
+        }
+
+        // Prioritas penamaan resmi saat nomor HP valid (non-LID):
+        // 1) Master Karyawan (Employee) berdasarkan nomor HP ternormalisasi
+        // 2) Histori SosmedKeep resmi berdasarkan nomor HP ternormalisasi (bukan LID)
+        // 3) Fallback ke WA pushName ($trimmedSalesName) bila belum terdaftar di Employee/histori
+        $resolvedName = null;
+        if (! $isLid && strlen($cleanNomorFU) >= 9) {
+            $emp = $this->findEmployeeByPhone($cleanNomorFU);
+            if ($emp && trim((string) $emp->name) !== '') {
+                $resolvedName = trim((string) $emp->name);
+            }
+
+            if ($resolvedName === null) {
+                $last9FU = substr($cleanNomorFU, -9);
+                $existingKeepFU = SosmedKeep::where(function ($q) use ($cleanNomorFU, $last9FU) {
+                    $q->where('nomor_follow_up', $cleanNomorFU)
+                        ->orWhere('nomor_fu', $cleanNomorFU);
+                    if ($last9FU !== '') {
+                        $q->orWhere('nomor_follow_up', 'like', "%{$last9FU}")
+                            ->orWhere('nomor_fu', 'like', "%{$last9FU}");
+                    }
+                })
+                    ->whereNotNull('nama_tim_follow_up')
+                    ->where('nama_tim_follow_up', '!=', '')
+                    ->latest('id')
+                    ->first();
+
+                if ($existingKeepFU && trim((string) $existingKeepFU->nama_tim_follow_up) !== '') {
+                    $resolvedName = trim((string) $existingKeepFU->nama_tim_follow_up);
+                }
+            }
+        }
+
+        if ($resolvedName === null && $trimmedSalesName !== '') {
+            $resolvedName = $trimmedSalesName;
+        }
+
+        return [
+            'phone' => $storedNomorFU,
+            'is_lid' => $isLid,
+            'name' => $resolvedName,
+        ];
+    }
+
+    /**
+     * Temukan baris SosmedKeep yang tepat tanpa tertukar dengan transaksi customer yang berbeda message_id.
+     */
+    private function findTargetKeepForReaction(?string $customerPhone, ?string $messageId = null, mixed $id = null): ?SosmedKeep
+    {
+        if ($id) {
+            return SosmedKeep::find($id);
+        }
+
+        if ($messageId) {
+            $byMsgId = SosmedKeep::where('message_id', $messageId)->first();
+            if ($byMsgId) {
+                return $byMsgId;
+            }
+        }
+
+        if ($customerPhone) {
+            $cleanCustPhone = preg_replace('/\D/', '', (string) $customerPhone) ?? '';
+            if (strlen($cleanCustPhone) >= 8) {
+                $last9 = substr($cleanCustPhone, -9);
+                $phoneFilter = function ($q) use ($cleanCustPhone, $last9): void {
+                    $q->where('nomor_wa', $cleanCustPhone)
+                        ->orWhere('nomor_wa', 'like', "%{$last9}");
+                };
+
+                // Prioritas 1: baris dengan nomor_wa cocok yang BELUM terikat ke message_id lain (mis. dari Sheet Sync / input manual)
+                $unlinkedMatch = SosmedKeep::where($phoneFilter)
+                    ->where(function ($q): void {
+                        $q->whereNull('message_id')->orWhere('message_id', '');
+                    })
+                    ->latest('id')
+                    ->first();
+                if ($unlinkedMatch) {
+                    return $unlinkedMatch;
+                }
+
+                // Prioritas 2: jika tidak ada messageId spesifik dari pengirim webhook, pakai yang terbaru
+                if (! $messageId) {
+                    return SosmedKeep::where($phoneFilter)->latest('id')->first();
+                }
+
+                // Prioritas 3: fallback terakhir dalam 48 jam hanya untuk baris PENDING yang belum diklaim (antisipasi ID Fonnte vs Baileys berbeda)
+                return SosmedKeep::where($phoneFilter)
+                    ->where(function ($q): void {
+                        $q->whereNull('nomor_fu')->orWhere('nomor_fu', '');
+                    })
+                    ->where('created_at', '>=', now()->subHours(48))
+                    ->latest('id')
+                    ->first();
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Update Reaction FU Bot Baileys / VPS (Auto-Claim Logika Siapa Cepat Dia Dapat)
      */
     private function updateNomorFUByCustomerPhone(?string $customerPhone, ?string $nomorFU, ?string $messageId = null, ?string $salesName = null, mixed $id = null): array
@@ -711,68 +951,11 @@ class SosmedKeepWebhookController extends Controller
             return ['success' => false, 'message' => 'Nomor WhatsApp staf follow up (nomor_fu) kosong'];
         }
 
-        $cleanNomorFU = preg_replace('/\D/', '', (string) $nomorFU);
-        if ($cleanNomorFU === '') {
-            $cleanNomorFU = trim((string) $nomorFU);
-        }
+        $identity = $this->resolveReactorIdentity($nomorFU, $salesName);
+        $cleanNomorFU = $identity['phone'];
+        $resolvedName = $identity['name'];
 
-        // Resolusi nomor WhatsApp asli jika nomor_fu berupa WhatsApp LID (15-18 digit acak)
-        $isLidNumber = strlen($cleanNomorFU) > 13 || (! str_starts_with($cleanNomorFU, '628') && ! str_starts_with($cleanNomorFU, '08') && ! str_starts_with($cleanNomorFU, '8'));
-
-        if ($isLidNumber && ! empty($salesName)) {
-            // 1. Cek tabel employees berdasarkan nama tim follow up
-            $emp = \App\Models\Employee::where('name', 'like', "%{$salesName}%")
-                ->whereNotNull('phone')
-                ->where('phone', '!=', '')
-                ->first();
-            if ($emp && ! empty($emp->phone)) {
-                $realPhone = preg_replace('/\D/', '', (string) $emp->phone);
-                if (strlen($realPhone) >= 9 && strlen($realPhone) <= 15) {
-                    $cleanNomorFU = str_starts_with($realPhone, '08') ? ('62'.substr($realPhone, 1)) : (str_starts_with($realPhone, '8') ? ('62'.$realPhone) : $realPhone);
-                    $isLidNumber = false;
-                }
-            }
-
-            // 2. Cek histori data format keep sebelumnya yang pernah diklaim nama ini
-            if ($isLidNumber) {
-                $pastKeep = SosmedKeep::where('nama_tim_follow_up', 'like', "%{$salesName}%")
-                    ->where(function ($q) {
-                        $q->where('nomor_fu', 'like', '628%')
-                            ->orWhere('nomor_fu', 'like', '08%')
-                            ->orWhere('nomor_follow_up', 'like', '628%');
-                    })
-                    ->latest('id')
-                    ->first();
-                if ($pastKeep) {
-                    $pastNum = $pastKeep->nomor_fu ?: $pastKeep->nomor_follow_up;
-                    $cleanPastNum = preg_replace('/\D/', '', (string) $pastNum);
-                    if ($cleanPastNum) {
-                        $cleanNomorFU = $cleanPastNum;
-                    }
-                }
-            }
-        }
-
-        // Cari record keep: 1) by ID, 2) by message_id WhatsApp, 3) by nomor_wa customer (Bottom-Up)
-        $keep = null;
-        if ($id) {
-            $keep = SosmedKeep::find($id);
-        }
-
-        if (! $keep && $messageId) {
-            $keep = SosmedKeep::where('message_id', $messageId)->first();
-        }
-
-        if (! $keep && $customerPhone) {
-            $cleanCustPhone = preg_replace('/\D/', '', (string) $customerPhone);
-            if ($cleanCustPhone !== '') {
-                $last9 = substr($cleanCustPhone, -9);
-                $keep = SosmedKeep::where(function ($q) use ($cleanCustPhone, $last9) {
-                    $q->where('nomor_wa', $cleanCustPhone)
-                        ->orWhere('nomor_wa', 'like', "%{$last9}");
-                })->latest('id')->first();
-            }
-        }
+        $keep = $this->findTargetKeepForReaction($customerPhone, $messageId, $id);
 
         if (! $keep) {
             $target = $messageId ? "Message ID {$messageId}" : ($customerPhone ?? "ID {$id}");
@@ -780,17 +963,17 @@ class SosmedKeepWebhookController extends Controller
         }
 
         // =========================================================================
-        // ATURAN "SIAPA CEPAT DIA DAPAT": Jika sudah diklaim orang lain, tolak klaim baru!
+        // ATURAN "SIAPA CEPAT DIA DAPAT": Bandingkan menggunakan nomor yang sudah dinormalisasi
         // =========================================================================
-        $existingCleanFU = preg_replace('/\D/', '', (string) $keep->nomor_fu);
-        $incomingCleanFU = preg_replace('/\D/', '', (string) $cleanNomorFU);
+        $existingNormalizedFU = $this->normalizeFollowUpPhone($keep->nomor_fu ?: $keep->nomor_follow_up);
+        $incomingNormalizedFU = $this->normalizeFollowUpPhone($cleanNomorFU);
 
-        if (! empty($existingCleanFU) && $existingCleanFU !== $incomingCleanFU) {
-            $holder = $keep->nama_tim_follow_up ?: $keep->nomor_fu;
+        if (! empty($existingNormalizedFU) && $existingNormalizedFU !== $incomingNormalizedFU) {
+            $holder = $keep->nama_tim_follow_up ?: ($keep->nomor_fu ?: $existingNormalizedFU);
             return [
                 'success' => false,
                 'already_claimed' => true,
-                'claimed_by' => $keep->nomor_fu,
+                'claimed_by' => $keep->nomor_fu ?: $existingNormalizedFU,
                 'claimed_by_name' => $keep->nama_tim_follow_up,
                 'message' => "Format keep ini sudah diklaim lebih dulu oleh {$holder}.",
                 'row' => $keep->id,
@@ -798,44 +981,14 @@ class SosmedKeepWebhookController extends Controller
             ];
         }
 
-        // Deteksi Nama Tim Follow Up otomatis:
-        // 1) Dari histori data tim follow up di sosmed_keeps (332 nama resmi tim follow up beserta kode NIK)
-        // 2) Fallback master employee jika nomor terdaftar
-        if (empty($salesName)) {
-            $last9FU = substr($incomingCleanFU, -9);
-            $existingKeepFU = SosmedKeep::where(function ($q) use ($incomingCleanFU, $last9FU) {
-                $q->where('nomor_follow_up', $incomingCleanFU)
-                    ->orWhere('nomor_fu', $incomingCleanFU);
-                if ($last9FU !== '') {
-                    $q->orWhere('nomor_follow_up', 'like', "%{$last9FU}")
-                        ->orWhere('nomor_fu', 'like', "%{$last9FU}");
-                }
-            })
-            ->whereNotNull('nama_tim_follow_up')
-            ->where('nama_tim_follow_up', '!=', '')
-            ->latest('id')
-            ->first();
-
-            if ($existingKeepFU && ! empty($existingKeepFU->nama_tim_follow_up)) {
-                $salesName = $existingKeepFU->nama_tim_follow_up;
-            } else {
-                $emp = \App\Models\Employee::where(function ($q) use ($incomingCleanFU, $last9FU) {
-                    $q->where('phone', $incomingCleanFU);
-                    if ($last9FU !== '') {
-                        $q->orWhere('phone', 'like', "%{$last9FU}");
-                    }
-                })->first();
-
-                if ($emp) {
-                    $salesName = $emp->name;
-                }
-            }
+        if (empty($keep->message_id) && ! empty($messageId)) {
+            $keep->message_id = $messageId;
         }
 
         $keep->nomor_fu = $cleanNomorFU;
         $keep->nomor_follow_up = $cleanNomorFU;
-        if ($salesName) {
-            $keep->nama_tim_follow_up = $salesName;
+        if ($resolvedName) {
+            $keep->nama_tim_follow_up = $resolvedName;
         }
 
         // Otomatis ubah status transaksi menjadi 'ON PROGRESS' jika belum closing/lost
@@ -862,42 +1015,31 @@ class SosmedKeepWebhookController extends Controller
     /**
      * Clear Reaction FU Bot Baileys / VPS (Batal Jempol)
      */
-    private function clearNomorFUByCustomerPhone(?string $customerPhone, ?string $nomorFU = null, ?string $messageId = null, mixed $id = null): array
+    private function clearNomorFUByCustomerPhone(?string $customerPhone, ?string $nomorFU = null, ?string $messageId = null, mixed $id = null, ?string $salesName = null): array
     {
         if (! $customerPhone && ! $messageId && ! $id) {
             return ['success' => false, 'message' => 'Parameter pencarian (Nomor Customer, Message ID, atau ID Keep) kosong'];
         }
 
-        // Cari record keep
-        $keep = null;
-        if ($id) {
-            $keep = SosmedKeep::find($id);
-        }
-
-        if (! $keep && $messageId) {
-            $keep = SosmedKeep::where('message_id', $messageId)->first();
-        }
-
-        if (! $keep && $customerPhone) {
-            $cleanCustPhone = preg_replace('/\D/', '', (string) $customerPhone);
-            if ($cleanCustPhone !== '') {
-                $last9 = substr($cleanCustPhone, -9);
-                $keep = SosmedKeep::where(function ($q) use ($cleanCustPhone, $last9) {
-                    $q->where('nomor_wa', $cleanCustPhone)
-                        ->orWhere('nomor_wa', 'like', "%{$last9}");
-                })->latest('id')->first();
-            }
-        }
+        $keep = $this->findTargetKeepForReaction($customerPhone, $messageId, $id);
 
         if (! $keep) {
             return ['success' => false, 'message' => 'Data format keep tidak ditemukan untuk dikosongkan.'];
         }
 
-        // Validasi pembatal: Jika nomorFU dikirim, pastikan yang membatalkan adalah yang sebelumnya mengunci
+        // Validasi pembatal dengan normalisasi nomor (08xxx vs 628xxx)
         if ($nomorFU) {
-            $existingCleanFU = preg_replace('/\D/', '', (string) $keep->nomor_fu);
-            $incomingCleanFU = preg_replace('/\D/', '', (string) $nomorFU);
-            if (! empty($existingCleanFU) && $existingCleanFU !== $incomingCleanFU) {
+            $identity = $this->resolveReactorIdentity($nomorFU, $salesName);
+            $existingNormalizedFU = $this->normalizeFollowUpPhone($keep->nomor_fu ?: $keep->nomor_follow_up);
+            $incomingNormalizedFU = $this->normalizeFollowUpPhone($identity['phone']);
+
+            $samePerson = ! empty($existingNormalizedFU) && $existingNormalizedFU === $incomingNormalizedFU;
+            $sameNameFallback = ! empty($keep->nama_tim_follow_up)
+                && ! empty($identity['name'])
+                && $this->isWhatsAppLidNumber($existingNormalizedFU)
+                && mb_strtolower(trim((string) $keep->nama_tim_follow_up)) === mb_strtolower(trim((string) $identity['name']));
+
+            if (! empty($existingNormalizedFU) && ! $samePerson && ! $sameNameFallback) {
                 return [
                     'success' => false,
                     'message' => 'Anda tidak dapat membatalkan klaim follow-up milik sales lain.',
