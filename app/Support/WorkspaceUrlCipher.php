@@ -24,6 +24,7 @@ class WorkspaceUrlCipher
         10 => '94de-1397-8c7e',
         11 => '4438-70e4-0461',
         12 => '96f0-d811-d2dd',
+        13 => 'b4e9-7c21-3f8a',
     ];
 
     public const MODULE_SLUGS = [
@@ -39,6 +40,7 @@ class WorkspaceUrlCipher
         10 => 'ola-cabang',
         11 => 'customer-segmentation',
         12 => 'auto-fu-h1',
+        13 => 'marketplace',
     ];
 
     /**
@@ -80,7 +82,7 @@ class WorkspaceUrlCipher
         // 3. Fallback: Check if token is already a plain tab number
         if (is_numeric($token)) {
             $tab = (int) $token;
-            if ($tab >= 1 && $tab <= 12) {
+            if ($tab >= 1 && $tab <= 13) {
                 return $tab;
             }
         }
@@ -98,7 +100,7 @@ class WorkspaceUrlCipher
             $decrypted = openssl_decrypt($base64, 'AES-256-CBC', $key, 0, $iv);
             if ($decrypted !== false && is_numeric($decrypted)) {
                 $tab = (int) $decrypted;
-                if ($tab >= 1 && $tab <= 12) {
+                if ($tab >= 1 && $tab <= 13) {
                     return $tab;
                 }
             }

@@ -76,6 +76,10 @@
         @include('workspace-sosmed.partials.tab12-auto-fu-h1')
     @endif
 
+    @if ($user?->canAccessFeature('workspace_marketplace'))
+        @include('workspace-sosmed.partials.tab13-marketplace')
+    @endif
+
     @include('workspace-sosmed.partials.modals')
     @include('workspace-sosmed.partials.scripts')
 </div>

@@ -598,4 +598,32 @@ class MultiSessionSosmedScopeTest extends TestCase
         $this->assertFalse($sosmed5->canAccessFeature('workspace_ola_cabang'));
         $this->assertTrue($sosmed5->canAccessFeature('workspace_format_keep'));
     }
+
+    public function test_marketplace_keep_dashboard_tab_is_separated_and_permission_gated(): void
+    {
+        $this->assertSame(13, \App\Support\WorkspaceUrlCipher::decode('b4e9-7c21-3f8a'));
+        $this->assertSame('b4e9-7c21-3f8a', \App\Support\RouteCipher::encode('workspace-sosmed.index', ['tab' => 13]));
+
+        $superadmin = User::factory()->create(['role' => 'superadmin']);
+        $resSuper = $this->actingAs($superadmin)->get('/r/b4e9-7c21-3f8a');
+        $resSuper->assertOk()
+            ->assertSee('Dashboard Marketplace')
+            ->assertSee('Format Keep Marketplace (Online)')
+            ->assertSee('id="tabContent13"', false);
+
+        // Admin tanpa workspace_marketplace hanya melihat Format Keep reguler tanpa tab Marketplace
+        $keepOnlyAdmin = User::factory()->create([
+            'role' => 'admin',
+            'permissions' => ['workspace_format_keep'],
+        ]);
+        $resKeepOnly = $this->actingAs($keepOnlyAdmin)->get('/r/c4cf-6d71-6599');
+        $resKeepOnly->assertOk()
+            ->assertSee('Format Keep Customer')
+            ->assertDontSee('id="tabContent13"', false)
+            ->assertDontSee('Dashboard Marketplace');
+
+        // Akses ke Tab 13 tanpa izin workspace_marketplace otomatis diarahkan ke tab izinnya (Tab 4), tidak merender Tab 13
+        $resDenied = $this->actingAs($keepOnlyAdmin)->get('/r/b4e9-7c21-3f8a');
+        $resDenied->assertOk()->assertDontSee('id="tabContent13"', false);
+    }
 }

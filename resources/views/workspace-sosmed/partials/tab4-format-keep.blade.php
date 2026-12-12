@@ -36,6 +36,17 @@
                     </button>
                 </div>
 
+                @if(auth()->user()?->canAccessFeature('workspace_marketplace'))
+                <button type="button"
+                        onclick="if(window.switchWorkspaceTab){window.switchWorkspaceTab(13);}"
+                        class="inline-flex items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 hover:bg-orange-100 active:scale-95 text-orange-700 px-3 py-2 text-xs font-bold shadow-2xs transition cursor-pointer"
+                        title="Lihat data Format Keep Cabang ONLINE di Dashboard Marketplace terpisah">
+                    <span>🛒</span>
+                    <span>Marketplace</span>
+                    <span id="keepMarketplaceBadgeCount" class="rounded-full bg-orange-200/80 px-1.5 py-0.2 text-[10px] font-black text-orange-900">0</span>
+                </button>
+                @endif
+
                 @if(!\App\Support\DataMasker::isGuest())
                 @if(auth()->user()?->canAccessFeature('leads'))
                 <button type="button"

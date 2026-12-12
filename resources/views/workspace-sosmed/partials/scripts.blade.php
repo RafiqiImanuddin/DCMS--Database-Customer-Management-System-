@@ -43,7 +43,7 @@
   <script>
     function updateSidebarActiveTab(tabIndex) {
         const numTab = parseInt(tabIndex, 10);
-        const isKeepGroup = [3, 4, 5, 6, 10, 11, 12].includes(numTab);
+        const isKeepGroup = [3, 4, 5, 6, 10, 11, 12, 13].includes(numTab);
 
         document.querySelectorAll('.workspace-sidebar-link').forEach(link => {
             const linkTab = parseInt(link.getAttribute('data-tab'), 10);
@@ -132,7 +132,7 @@
 
         const headerWrapper = document.getElementById('workspaceHeaderWrapper') || document.querySelector('.workspace-header-wrapper');
         if (headerWrapper) {
-            headerWrapper.style.display = (tabIndex === 4 || tabIndex === 9 || tabIndex === 10 || tabIndex === 11 || tabIndex === 12) ? 'none' : '';
+            headerWrapper.style.display = (tabIndex === 4 || tabIndex === 9 || tabIndex === 10 || tabIndex === 11 || tabIndex === 12 || tabIndex === 13) ? 'none' : '';
         }
 
         try {

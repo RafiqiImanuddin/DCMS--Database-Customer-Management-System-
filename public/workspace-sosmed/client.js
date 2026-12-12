@@ -33,7 +33,9 @@ let rawTurnoverRows = [];     // Source for Report 1 & 2 Achievement (with DPP)
 let rawCrosellingRows = [];   // Source for Tab 3: Cek AR & Pencarian WhatsApp Pelanggan (Google Sheets)
 let rawKeepRows = [];
 let filteredKeepRows = [];
+let filteredMarketplaceRows = [];
 let keepCurrentPage = 1;
+let marketplaceCurrentPage = 1;
 const KEEP_PAGE_SIZE = 50;
 let parsedDailyMatrix = {};
 let activeMonth = 11;
@@ -1448,7 +1450,7 @@ function toggleSidebarMobile() {
 
 function switchTab(tabIndex) {
   currentActiveTab = tabIndex;
-  for (let i = 1; i <= 12; i++) {
+  for (let i = 1; i <= 13; i++) {
     const btn = document.getElementById(`tabBtn${i}`);
     const content = document.getElementById(`tabContent${i}`);
     if (btn) btn.classList.toggle('active', i === tabIndex);
@@ -1468,17 +1470,18 @@ function switchTab(tabIndex) {
     9: 'Omnichannel Inbox FU (Preview)',
     10: 'Dashboard OLA Cabang',
     11: 'Customer Segmentation',
-    12: 'Auto Follow Up H+1'
+    12: 'Auto Follow Up H+1',
+    13: 'Dashboard Marketplace'
   };
   const activeModEl = document.getElementById('activeModuleName');
   if (activeModEl) {
     activeModEl.textContent = moduleNames[tabIndex] || 'Dashboard';
   }
 
-  // Sembunyikan subbar header di menu Format Keep (Tab 4), Omnichannel Inbox (Tab 9), Dashboard OLA (Tab 10), Customer Segmentation (Tab 11), dan Auto FU H+1 (Tab 12)
+  // Sembunyikan subbar header di menu Format Keep (Tab 4), Inbox (Tab 9), OLA (Tab 10), Segmentation (Tab 11), Auto FU (Tab 12), & Marketplace (Tab 13)
   const headerWrapper = document.getElementById('workspaceHeaderWrapper') || document.querySelector('.workspace-header-wrapper');
   if (headerWrapper) {
-    headerWrapper.style.display = (tabIndex === 4 || tabIndex === 10 || tabIndex === 9 || tabIndex === 11 || tabIndex === 12) ? 'none' : '';
+    headerWrapper.style.display = (tabIndex === 4 || tabIndex === 10 || tabIndex === 9 || tabIndex === 11 || tabIndex === 12 || tabIndex === 13) ? 'none' : '';
   }
 
   // Toggle class body untuk Tab 9 (Inbox Follow-Up) agar layout fit selayaran (100% viewport)
@@ -2928,6 +2931,7 @@ function populateDynamicPeriodSelect(selectId, newestSuffix = ' (Terbaru)') {
 
 function populateKeepPeriodeDropdown() {
   populateDynamicPeriodSelect('keepFilterPeriode', ' (Terbaru)');
+  populateDynamicPeriodSelect('mpFilterPeriode', ' (Terbaru)');
 }
 
 function populateAuditPeriodeDropdown() {
@@ -2939,24 +2943,32 @@ function populateTab10PeriodeDropdown() {
 }
 
 function populateKeepSosmedDropdown() {
-  const select = document.getElementById('keepFilterSosmed');
-  if (!select) return;
+  const populateTarget = (selectId, onlyMarketplace) => {
+    const select = document.getElementById(selectId);
+    if (!select) return;
 
-  const currentVal = select.value;
-  const uniqueCodes = new Set();
-  rawKeepRows.forEach(r => {
-    const code = String(r['Kode Sosmed'] || '').trim();
-    if (code && code !== 'undefined') uniqueCodes.add(code);
-  });
+    const currentVal = select.value;
+    const uniqueCodes = new Set();
+    rawKeepRows.forEach(r => {
+      const isMp = isMarketplaceKeep(r);
+      if (onlyMarketplace !== null && isMp !== onlyMarketplace) return;
+      const code = String(r['Kode Sosmed'] || '').trim();
+      if (code && code !== 'undefined') uniqueCodes.add(code);
+    });
 
-  const sortedCodes = Array.from(uniqueCodes).sort();
-  select.innerHTML = '<option value="ALL">Semua Kode Sosmed</option>' + 
-    sortedCodes.map(c => `<option value="${c}">${c}</option>`).join('');
+    const sortedCodes = Array.from(uniqueCodes).sort();
+    const allLabel = selectId === 'mpFilterSosmed' ? 'Semua Sosmed' : 'Semua Kode Sosmed';
+    select.innerHTML = `<option value="ALL">${allLabel}</option>` +
+      sortedCodes.map(c => `<option value="${c}">${c}</option>`).join('');
 
-  if (currentVal && sortedCodes.includes(currentVal)) {
-    select.value = currentVal;
-  }
-  select.dispatchEvent(new Event('dcms:sync'));
+    if (currentVal && sortedCodes.includes(currentVal)) {
+      select.value = currentVal;
+    }
+    select.dispatchEvent(new Event('dcms:sync'));
+  };
+
+  populateTarget('keepFilterSosmed', false);
+  populateTarget('mpFilterSosmed', true);
 }
 
 // Peta Resmi ID Grup WhatsApp Gadgetmart ke Cabang
@@ -2997,6 +3009,75 @@ function resolveKeepRecordCabang(r) {
   return '-';
 }
 window.resolveKeepRecordCabang = resolveKeepRecordCabang;
+
+function isMarketplaceKeep(r) {
+  if (!r) return false;
+  const cab = resolveKeepRecordCabang(r).trim().toUpperCase();
+  if (cab === 'ONLINE' || cab === 'MARKETPLACE') {
+    return true;
+  }
+  const gid = String(r['Grup ID'] || r['grup_id'] || '').trim();
+  if (gid === '120363374619118540@g.us') {
+    return true;
+  }
+  return false;
+}
+window.isMarketplaceKeep = isMarketplaceKeep;
+
+function detectMarketplaceMeta(r) {
+  const combined = `${r['Catatan'] || r['catatan'] || ''} ${r['Barang Keep'] || r['barang_keep'] || ''} ${r['Remarks'] || r['remarks'] || ''} ${r['GRUP'] || r['grup'] || ''}`;
+  const upper = combined.toUpperCase();
+  let channel = 'OTHER';
+  let label = 'Online';
+  let badgeClass = 'bg-slate-100 border-slate-200 text-slate-700';
+
+  if (/\bSHOPEE\b/i.test(upper)) {
+    channel = 'SHOPEE';
+    label = 'Shopee';
+    badgeClass = 'bg-orange-50 border-orange-200 text-orange-700';
+  } else if (/\bTOKOPEDIA|TOKPED\b/i.test(upper)) {
+    channel = 'TOKOPEDIA';
+    label = 'Tokopedia';
+    badgeClass = 'bg-emerald-50 border-emerald-200 text-emerald-700';
+  } else if (/\bTIKTOK\b/i.test(upper)) {
+    channel = 'TIKTOK';
+    label = 'TikTok Shop';
+    badgeClass = 'bg-slate-900 border-slate-700 text-white';
+  }
+
+  // Ekstrak nomor pesanan marketplace (mis. 261212NXS5CAN4 / 261212MMBV5UPA)
+  const noteText = String(r['Catatan'] || r['catatan'] || '').trim();
+  const orderMatch = noteText.match(/\b([0-9]{6}[A-Z0-9]{6,14}|INV\/\d{8}\/[A-Z0-9\/]+|\d{14,20})\b/i);
+  const orderNo = orderMatch ? orderMatch[1] : '';
+
+  if (channel === 'OTHER' && orderNo && /^[0-9]{6}[A-Z0-9]{6,}$/.test(orderNo)) {
+    channel = 'SHOPEE';
+    label = 'Shopee';
+    badgeClass = 'bg-orange-50 border-orange-200 text-orange-700';
+  }
+
+  return { channel, label, badgeClass, orderNo };
+}
+window.detectMarketplaceMeta = detectMarketplaceMeta;
+
+function resolveKeepRowRef(ref) {
+  if (typeof ref === 'string' && ref.startsWith('mp:')) {
+    const mpIdx = parseInt(ref.slice(3), 10);
+    return filteredMarketplaceRows[mpIdx] || null;
+  }
+  if (typeof ref === 'string' && ref.startsWith('id:')) {
+    const targetId = ref.slice(3);
+    return rawKeepRows.find(r => String(r.id) === targetId) || null;
+  }
+  return filteredKeepRows[ref] || null;
+}
+
+function rerenderAllKeepTables() {
+  renderKeepPage();
+  if (typeof renderMarketplacePage === 'function') {
+    renderMarketplacePage();
+  }
+}
 
 function isKeepDeletedInGroup(r) {
   if (!r) return false;
@@ -3081,8 +3162,17 @@ function applyKeepFilters() {
   const reportARVal = (document.getElementById('keepFilterReportAR') ? document.getElementById('keepFilterReportAR').value : '').trim().toLowerCase();
   const keyword = (document.getElementById('keepSearchInput') ? document.getElementById('keepSearchInput').value : '').trim().toLowerCase();
 
-  // 1. Filter dasar (Periode, Kode Sosmed, Tanggal, Report AR, dan Keyword Pencarian termasuk Cabang)
+  // Update counter badge Marketplace pada header Format Keep
+  const mpAllBadge = document.getElementById('keepMarketplaceBadgeCount');
+  if (mpAllBadge) {
+    const mpCount = rawKeepRows.filter(r => isMarketplaceKeep(r) && !isKeepDeletedInGroup(r)).length;
+    mpAllBadge.innerText = mpCount.toLocaleString('id-ID');
+  }
+
+  // 1. Filter dasar (Periode, Kode Sosmed, Tanggal, Report AR, dan Keyword Pencarian) — pisahkan cabang ONLINE ke Dashboard Marketplace
   const baseRows = rawKeepRows.filter(r => {
+    if (isMarketplaceKeep(r)) return false;
+
     // 1. Period filter
     if (periodVal !== 'ALL') {
       const p = String(r['PERIODE'] || '').trim().toLowerCase();
@@ -3197,6 +3287,10 @@ function applyKeepFilters() {
 
   keepCurrentPage = 1;
   renderKeepPage();
+
+  if (typeof applyMarketplaceFilters === 'function') {
+    applyMarketplaceFilters();
+  }
 }
 
 function toggleKeepFiltersSection() {
@@ -4748,7 +4842,7 @@ function getModernStatusPill(st) {
 
 let currentKeepStatusContext = null;
 function openStatusChangeQuickModal(rawWA, keepRowIdx, currentStatus) {
-  const row = filteredKeepRows[keepRowIdx];
+  const row = resolveKeepRowRef(keepRowIdx);
   currentKeepStatusContext = { rawWA, keepRowIdx, currentStatus, row };
   const modal = document.getElementById('keepStatusModal');
   if (!modal) return;
@@ -4769,18 +4863,17 @@ function selectQuickKeepStatus(newStatus) {
   if (!currentKeepStatusContext) return;
   const { rawWA, keepRowIdx, currentStatus, row } = currentKeepStatusContext;
   const cleanSt = String(newStatus).trim().toUpperCase();
+  const targetRow = row || resolveKeepRowRef(keepRowIdx);
 
-  if (cleanSt !== currentStatus) {
-    if (filteredKeepRows[keepRowIdx]) {
-      const oldSt = filteredKeepRows[keepRowIdx]['Status'];
-      const keepId = row ? row.id : null;
-      filteredKeepRows[keepRowIdx]['Status'] = cleanSt;
-      renderKeepPage();
-      triggerBackgroundKeepStatusSync(rawWA, cleanSt, oldSt, () => {
-        filteredKeepRows[keepRowIdx]['Status'] = oldSt;
-        renderKeepPage();
-      }, keepId);
-    }
+  if (cleanSt !== currentStatus && targetRow) {
+    const oldSt = targetRow['Status'];
+    const keepId = targetRow.id || null;
+    targetRow['Status'] = cleanSt;
+    rerenderAllKeepTables();
+    triggerBackgroundKeepStatusSync(rawWA, cleanSt, oldSt, () => {
+      targetRow['Status'] = oldSt;
+      rerenderAllKeepTables();
+    }, keepId);
   }
   closeKeepStatusModal();
 }
@@ -4791,7 +4884,7 @@ window.selectQuickKeepStatus = selectQuickKeepStatus;
 let currentManualAssignContext = null;
 
 function openManualAssignFUModal(keepRowIdx) {
-  const row = filteredKeepRows[keepRowIdx];
+  const row = resolveKeepRowRef(keepRowIdx);
   if (!row) return;
 
   currentManualAssignContext = { keepRowIdx, row };
@@ -4939,20 +5032,21 @@ async function submitAssignManualFU(event) {
     row['Status'] = 'ON PROGRESS';
   }
 
-  if (filteredKeepRows[keepRowIdx]) {
-    filteredKeepRows[keepRowIdx]['Nama Tim Follow Up'] = fuName;
-    filteredKeepRows[keepRowIdx]['nama_tim_follow_up'] = fuName;
-    filteredKeepRows[keepRowIdx]['fu_name'] = fuName;
-    filteredKeepRows[keepRowIdx]['Nomor Follow Up'] = cleanPhone;
-    filteredKeepRows[keepRowIdx]['nomor_follow_up'] = cleanPhone;
-    filteredKeepRows[keepRowIdx]['Nomor FU'] = cleanPhone;
-    filteredKeepRows[keepRowIdx]['nomor_fu'] = cleanPhone;
+  const resolvedRefRow = resolveKeepRowRef(keepRowIdx);
+  if (resolvedRefRow && resolvedRefRow !== row) {
+    resolvedRefRow['Nama Tim Follow Up'] = fuName;
+    resolvedRefRow['nama_tim_follow_up'] = fuName;
+    resolvedRefRow['fu_name'] = fuName;
+    resolvedRefRow['Nomor Follow Up'] = cleanPhone;
+    resolvedRefRow['nomor_follow_up'] = cleanPhone;
+    resolvedRefRow['Nomor FU'] = cleanPhone;
+    resolvedRefRow['nomor_fu'] = cleanPhone;
     if (!currentSt || currentSt === 'PENDING' || currentSt === 'BELUM DIINPUT' || currentSt === 'NEW') {
-      filteredKeepRows[keepRowIdx]['Status'] = 'ON PROGRESS';
+      resolvedRefRow['Status'] = 'ON PROGRESS';
     }
   }
 
-  renderKeepPage();
+  rerenderAllKeepTables();
   closeAssignManualFUModal();
   if (typeof showSaveToast === 'function') {
     showSaveToast(`✓ Tim Follow Up berhasil di-assign ke ${fuName}!`);
@@ -5027,7 +5121,7 @@ function confirmDeleteKeepRow(keepRowIdx) {
     return;
   }
 
-  const row = filteredKeepRows[keepRowIdx];
+  const row = resolveKeepRowRef(keepRowIdx);
   if (!row) return;
 
   currentDeleteKeepContext = { keepRowIdx, row };
@@ -5064,14 +5158,19 @@ async function executeDeleteKeepRow() {
   const normWA = String(rawWA).replace(/\D/g, '');
 
   // 1. Optimistic removal di tabel (0ms)
-  filteredKeepRows.splice(keepRowIdx, 1);
+  if (typeof keepRowIdx === 'string' && keepRowIdx.startsWith('mp:')) {
+    const mpIdx = parseInt(keepRowIdx.slice(3), 10);
+    if (!isNaN(mpIdx) && filteredMarketplaceRows[mpIdx]) filteredMarketplaceRows.splice(mpIdx, 1);
+  } else if (filteredKeepRows[keepRowIdx]) {
+    filteredKeepRows.splice(keepRowIdx, 1);
+  }
   if (Array.isArray(rawKeepRows)) {
     const rawIdx = rawKeepRows.findIndex(r => (keepId && r.id === keepId) || (normWA && String(r['Nomor WA'] || r.nomor_wa).replace(/\D/g, '') === normWA));
     if (rawIdx !== -1) rawKeepRows.splice(rawIdx, 1);
   }
 
   closeDeleteKeepModal();
-  renderKeepPage();
+  rerenderAllKeepTables();
   if (typeof applyKeepFilters === 'function') applyKeepFilters();
   if (typeof showSaveToast === 'function') {
     showSaveToast('✓ Data format keep berhasil dihapus!');
@@ -5339,6 +5438,340 @@ function renderKeepPage() {
     tbody.appendChild(tr);
   });
 }
+
+// =========================================================================
+// TAB 13: DASHBOARD MARKETPLACE (CABANG ONLINE TERPISAH)
+// =========================================================================
+function applyMarketplaceFilters() {
+  if (!Array.isArray(rawKeepRows)) return;
+
+  const channelVal = document.getElementById('mpFilterChannel')?.value || 'ALL';
+  const periodVal = document.getElementById('mpFilterPeriode')?.value || 'ALL';
+  const sosmedVal = document.getElementById('mpFilterSosmed')?.value || 'ALL';
+  const statusVal = document.getElementById('mpFilterStatus')?.value || 'ALL';
+  const tanggalVal = document.getElementById('mpFilterTanggal')?.value || '';
+  const keyword = (document.getElementById('mpSearchInput')?.value || '').trim().toLowerCase();
+
+  const mpBaseRows = rawKeepRows.filter(r => {
+    if (!isMarketplaceKeep(r)) return false;
+
+    if (periodVal !== 'ALL') {
+      const p = String(r['PERIODE'] || '').trim().toLowerCase();
+      if (p !== periodVal.toLowerCase()) return false;
+    }
+
+    if (sosmedVal !== 'ALL') {
+      const s = String(r['Kode Sosmed'] || '').trim();
+      if (s !== sosmedVal) return false;
+    }
+
+    if (tanggalVal) {
+      const keepDateIso = parseDateToISO(r['Timestamp']);
+      if (keepDateIso !== tanggalVal) return false;
+    }
+
+    if (keyword) {
+      const meta = detectMarketplaceMeta(r);
+      const fuName = String(r['Nama Tim Follow Up'] || r['nama_tim_follow_up'] || '');
+      const fuPhone = String(r['Nomor FU'] || r['nomor_fu'] || r['Nomor Follow Up'] || '');
+      const combined = `${r['Nama'] || ''} ${r['Nomor WA'] || ''} ${r['Barang Keep'] || ''} ${r['REPORT AR'] || ''} ${r['Catatan'] || ''} ${r['Feedback Tim FU'] || ''} ${r['Kode Sosmed'] || ''} ${meta.label} ${meta.orderNo} ${fuName} ${fuPhone}`.toLowerCase();
+      if (!combined.includes(keyword)) return false;
+    }
+
+    return true;
+  });
+
+  // Hitung KPI dari seluruh data marketplace (sebelum filter channel/status agar angka per channel tetap terlihat)
+  const kpiAllMp = mpBaseRows.filter(r => !isKeepDeletedInGroup(r));
+  let shopeeCount = 0;
+  let tokopediaCount = 0;
+  let tiktokCount = 0;
+  let progressCount = 0;
+  let winCount = 0;
+  let unassignCount = 0;
+
+  const channelFiltered = mpBaseRows.filter(r => {
+    const meta = detectMarketplaceMeta(r);
+    if (!isKeepDeletedInGroup(r)) {
+      if (meta.channel === 'SHOPEE') shopeeCount++;
+      else if (meta.channel === 'TOKOPEDIA') tokopediaCount++;
+      else if (meta.channel === 'TIKTOK') tiktokCount++;
+    }
+    return channelVal === 'ALL' || meta.channel === channelVal;
+  });
+
+  const activeChannelRows = channelFiltered.filter(r => !isKeepDeletedInGroup(r));
+  activeChannelRows.forEach(r => {
+    if (isKeepUnassigned(r)) unassignCount++;
+    const st = String(r['Status'] || '').trim().toUpperCase();
+    if (st === 'WIN') winCount++;
+    else if (st.includes('PROGRESS')) progressCount++;
+  });
+
+  const totalMp = kpiAllMp.length;
+  const activeDenom = activeChannelRows.length;
+  const closingRateMp = activeDenom > 0 ? Math.round((winCount / activeDenom) * 100) : 0;
+
+  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val; };
+  setTxt('mpTotalCount', totalMp.toLocaleString('id-ID'));
+  setTxt('mpShopeeCount', shopeeCount.toLocaleString('id-ID'));
+  setTxt('mpTokopediaCount', tokopediaCount.toLocaleString('id-ID'));
+  setTxt('mpTiktokCount', tiktokCount.toLocaleString('id-ID'));
+  setTxt('mpProgressCount', progressCount.toLocaleString('id-ID'));
+  setTxt('mpWinCount', winCount.toLocaleString('id-ID'));
+  setTxt('mpClosingRate', `${closingRateMp}%`);
+  setTxt('mpUnassignSub', `Unassign: ${unassignCount.toLocaleString('id-ID')}`);
+
+  if (statusVal === 'ALL') {
+    filteredMarketplaceRows = channelFiltered;
+  } else if (statusVal === 'DIHAPUS GRUP') {
+    filteredMarketplaceRows = channelFiltered.filter(r => isKeepDeletedInGroup(r));
+  } else if (statusVal === 'UNASSIGN') {
+    filteredMarketplaceRows = activeChannelRows.filter(r => isKeepUnassigned(r));
+  } else {
+    filteredMarketplaceRows = activeChannelRows.filter(r => {
+      const st = String(r['Status'] || '').trim().toUpperCase();
+      if (statusVal === 'ON PROGRESS') return st.includes('PROGRESS');
+      if (statusVal === 'LOSE') return st === 'LOSE' || st === 'TAKE OUT' || st.includes('CANCEL') || st.includes('BATAL');
+      return st === statusVal.toUpperCase();
+    });
+  }
+
+  marketplaceCurrentPage = 1;
+  renderMarketplacePage();
+}
+window.applyMarketplaceFilters = applyMarketplaceFilters;
+
+function filterMarketplaceByQuick(channelVal, statusVal) {
+  const chEl = document.getElementById('mpFilterChannel');
+  const stEl = document.getElementById('mpFilterStatus');
+  if (chEl && channelVal !== undefined) chEl.value = channelVal;
+  if (stEl && statusVal !== undefined) stEl.value = statusVal;
+  applyMarketplaceFilters();
+}
+window.filterMarketplaceByQuick = filterMarketplaceByQuick;
+
+function changeMarketplacePage(delta) {
+  const maxPage = Math.max(1, Math.ceil(filteredMarketplaceRows.length / KEEP_PAGE_SIZE));
+  const next = marketplaceCurrentPage + delta;
+  if (next >= 1 && next <= maxPage) {
+    marketplaceCurrentPage = next;
+    renderMarketplacePage();
+  }
+}
+window.changeMarketplacePage = changeMarketplacePage;
+
+function resetMarketplaceFilters() {
+  const s = document.getElementById('mpSearchInput');
+  const ch = document.getElementById('mpFilterChannel');
+  const tgl = document.getElementById('mpFilterTanggal');
+  const sos = document.getElementById('mpFilterSosmed');
+  const st = document.getElementById('mpFilterStatus');
+  if (s) s.value = '';
+  if (ch) ch.value = 'ALL';
+  if (tgl) tgl.value = '';
+  if (sos) sos.value = 'ALL';
+  if (st) st.value = 'ALL';
+  if (typeof loadKeepData === 'function') {
+    loadKeepData();
+  } else {
+    applyMarketplaceFilters();
+  }
+}
+window.resetMarketplaceFilters = resetMarketplaceFilters;
+
+function renderMarketplacePage() {
+  const tbody = document.getElementById('mpTableBody');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+
+  const total = filteredMarketplaceRows.length;
+  const maxPage = Math.max(1, Math.ceil(total / KEEP_PAGE_SIZE));
+  const startIdx = (marketplaceCurrentPage - 1) * KEEP_PAGE_SIZE;
+  const endIdx = Math.min(startIdx + KEEP_PAGE_SIZE, total);
+  const pageRows = filteredMarketplaceRows.slice(startIdx, endIdx);
+
+  const infoEl = document.getElementById('mpPaginationInfo');
+  if (infoEl) {
+    infoEl.innerText = total > 0
+      ? `Menampilkan ${startIdx + 1} - ${endIdx} dari total ${total.toLocaleString('id-ID')} Data Marketplace`
+      : 'Tidak ada data keep marketplace yang sesuai filter';
+  }
+  const pageTextEl = document.getElementById('mpCurrentPageText');
+  if (pageTextEl) pageTextEl.innerText = `Halaman ${marketplaceCurrentPage} / ${maxPage}`;
+  const btnPrev = document.getElementById('btnMpPrev');
+  if (btnPrev) btnPrev.disabled = marketplaceCurrentPage <= 1;
+  const btnNext = document.getElementById('btnMpNext');
+  if (btnNext) btnNext.disabled = marketplaceCurrentPage >= maxPage;
+
+  if (pageRows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="12" class="px-6 py-12 text-center text-xs font-medium text-slate-400">Belum ada data keep cabang ONLINE / Marketplace untuk filter ini.</td></tr>`;
+    return;
+  }
+
+  pageRows.forEach((r, i) => {
+    const mpIdx = startIdx + i;
+    const refArg = `'mp:${mpIdx}'`;
+    const rawWA = String(r['Nomor WA'] || '').replace(/\D/g, '');
+    const normWA = normalizePhone(rawWA);
+    const displayWA = formatPhoneDisplay(rawWA);
+    const custName = r['Nama'] || '-';
+    const initials = getCustomerInitials(custName);
+    const olaMeta = getKeepOLAMeta(r);
+    const mpMeta = detectMarketplaceMeta(r);
+    const rawSt = String(r['Status'] || '').trim().toUpperCase();
+    const isDeletedInGroup = isKeepDeletedInGroup(r);
+
+    const canDeleteKeep = canDeleteKeepFormat();
+    const deleteBtnHtml = canDeleteKeep ? `
+      <button type="button" class="size-7 rounded-lg bg-rose-50 text-rose-500 hover:bg-rose-600 hover:text-white border border-rose-200/90 flex items-center justify-center shrink-0 transition cursor-pointer shadow-2xs group" onclick="confirmDeleteKeepRow(${refArg})" title="Hapus format keep marketplace ini">
+        <svg class="size-3.5 text-rose-500 group-hover:text-white transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+      </button>
+    ` : '';
+
+    const custHtml = `
+      <div class="flex items-center gap-2">
+        ${deleteBtnHtml}
+        <div class="size-9 rounded-xl bg-orange-500/10 text-orange-700 border border-orange-500/20 font-black text-xs flex items-center justify-center shrink-0 tracking-wider shadow-xs">
+          ${initials}
+        </div>
+        <div class="min-w-0">
+          <div class="font-bold text-slate-900 text-xs truncate max-w-[160px]" title="${escapeHtml(custName)}">${escapeHtml(custName)}</div>
+          ${(normWA && normWA.length >= 8 && !window.IS_GUEST) ? `
+            <a href="https://wa.me/${normWA}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 transition">
+              <span class="size-1.5 rounded-full bg-emerald-500"></span>
+              <span>${displayWA}</span>
+            </a>
+          ` : `<span class="text-[11px] text-slate-500 font-mono">${displayWA || '-'}</span>`}
+        </div>
+      </div>
+    `;
+
+    const channelCellHtml = `
+      <div class="flex flex-col items-center gap-1">
+        <span class="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-bold ${mpMeta.badgeClass}">
+          ${escapeHtml(mpMeta.label)}
+        </span>
+        ${mpMeta.orderNo ? `<span class="font-mono text-[10px] font-semibold text-slate-500 select-all" title="No. Pesanan Marketplace">${escapeHtml(mpMeta.orderNo)}</span>` : ''}
+      </div>
+    `;
+
+    const arDoc = String(r['REPORT AR'] || '').trim();
+    const arHtml = arDoc ? `
+      <div class="inline-flex items-center gap-1.5 bg-brand-50 border border-brand-200 rounded-lg px-2.5 py-1">
+        <span class="font-mono text-xs font-bold text-brand-700 cursor-pointer hover:underline" onclick="openARDetailModalFromKeep(${refArg})">${escapeHtml(arDoc)}</span>
+        ${!window.IS_GUEST ? `<button type="button" class="text-slate-400 hover:text-brand-600 cursor-pointer" onclick="event.stopPropagation(); openKeepInputARModal(${refArg})"><svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125"/></svg></button>` : ''}
+      </div>
+    ` : `
+      ${!window.IS_GUEST ? `<button type="button" class="inline-flex items-center gap-1 rounded-lg border border-dashed border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-500 hover:border-brand-500 hover:text-brand-600 transition cursor-pointer" onclick="openKeepInputARModal(${refArg})">+ Input AR</button>` : '<span class="text-xs text-slate-400">-</span>'}
+    `;
+
+    const fuName = String(r['Nama Tim Follow Up'] || r['nama_tim_follow_up'] || r['fu_name'] || '').trim();
+    const rawFU = String(r['Nomor Follow Up'] || r['nomor_follow_up'] || r['Nomor FU'] || r['nomor_fu'] || '').trim();
+    const cleanFUDigits = rawFU.replace(/\D/g, '');
+    const normFU = normalizePhone(cleanFUDigits);
+    const isValidMobile = normFU.startsWith('628') && normFU.length >= 10 && normFU.length <= 15;
+    const displayFU = isValidMobile ? formatPhoneDisplay(normFU) : (rawFU || '-');
+
+    const fuHtml = (fuName || cleanFUDigits) ? `
+      <div class="flex items-center gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="font-bold text-slate-800 text-xs truncate max-w-[140px]">${escapeHtml(fuName || 'Tim Follow Up')}</span>
+            ${!window.IS_GUEST ? `<button type="button" class="text-slate-300 hover:text-indigo-600 cursor-pointer" onclick="openManualAssignFUModal(${refArg})" title="Ubah Tim FU"><svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>` : ''}
+          </div>
+          <span class="text-[11px] font-mono text-slate-500">${escapeHtml(displayFU)}</span>
+        </div>
+      </div>
+    ` : `
+      <button type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 border border-dashed border-slate-300 hover:border-indigo-400 hover:text-indigo-700 px-2 py-0.5 text-[11px] font-semibold text-slate-500 transition cursor-pointer" onclick="openManualAssignFUModal(${refArg})">
+        <span class="size-1.5 rounded-full bg-amber-400"></span>
+        <span>• Belum di-claim</span>
+      </button>
+    `;
+
+    const statusPillHtml = `
+      <div class="inline-block ${window.IS_GUEST ? 'cursor-default' : 'cursor-pointer transition hover:scale-105'}" ${window.IS_GUEST ? '' : `onclick="openStatusChangeQuickModal('${rawWA}', ${refArg}, '${rawSt}')"`}>
+        ${getModernStatusPill(rawSt)}
+      </div>
+    `;
+
+    const barangHtml = isDeletedInGroup
+      ? `<div class="line-through text-slate-400">${escapeHtml(r['Barang Keep'] || '-')}</div><div class="mt-1 inline-flex items-center rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">Format keep ini dihapus dari grup</div>`
+      : escapeHtml(r['Barang Keep'] || '-');
+
+    const tr = document.createElement('tr');
+    tr.className = `border-b border-slate-100 hover:bg-slate-50/80 transition ${isDeletedInGroup ? 'bg-rose-50/35 opacity-80' : ''}`;
+    tr.innerHTML = `
+      <td class="px-5 py-3.5 align-middle text-left">${custHtml}</td>
+      <td class="px-3 py-3.5 align-middle text-center">${channelCellHtml}</td>
+      <td class="px-3 py-3.5 align-middle text-center font-bold text-slate-700 whitespace-nowrap">${formatKeepDisplayDate(r['Timestamp'])}</td>
+      <td class="px-3 py-3.5 align-middle text-center whitespace-nowrap">
+        <div class="flex flex-col items-center gap-1">
+          <span class="inline-flex items-center gap-1 font-mono text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 rounded-lg">${formatKeepDisplayTime(r['Timestamp'])}</span>
+          ${olaMeta.badgeHtml}
+        </div>
+      </td>
+      <td class="px-4 py-3.5 align-middle text-left font-bold text-slate-900">${barangHtml}</td>
+      <td class="px-4 py-3.5 align-middle text-left text-slate-600 leading-snug">${escapeHtml(r['Catatan'] || '-')}</td>
+      <td class="px-3 py-3.5 align-middle text-center"><span class="inline-flex items-center rounded-lg bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-700 font-mono">${escapeHtml(r['Kode Sosmed'] || '-')}</span></td>
+      <td class="px-3 py-3.5 align-middle text-center">${arHtml}</td>
+      <td class="px-4 py-3.5 align-middle text-left">${fuHtml}</td>
+      <td class="px-3 py-3.5 align-middle text-center">${statusPillHtml}</td>
+      <td class="px-4 py-3 align-middle text-left min-w-[180px]">
+        <textarea rows="2" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-white focus:bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none transition resize-y" placeholder="Tulis feedback..." onchange="saveKeepFeedbackInline(this, '${rawWA}', ${refArg})">${escapeHtml(r['Feedback Tim FU'] || '')}</textarea>
+      </td>
+      <td class="px-3 py-3.5 align-middle text-center">
+        <button type="button" class="grid size-7 mx-auto place-items-center rounded-lg border border-slate-200 bg-white text-slate-400 hover:border-brand-500 hover:text-brand-600 transition shadow-xs cursor-pointer" onclick="openARDetailModalFromKeep(${refArg})" title="Buka Detail Faktur">
+          <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3"/></svg>
+        </button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+window.renderMarketplacePage = renderMarketplacePage;
+
+async function exportMarketplaceDataXlsx() {
+  const rowsToExport = filteredMarketplaceRows.length > 0
+    ? filteredMarketplaceRows
+    : rawKeepRows.filter(r => isMarketplaceKeep(r));
+
+  if (!rowsToExport.length) {
+    dcmsAlert('Tidak ada data Format Keep Marketplace yang dapat diexport saat ini.', { title: 'Data Kosong', type: 'warning' });
+    return;
+  }
+
+  await ensureSheetJsLoaded();
+  const headers = ['No', 'Tanggal', 'Timestamp', 'Channel', 'No. Pesanan', 'Customer', 'Nomor WA', 'Barang Keep', 'Catatan', 'Kode Sosmed', 'Report AR', 'Tim Follow Up', 'Status', 'Feedback'];
+  const data = [headers];
+
+  rowsToExport.forEach((r, idx) => {
+    const meta = detectMarketplaceMeta(r);
+    data.push([
+      idx + 1,
+      formatKeepDisplayDate(r['Timestamp']),
+      r['Timestamp'] || '-',
+      meta.label,
+      meta.orderNo || '-',
+      r['Nama'] || '-',
+      r['Nomor WA'] || '-',
+      r['Barang Keep'] || '-',
+      r['Catatan'] || '-',
+      r['Kode Sosmed'] || '-',
+      r['REPORT AR'] || '-',
+      r['Nama Tim Follow Up'] || r['Nomor FU'] || '-',
+      r['Status'] || 'PENDING',
+      r['Feedback Tim FU'] || '-'
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Marketplace Keep');
+  XLSX.writeFile(wb, `Format_Keep_Marketplace_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+window.exportMarketplaceDataXlsx = exportMarketplaceDataXlsx;
 
 // =========================================================================
 // REALTIME KEEP NOTIFICATION & POLLING ENGINE (POP-UP TOAST + AUDIO CHIME)
@@ -5780,7 +6213,7 @@ if (typeof document !== 'undefined' && !window._keepVisibilityListenerRegistered
 async function saveKeepFeedbackInline(inputEl, rawWA, keepRowIdx) {
   if (!inputEl) return;
   const newFeedback = inputEl.value.trim();
-  const row = filteredKeepRows[keepRowIdx];
+  const row = resolveKeepRowRef(keepRowIdx);
   const oldFeedback = row ? (row['Feedback Tim FU'] || '') : '';
 
   if (newFeedback === oldFeedback) return;
@@ -5829,7 +6262,7 @@ window.saveKeepFeedbackInline = saveKeepFeedbackInline;
 let currentKeepInputARContext = null;
 
 function openKeepInputARModal(keepIndex) {
-  const row = filteredKeepRows[keepIndex];
+  const row = resolveKeepRowRef(keepIndex);
   if (!row) return;
   const rawWA = String(row['Nomor WA'] || '').replace(/\D/g, '');
   currentKeepInputARContext = { keepIndex, rawWA, row };
@@ -5885,12 +6318,12 @@ function submitKeepInputARModal() {
     });
   }
 
-  renderKeepPage();
+  rerenderAllKeepTables();
   closeKeepInputARModal();
 
   triggerBackgroundReportARSync(rawWA, cleanAR, '', () => {
     row['REPORT AR'] = '';
-    renderKeepPage();
+    rerenderAllKeepTables();
   }, keepId);
 }
 window.openKeepInputARModal = openKeepInputARModal;
@@ -5898,7 +6331,7 @@ window.closeKeepInputARModal = closeKeepInputARModal;
 window.submitKeepInputARModal = submitKeepInputARModal;
 
 function openARDetailModalFromKeep(keepIndex) {
-  const row = filteredKeepRows[keepIndex];
+  const row = resolveKeepRowRef(keepIndex);
   if (!row) return;
   const arDoc = row['REPORT AR'];
   if (!arDoc) {
@@ -5909,7 +6342,7 @@ function openARDetailModalFromKeep(keepIndex) {
 }
 
 function openDcmsFollowUpLiveChatFromKeep(keepIndex) {
-  const row = filteredKeepRows[keepIndex];
+  const row = resolveKeepRowRef(keepIndex);
   if (!row) return;
 
   const fuName = String(row['Nama Tim Follow Up'] || row['nama_tim_follow_up'] || row['fu_name'] || '').trim();
@@ -7335,13 +7768,14 @@ function saveInlineKeepReportAR(inputEl, rawWA, keepRowIdx) {
 
   // 1. Optimistic Update Local Memory (0ms)
   const cleanWA = String(rawWA).replace(/\D/g, '');
-  if (filteredKeepRows[keepRowIdx]) {
-    filteredKeepRows[keepRowIdx]['REPORT AR'] = newAR;
+  const targetRow = resolveKeepRowRef(keepRowIdx);
+  if (targetRow) {
+    targetRow['REPORT AR'] = newAR;
   }
 
   if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
     rawKeepRows.forEach(k => {
-      if (String(k['Nomor WA'] || '').replace(/\D/g, '') === cleanWA) {
+      if ((targetRow && targetRow.id && k.id === targetRow.id) || (cleanWA && String(k['Nomor WA'] || '').replace(/\D/g, '') === cleanWA)) {
         k['REPORT AR'] = newAR;
       }
     });
@@ -7362,15 +7796,15 @@ function saveInlineKeepReportAR(inputEl, rawWA, keepRowIdx) {
   }
 
   // 2. Render ulang halaman Format Keep (0ms)
-  renderKeepPage();
+  rerenderAllKeepTables();
 
   // 3. Simpan ke Google Sheets di background (non-blocking)
   triggerBackgroundReportARSync(rawWA, newAR, oldAR, () => {
-    if (filteredKeepRows[keepRowIdx]) {
-      filteredKeepRows[keepRowIdx]['REPORT AR'] = oldAR;
+    if (targetRow) {
+      targetRow['REPORT AR'] = oldAR;
     }
-    renderKeepPage();
-  });
+    rerenderAllKeepTables();
+  }, targetRow ? targetRow.id : null);
 }
 
 function cancelInlineKeepReportAR(inputEl, oldAR, keepRowIdx) {
@@ -7554,6 +7988,7 @@ function renderAuditPage() {
     tbody.appendChild(tr);
   });
 }
+
 
 function openARDetailModalFromAudit(auditIndex) {
   const auditItem = filteredAuditARList[auditIndex];
@@ -12413,6 +12848,7 @@ function renderARClaimsTable() {
     tbody.appendChild(tr);
   });
 }
+
 
 function populateClaimsDropdowns() {
   const cabSelect = document.getElementById('claimsFilterCabang');

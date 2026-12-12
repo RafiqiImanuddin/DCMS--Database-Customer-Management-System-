@@ -82,7 +82,7 @@
             $isSettingActive = in_array($activeTarget, ['settings.watzap.index', 'whatsapp.index', 'settings.baileys_logs.index', 'settings.karyawan.index', 'imports.index', 'profile.edit', 'settings.users.index']) || ($activeTarget === 'workspace-sosmed.index' && in_array($activeWorkspaceTab, [7, 8]));
 
             $canSeeCustomerGroup = $currentUser && ($currentUser->canAccessFeature('dashboard') || $currentUser->canAccessFeature('predictions') || $currentUser->canAccessFeature('leads') || $currentUser->canAccessFeature('crm') || $currentUser->canAccessFeature('broadcasts'));
-            $canSeeWorkspaceGroup = $currentUser && ($currentUser->canAccessFeature('workspace_dashboard') || $currentUser->canAccessFeature('workspace_matrix') || $currentUser->canAccessFeature('workspace_cek_ar') || $currentUser->canAccessFeature('workspace_format_keep') || $currentUser->canAccessFeature('workspace_ola_cabang') || $currentUser->canAccessFeature('workspace_tracking_ar') || $currentUser->canAccessFeature('workspace_klaim_ar') || $currentUser->canAccessFeature('workspace_inbox_fu') || $currentUser->canAccessFeature('workspace_customer_segmentation') || $currentUser->canAccessFeature('workspace_auto_fu_h1'));
+            $canSeeWorkspaceGroup = $currentUser && ($currentUser->canAccessFeature('workspace_dashboard') || $currentUser->canAccessFeature('workspace_matrix') || $currentUser->canAccessFeature('workspace_cek_ar') || $currentUser->canAccessFeature('workspace_format_keep') || $currentUser->canAccessFeature('workspace_marketplace') || $currentUser->canAccessFeature('workspace_ola_cabang') || $currentUser->canAccessFeature('workspace_tracking_ar') || $currentUser->canAccessFeature('workspace_klaim_ar') || $currentUser->canAccessFeature('workspace_inbox_fu') || $currentUser->canAccessFeature('workspace_customer_segmentation') || $currentUser->canAccessFeature('workspace_auto_fu_h1'));
             $canSeeMonitoringGroup = $currentUser && ($currentUser->canAccessFeature('monitoring_sales') || $currentUser->canAccessFeature('quotations') || $currentUser->canAccessFeature('sosmed_shifts'));
         @endphp
 
@@ -146,6 +146,7 @@
                 @php
                     $keepSubItems = [
                         4 => ['feature' => 'workspace_format_keep', 'icon' => '📋', 'iconClass' => 'text-amber-400', 'label' => 'Format Keep'],
+                        13 => ['feature' => 'workspace_marketplace', 'icon' => '🛒', 'iconClass' => 'text-orange-400', 'label' => 'Dashboard Marketplace'],
                         10 => ['feature' => 'workspace_ola_cabang', 'icon' => '🏆', 'iconClass' => 'text-yellow-400', 'label' => 'Dashboard OLA Cabang'],
                         3 => ['feature' => 'workspace_cek_ar', 'icon' => '🔍', 'iconClass' => 'text-sky-400', 'label' => 'Cek Status AR'],
                         5 => ['feature' => 'workspace_tracking_ar', 'icon' => '📈', 'iconClass' => 'text-emerald-400', 'label' => 'Tracking AR'],
@@ -160,7 +161,7 @@
                     $canSeeKeepGroup = ! empty($allowedKeepItems);
                     $firstKeepTab = $canSeeKeepGroup ? array_key_first($allowedKeepItems) : 4;
                     $firstKeepLabel = count($allowedKeepItems) === 1 ? ($allowedKeepItems[$firstKeepTab]['label'] ?? 'Format Keep') : 'Format Keep';
-                    $isKeepGroupActive = ($activeTarget === 'workspace-sosmed.index' && in_array($activeWorkspaceTab, [3, 4, 5, 6, 10, 11, 12]));
+                    $isKeepGroupActive = ($activeTarget === 'workspace-sosmed.index' && in_array($activeWorkspaceTab, [3, 4, 5, 6, 10, 11, 12, 13]));
                 @endphp
 
                 @if ($canSeeKeepGroup)
@@ -617,9 +618,10 @@ window.updateKeepSubmenuActive = function(tabIndex) {
         5: 'subitem-keep-tab5',
         6: 'subitem-keep-tab6',
         11: 'subitem-keep-tab11',
-        12: 'subitem-keep-tab12'
+        12: 'subitem-keep-tab12',
+        13: 'subitem-keep-tab13'
     };
-    [3, 4, 5, 6, 10, 11, 12].forEach(function(t) {
+    [3, 4, 5, 6, 10, 11, 12, 13].forEach(function(t) {
         const el = document.getElementById(subMap[t]);
         if (el) {
             if (t === parseInt(tabIndex, 10)) {

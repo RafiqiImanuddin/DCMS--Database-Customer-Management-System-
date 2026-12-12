@@ -41,7 +41,7 @@ class WorkspaceSosmedController extends Controller
         // Enkripsi routing: Jika diakses secara langsung bukan via gateway encrypted route dengan angka raw ?tab=9, otomatis redirect ke URL terenkripsi
         if (! $request->routeIs('encrypted.route')) {
             $rawTab = $request->query('tab');
-            if ($rawTab !== null && is_numeric($rawTab) && (int) $rawTab >= 1 && (int) $rawTab <= 10) {
+            if ($rawTab !== null && is_numeric($rawTab) && (int) $rawTab >= 1 && (int) $rawTab <= 13) {
                 return redirect()->to(RouteCipher::url('workspace-sosmed.index', [
                     'tab' => (int) $rawTab,
                 ]));
@@ -68,6 +68,7 @@ class WorkspaceSosmedController extends Controller
             10 => 'workspace_ola_cabang',
             11 => 'workspace_customer_segmentation',
             12 => 'workspace_auto_fu_h1',
+            13 => 'workspace_marketplace',
         ];
 
         $user = $request->user();

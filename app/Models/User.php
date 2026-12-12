@@ -206,7 +206,13 @@ class User extends Authenticatable
             ],
             'workspace_format_keep' => [
                 'name' => 'Workspace: Format Keep',
-                'description' => 'Akses Tab 4: Pencatatan form keep barang / booking pelanggan.',
+                'description' => 'Akses Tab 4: Pencatatan form keep barang / booking pelanggan cabang toko.',
+                'category' => 'Workspace Sosmed',
+                'default_roles' => ['admin'],
+            ],
+            'workspace_marketplace' => [
+                'name' => 'Workspace: Dashboard Marketplace',
+                'description' => 'Akses Tab 13: Rekap terpisah Format Keep Cabang ONLINE / Marketplace (Shopee, Tokopedia, TikTok).',
                 'category' => 'Workspace Sosmed',
                 'default_roles' => ['admin'],
             ],
@@ -503,7 +509,7 @@ class User extends Authenticatable
             return route('predictions.index');
         }
 
-        if ($this->canAccessFeature('workspace_dashboard') || $this->canAccessFeature('workspace_matrix') || $this->canAccessFeature('workspace_format_keep')) {
+        if ($this->canAccessFeature('workspace_dashboard') || $this->canAccessFeature('workspace_matrix') || $this->canAccessFeature('workspace_format_keep') || $this->canAccessFeature('workspace_marketplace')) {
             return route('workspace-sosmed.index');
         }
 
