@@ -166,8 +166,17 @@ class BroadcastReportController extends Controller
         ]);
     }
 
-    public function showBatch(Request $request, $batch): View|\Illuminate\Http\JsonResponse
+    public function showBatch(Request $request, $batch = null): View|\Illuminate\Http\JsonResponse|\Illuminate\Http\RedirectResponse
     {
+        if ($batch === null || $batch === '') {
+            if ($request->wantsJson() || $request->ajax() || $request->query('format') === 'json') {
+                return response()->json(['success' => false, 'message' => 'Data campaign tidak ditemukan.'], 404);
+            }
+
+            return redirect()->to(\App\Support\RouteCipher::url('broadcasts.index'))
+                ->with('info', 'Silakan pilih campaign batch dari daftar Manage Broadcast.');
+        }
+
         $batchModel = $batch instanceof BroadcastBatch ? $batch : BroadcastBatch::find($batch);
 
         if (!$batchModel) {

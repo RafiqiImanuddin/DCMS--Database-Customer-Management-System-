@@ -427,7 +427,7 @@
     {{-- Global DCMS Route Masker: Pastikan URL di address bar browser SELALU bertopeng xxxx-xxxx-xxxx --}}
     <script>
     (function enforceMaskedRouteInBrowser() {
-        const maskedToken = @json(\App\Support\RouteCipher::encode(\App\Support\RouteCipher::resolveTarget(request()), array_filter(request()->query())));
+        const maskedToken = @json(\App\Support\RouteCipher::encodeForCurrentRequest(request()));
         const currentActiveTab = {{ (int) (\App\Support\RouteCipher::resolveWorkspaceTab(request()) ?? 0) }};
         const workspaceTokens = @json(\App\Support\WorkspaceUrlCipher::allTokens());
 

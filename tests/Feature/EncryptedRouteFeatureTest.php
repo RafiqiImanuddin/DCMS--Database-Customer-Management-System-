@@ -112,4 +112,41 @@ class EncryptedRouteFeatureTest extends TestCase
         $response = $this->actingAs($user)->get('/r/invalid-tampered-token-12345');
         $response->assertStatus(404);
     }
+
+    public function test_parameterized_batch_detail_preserves_route_param_and_handles_stale_empty_token(): void
+    {
+        $user = User::factory()->create();
+        $batch = \App\Models\BroadcastBatch::create([
+            'user_id' => $user->id,
+            'title' => 'CAMPAIGN ENCRYPTED DETAIL',
+            'message' => 'Test message',
+            'total_recipients' => 1,
+            'total_sent' => 1,
+            'total_failed' => 0,
+            'delivery_rate' => 100,
+            'status' => 'completed',
+            'sent_at' => now(),
+        ]);
+
+        // Buka halaman detail batch langsung -> JS maskedToken di layout harus berisi token dengan batch ID, bukan token kosong 02d2-56c9-ceb7
+        $expectedToken = RouteCipher::encode('broadcasts.batches.show', ['batch' => $batch->id]);
+        $staleEmptyToken = RouteCipher::encode('broadcasts.batches.show', []);
+        $this->assertNotSame($staleEmptyToken, $expectedToken);
+
+        $detailRes = $this->actingAs($user)->get(route('broadcasts.batches.show', $batch));
+        $detailRes->assertOk()
+            ->assertSee($expectedToken, false)
+            ->assertDontSee($staleEmptyToken, false);
+
+        // Mengakses /r/{expectedToken} (hasil F5/refresh di browser) tetap tampil 200 OK
+        $this->actingAs($user)
+            ->get('/r/' . $expectedToken)
+            ->assertOk()
+            ->assertSee('CAMPAIGN ENCRYPTED DETAIL');
+
+        // Mengakses token stale lama (tanpa parameter batch) tidak 500 error, melainkan redirect aman ke Manage Broadcast
+        $this->actingAs($user)
+            ->get('/r/' . $staleEmptyToken)
+            ->assertRedirect(RouteCipher::url('broadcasts.index'));
+    }
 }

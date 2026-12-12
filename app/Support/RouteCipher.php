@@ -250,6 +250,21 @@ class RouteCipher
      */
     public static function encode(string $route, array $params = []): string
     {
+        $normalized = [];
+        foreach ($params as $k => $v) {
+            if ($v === null || $v === '') {
+                continue;
+            }
+            if ($v instanceof \Illuminate\Contracts\Routing\UrlRoutable) {
+                $v = $v->getRouteKey();
+            }
+            if (is_string($v) && preg_match('/^[1-9]\d*$/', $v)) {
+                $v = (int) $v;
+            }
+            $normalized[$k] = $v;
+        }
+        $params = $normalized;
+
         // 1. Check predefined static registry
         $staticToken = self::getStaticToken($route, $params);
         if ($staticToken !== null) {
@@ -407,12 +422,16 @@ class RouteCipher
         if ($request->routeIs('predictions.*')) return 'predictions.index';
         if ($request->routeIs('leads.*')) return 'leads.index';
         if ($request->routeIs('broadcasts.templates.*')) return 'broadcasts.templates.index';
+        if ($request->routeIs('broadcasts.batches.download')) return 'broadcasts.batches.download';
         if ($request->routeIs('broadcasts.batches.*')) return 'broadcasts.batches.show';
         if ($request->routeIs('broadcasts.*')) return 'broadcasts.index';
         if ($request->routeIs('pricelist.*')) return 'pricelist.index';
         if ($request->routeIs('monitoring.sales.*')) return 'monitoring.sales.index';
         if ($request->routeIs('shifts.*')) return 'shifts.index';
         if ($request->routeIs('quotations.create')) return 'quotations.create';
+        if ($request->routeIs('quotations.show')) return 'quotations.show';
+        if ($request->routeIs('quotations.edit')) return 'quotations.edit';
+        if ($request->routeIs('quotations.print')) return 'quotations.print';
         if ($request->routeIs('quotations.*')) return 'quotations.index';
         if ($request->routeIs('file-manager.*')) return 'file-manager.index';
         if ($request->routeIs('guidance.*')) return 'guidance.index';
@@ -469,9 +488,66 @@ class RouteCipher
             return self::url('workspace-sosmed.index', ['tab' => $tab]);
         }
 
-        $params = $request->query();
-        unset($params['_token'], $params['_method']);
+        $params = self::resolveCurrentRouteParams($request);
 
         return self::url($target, $params);
+    }
+
+    /**
+     * Gabungkan parameter route (termasuk ID model seperti {batch}) dan query string request aktif.
+     *
+     * @return array<string, mixed>
+     */
+    public static function resolveCurrentRouteParams(Request $request): array
+    {
+        $params = [];
+
+        if ($request->routeIs('encrypted.route')) {
+            $decoded = self::decode((string) $request->route('token'));
+            if (is_array($decoded) && ! empty($decoded['params']) && is_array($decoded['params'])) {
+                $params = $decoded['params'];
+            }
+        } elseif ($request->route()) {
+            foreach ($request->route()->parameters() as $key => $val) {
+                if ($key === 'token') {
+                    continue;
+                }
+                if ($val instanceof \Illuminate\Contracts\Routing\UrlRoutable) {
+                    $params[$key] = $val->getRouteKey();
+                } elseif ($val !== null && $val !== '') {
+                    $params[$key] = $val;
+                }
+            }
+        }
+
+        $query = $request->query();
+        unset($query['_token'], $query['_method']);
+
+        foreach ($query as $k => $v) {
+            if ($v !== null && $v !== '') {
+                $params[$k] = $v;
+            }
+        }
+
+        return $params;
+    }
+
+    /**
+     * Hasilkan token masking xxxx-xxxx-xxxx untuk URL yang sedang dibuka browser saat ini.
+     */
+    public static function encodeForCurrentRequest(Request $request): ?string
+    {
+        $target = self::resolveTarget($request);
+        if ($target === '' || ! isset(self::ROUTE_MAP[$target])) {
+            return null;
+        }
+
+        if ($target === 'workspace-sosmed.index') {
+            $tab = self::resolveWorkspaceTab($request) ?? 1;
+
+            return self::encode('workspace-sosmed.index', ['tab' => $tab]);
+        }
+
+        return self::encode($target, self::resolveCurrentRouteParams($request));
     }
 }
