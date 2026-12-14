@@ -759,6 +759,66 @@ class LeadBroadcastGatewayTest extends TestCase
         }
     }
 
+    public function test_worker_manifest_auto_discovers_new_brands_themes_and_warns_on_unparsed_caption(): void
+    {
+        $user = $this->createAdminUser();
+
+        config([
+            'services.gadgetmart_template.base_url' => 'https://template-auto.example.test',
+            'services.gadgetmart_template.api_key' => 'gm_ro_auto_key',
+        ]);
+
+        $workerJs = <<<'JS'
+const ALL_BRANDS = ['xiaomi', 'oppo', 'apple'];
+function getPromoBgUrl(t) {
+  if (t === 'gold') return '/promo-bg-gold.jpg';
+  return '/promo-bg-new.jpg';
+}
+function drawCardYellowHeader(ctx) {
+  ctx.fillStyle = '#facc15';
+}
+const footerText = 'SYARAT DAN KETENTUAN PROMO BERLAKU DI TOKO GADGETMART';
+JS;
+        $fakeJpg = "\xFF\xD8\xFF\xE0fakejpg";
+
+        Http::fake([
+            'https://template-auto.example.test/app.js' => Http::response($workerJs, 200, ['Content-Type' => 'application/javascript', 'ETag' => '"v99"']),
+            'https://template-auto.example.test/promo-bg-gold.jpg' => Http::response($fakeJpg, 200, ['Content-Type' => 'image/jpeg']),
+            'https://template-auto.example.test/api/default*' => Http::response([
+                'ok' => true,
+                'totalRows' => 1,
+                'products' => [
+                    [
+                        'raw' => ['PRODUCT_NAME' => 'OPPO FIND X9'],
+                        'namaProduk' => 'OPPO FIND X9',
+                        'caption' => 'Promo spesial bundling eksklusif akhir pekan ini, hubungi cabang terdekat sekarang.',
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $res = $this->actingAs($user)->getJson(route('broadcasts.template_feed.products', [
+            'brand' => 'oppo',
+            'refresh' => 1,
+        ]));
+
+        $res->assertOk()->assertJson([
+            'success' => true,
+            'brand' => 'oppo',
+            'schema_mode' => 'raw_fallback',
+            'manifest' => [
+                'brands' => ['xiaomi', 'oppo', 'apple'],
+                'card_header_color' => '#facc15',
+                'footer_disclaimer' => 'SYARAT DAN KETENTUAN PROMO BERLAKU DI TOKO GADGETMART',
+            ],
+        ]);
+
+        $this->assertNotEmpty($res->json('schema_warning'));
+        $this->assertStringContainsString('Promo spesial bundling eksklusif akhir pekan ini', (string) $res->json('products.0.formatted_caption'));
+        $this->assertNotEmpty($res->json('poster_assets.bg_gold'));
+        $this->actingAs($user)->get((string) $res->json('poster_assets.bg_gold'))->assertOk();
+    }
+
     public function test_multi_session_broadcast_devices_crud_qr_check_and_sql_session_endpoint(): void
     {
         $user = $this->createAdminUser();

@@ -1104,20 +1104,33 @@ class BroadcastReportController extends Controller
             ], 422);
         }
 
+        $manifest = is_array($result['manifest'] ?? null) ? $result['manifest'] : $feed->defaultManifest();
+        $posterAssets = array_merge([
+            'bg_new' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-new.jpg'], false),
+            'bg_purple' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-purple.jpg'], false),
+            'bg_red' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-red.jpg'], false),
+            'bg_stars' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-stars.jpg'], false),
+            'bg_flower' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-flower.jpg'], false),
+            'logo' => route('broadcasts.template_feed.photo', ['path' => '/promo-logo.png'], false),
+            'stok' => route('broadcasts.template_feed.photo', ['path' => '/promo-stok.png'], false),
+            'header' => route('broadcasts.template_feed.photo', ['path' => '/promo-header.png'], false),
+        ], is_array($manifest['poster_assets'] ?? null) ? $manifest['poster_assets'] : []);
+
         return response()->json([
             'success' => true,
             'brand' => $brand,
             'source_label' => $result['source_label'],
+            'schema_mode' => $result['schema_mode'] ?? 'caption_parsed',
+            'schema_warning' => $result['schema_warning'] ?? null,
             'promo_bg_url' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg.png'], false),
-            'poster_assets' => [
-                'bg_new' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-new.jpg'], false),
-                'bg_purple' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-purple.jpg'], false),
-                'bg_red' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-red.jpg'], false),
-                'bg_stars' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-stars.jpg'], false),
-                'bg_flower' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-flower.jpg'], false),
-                'logo' => route('broadcasts.template_feed.photo', ['path' => '/promo-logo.png'], false),
-                'stok' => route('broadcasts.template_feed.photo', ['path' => '/promo-stok.png'], false),
-                'header' => route('broadcasts.template_feed.photo', ['path' => '/promo-header.png'], false),
+            'poster_assets' => $posterAssets,
+            'manifest' => [
+                'brands' => $manifest['brands'] ?? GadgetmartTemplateService::BRANDS,
+                'poster_themes' => $manifest['poster_themes'] ?? [],
+                'footer_disclaimer' => $manifest['footer_disclaimer'] ?? null,
+                'card_header_color' => $manifest['card_header_color'] ?? '#fde047',
+                'fingerprint' => $manifest['fingerprint'] ?? 'default',
+                'synced_at' => $manifest['synced_at'] ?? null,
             ],
             'products' => $result['products'],
         ]);

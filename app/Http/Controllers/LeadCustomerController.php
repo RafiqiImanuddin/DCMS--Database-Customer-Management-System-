@@ -43,11 +43,17 @@ class LeadCustomerController extends Controller
             ->take(5)
             ->values();
 
+        $templateService = app(GadgetmartTemplateService::class);
+        $templateManifest = $templateService->isConfigured()
+            ? $templateService->discoverWorkerManifest()
+            : $templateService->defaultManifest();
+
         return view('leads.index', [
             'leads' => $query->latest('assigned_at')->paginate(20)->withQueryString(),
             'templates' => BroadcastTemplate::orderBy('id')->get(),
-            'templateFeedBrands' => GadgetmartTemplateService::BRANDS,
-            'templateFeedConfigured' => app(GadgetmartTemplateService::class)->isConfigured(),
+            'templateFeedBrands' => $templateManifest['brands'] ?? GadgetmartTemplateService::BRANDS,
+            'templateFeedManifest' => $templateManifest,
+            'templateFeedConfigured' => $templateService->isConfigured(),
             'pausedBatches' => $pausedBatches,
             'primaryGateway' => [
                 'enabled' => $watzap->isBaileysEnabled(),

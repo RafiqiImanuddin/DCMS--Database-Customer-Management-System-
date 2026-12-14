@@ -169,12 +169,19 @@
                                 <input type="checkbox" id="lead-feed-include-image" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
                                 <span>Sertakan poster gambar dari template</span>
                             </label>
-                            <select id="lead-feed-poster-theme" class="rounded-lg border border-indigo-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-900 focus:border-indigo-500 focus:outline-none" title="Tema latar poster promo">
-                                <option value="bg_new">Tema Biru</option>
-                                <option value="bg_purple">Tema Ungu</option>
-                                <option value="bg_red">Tema Merah</option>
-                                <option value="bg_stars">Tema Stars</option>
-                                <option value="bg_flower">Tema Flower</option>
+                            @php
+                                $posterThemes = $templateFeedManifest['poster_themes'] ?? [
+                                    ['key' => 'bg_new', 'label' => 'Tema Biru'],
+                                    ['key' => 'bg_purple', 'label' => 'Tema Ungu'],
+                                    ['key' => 'bg_red', 'label' => 'Tema Merah'],
+                                    ['key' => 'bg_stars', 'label' => 'Tema Stars'],
+                                    ['key' => 'bg_flower', 'label' => 'Tema Flower'],
+                                ];
+                            @endphp
+                            <select id="lead-feed-poster-theme" onchange="try { localStorage.setItem('dcms_lead_poster_theme', this.value); } catch {}" class="rounded-lg border border-indigo-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-900 focus:border-indigo-500 focus:outline-none" title="Tema latar poster promo">
+                                @foreach($posterThemes as $theme)
+                                    <option value="{{ $theme['key'] }}">{{ $theme['label'] }}</option>
+                                @endforeach
                             </select>
                         </div>
                         <span class="text-[10px] text-slate-400">Otomatis pakai sapaan resmi &amp; himbauan Sinar Jaya</span>
@@ -633,6 +640,8 @@ function setLeadRemoteImage(imageUrl, labelText, posterFile = null) {
 
 let cachedLeadFeedProducts = [];
 let cachedLeadFeedPromoBgUrl = "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-bg.png'], false) }}";
+let cachedLeadFeedCardHeaderColor = @json($templateFeedManifest['card_header_color'] ?? '#fde047');
+let cachedLeadFeedFooterText = @json($templateFeedManifest['footer_disclaimer'] ?? 'HARGA DAN PROMO DISINI DAPAT BERUBAH SEWAKTU-WAKTU, WAJIB KONFIRMASI TERLEBIH DULU SEBELUM DATANG MEMBELI');
 let cachedLeadFeedPosterAssets = {
     bg_new: "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-bg-new.jpg'], false) }}",
     bg_purple: "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-bg-purple.jpg'], false) }}",
@@ -643,6 +652,49 @@ let cachedLeadFeedPosterAssets = {
     stok: "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-stok.png'], false) }}",
     header: "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-header.png'], false) }}",
 };
+
+try {
+    const savedTheme = localStorage.getItem('dcms_lead_poster_theme');
+    const themeSel = document.getElementById('lead-feed-poster-theme');
+    if (savedTheme && themeSel && [...themeSel.options].some(o => o.value === savedTheme)) {
+        themeSel.value = savedTheme;
+    }
+} catch {}
+
+function syncLeadFeedManifestControls(manifest) {
+    if (!manifest || typeof manifest !== 'object') return;
+    if (manifest.card_header_color) cachedLeadFeedCardHeaderColor = manifest.card_header_color;
+    if (manifest.footer_disclaimer) cachedLeadFeedFooterText = manifest.footer_disclaimer;
+
+    if (Array.isArray(manifest.brands) && manifest.brands.length > 0) {
+        const brandSel = document.getElementById('lead-feed-brand');
+        if (brandSel) {
+            const cur = brandSel.value;
+            const opts = ['<option value="">Pilih Brand...</option>']
+                .concat(manifest.brands.map(b => `<option value="${b}">${String(b).toUpperCase()}</option>`));
+            brandSel.innerHTML = opts.join('');
+            if (cur && manifest.brands.includes(cur)) {
+                brandSel.value = cur;
+            }
+        }
+    }
+
+    if (Array.isArray(manifest.poster_themes) && manifest.poster_themes.length > 0) {
+        const themeSel = document.getElementById('lead-feed-poster-theme');
+        if (themeSel) {
+            const curTheme = themeSel.value;
+            themeSel.innerHTML = manifest.poster_themes
+                .map(t => `<option value="${t.key}">${t.label}</option>`)
+                .join('');
+            manifest.poster_themes.forEach(t => {
+                if (t.key && t.url) cachedLeadFeedPosterAssets[t.key] = t.url;
+            });
+            if (curTheme && manifest.poster_themes.some(t => t.key === curTheme)) {
+                themeSel.value = curTheme;
+            }
+        }
+    }
+}
 
 async function loadLeadFeedProducts(brand, forceRefresh = false) {
     const productSelect = document.getElementById('lead-feed-product');
@@ -684,6 +736,9 @@ async function loadLeadFeedProducts(brand, forceRefresh = false) {
         if (data.poster_assets && typeof data.poster_assets === 'object') {
             cachedLeadFeedPosterAssets = { ...cachedLeadFeedPosterAssets, ...data.poster_assets };
         }
+        if (data.manifest) {
+            syncLeadFeedManifestControls(data.manifest);
+        }
         cachedLeadFeedProducts = data.products || [];
         if (!productSelect) return;
 
@@ -703,7 +758,14 @@ async function loadLeadFeedProducts(brand, forceRefresh = false) {
         }).join('');
         productSelect.disabled = false;
         if (applyBtn) applyBtn.disabled = false;
-        if (statusEl) statusEl.textContent = `${cachedLeadFeedProducts.length} produk (${data.source_label || brand})`;
+        if (statusEl) {
+            statusEl.textContent = data.schema_warning
+                ? `${cachedLeadFeedProducts.length} produk (${data.source_label || brand}) • ${data.schema_warning}`
+                : `${cachedLeadFeedProducts.length} produk (${data.source_label || brand})`;
+            statusEl.className = data.schema_warning
+                ? 'text-[10px] font-semibold text-amber-700'
+                : 'text-[10px] font-medium text-indigo-700';
+        }
     } catch (err) {
         if (productSelect) {
             productSelect.innerHTML = '<option value="">Gagal memuat data</option>';
@@ -881,7 +943,7 @@ async function generateTemplatePromoPoster(product) {
 
     const drawYellowHeader = (cardX, cardY, radius = 24) => {
         ctx.save();
-        ctx.fillStyle = '#fde047';
+        ctx.fillStyle = cachedLeadFeedCardHeaderColor || '#fde047';
         ctx.beginPath();
         ctx.moveTo(cardX + radius, cardY);
         ctx.lineTo(cardX + cardW - radius, cardY);
@@ -1094,7 +1156,7 @@ async function generateTemplatePromoPoster(product) {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, bodyH, W, footerH);
 
-    const footerText = 'HARGA DAN PROMO DISINI DAPAT BERUBAH SEWAKTU-WAKTU, WAJIB KONFIRMASI TERLEBIH DULU SEBELUM DATANG MEMBELI';
+    const footerText = cachedLeadFeedFooterText || 'HARGA DAN PROMO DISINI DAPAT BERUBAH SEWAKTU-WAKTU, WAJIB KONFIRMASI TERLEBIH DULU SEBELUM DATANG MEMBELI';
     const fontSize = 14;
     ctx.font = `700 ${fontSize}px ${PROMO_FONT}`;
     const textW = ctx.measureText(footerText).width;

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Throwable;
 
 class GadgetmartTemplateService
 {
@@ -59,19 +60,177 @@ class GadgetmartTemplateService
     }
 
     /**
+     * Discover live Worker configuration (brand list, poster themes, static image assets,
+     * footer disclaimer, card header accent color, and asset fingerprint) from `app.js` and HTML.
+     * Falls back seamlessly to static defaults if the Worker is offline or unchanged.
+     *
+     * @return array{
+     *     brands: list<string>,
+     *     poster_themes: list<array{key: string, label: string, path: string, url: string}>,
+     *     poster_assets: array<string, string>,
+     *     footer_disclaimer: string,
+     *     card_header_color: string,
+     *     fingerprint: string,
+     *     synced_at: ?string,
+     *     from_remote: bool
+     * }
+     */
+    public function discoverWorkerManifest(bool $refresh = false): array
+    {
+        $cacheKey = 'gadgetmart_template_worker_manifest_v1';
+        if ($refresh) {
+            Cache::forget($cacheKey);
+        }
+
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached) && ! empty($cached['brands'])) {
+            return $cached;
+        }
+
+        $manifest = $this->defaultManifest();
+        $baseUrl = $this->baseUrl();
+
+        if ($baseUrl === '') {
+            return $manifest;
+        }
+
+        $appJsBody = '';
+        $htmlBody = '';
+        $etag = '';
+
+        try {
+            $jsResponse = Http::timeout(8)->get($baseUrl . '/app.js');
+            if ($jsResponse->successful()) {
+                $appJsBody = (string) $jsResponse->body();
+                $etag = trim((string) ($jsResponse->header('ETag') ?: $jsResponse->header('Last-Modified') ?: ''));
+            }
+        } catch (Throwable) {
+            // Gunakan fallback default bila Worker sementara unreachable
+        }
+
+        if ($appJsBody === '' || ! str_contains($appJsBody, 'ALL_BRANDS')) {
+            try {
+                $htmlResponse = Http::timeout(8)->get($baseUrl . '/');
+                if ($htmlResponse->successful()) {
+                    $htmlBody = (string) $htmlResponse->body();
+                }
+            } catch (Throwable) {
+                // Ignore HTML fallback failure
+            }
+        }
+
+        $combinedSource = $appJsBody . "\n" . $htmlBody;
+        if (trim($combinedSource) !== '') {
+            $brands = $this->extractBrandsFromWorkerSource($appJsBody, $htmlBody);
+            if (! empty($brands)) {
+                $manifest['brands'] = $brands;
+            }
+
+            $themes = $this->extractPosterThemesFromWorkerSource($appJsBody);
+            if (! empty($themes)) {
+                $manifest['poster_themes'] = $themes;
+            }
+
+            $assets = $this->extractPosterAssetsFromWorkerSource($appJsBody, $themes);
+            if (! empty($assets)) {
+                $manifest['poster_assets'] = array_merge($manifest['poster_assets'], $assets);
+            }
+
+            if (preg_match('/const\s+footerText\s*=\s*[\'"]([^\'"]+)[\'"]/', $appJsBody, $fm)) {
+                $footer = trim((string) $fm[1]);
+                if ($footer !== '') {
+                    $manifest['footer_disclaimer'] = $footer;
+                }
+            }
+
+            if (preg_match('/drawCardYellowHeader[\s\S]{0,250}fillStyle\s*=\s*[\'"](#[0-9a-fA-F]{3,8})[\'"]/', $appJsBody, $cm)) {
+                $manifest['card_header_color'] = (string) $cm[1];
+            }
+
+            $manifest['fingerprint'] = substr(sha1($etag . '|' . ($appJsBody !== '' ? $appJsBody : $htmlBody)), 0, 12);
+            $manifest['synced_at'] = now()->toIso8601String();
+            $manifest['from_remote'] = true;
+
+            Cache::put($cacheKey, $manifest, now()->addMinutes(15));
+        }
+
+        return $manifest;
+    }
+
+    /**
+     * Build the baseline manifest for offline/test fallback.
+     *
+     * @return array{
+     *     brands: list<string>,
+     *     poster_themes: list<array{key: string, label: string, path: string, url: string}>,
+     *     poster_assets: array<string, string>,
+     *     footer_disclaimer: string,
+     *     card_header_color: string,
+     *     fingerprint: string,
+     *     synced_at: ?string,
+     *     from_remote: bool
+     * }
+     */
+    public function defaultManifest(): array
+    {
+        $themes = [
+            $this->buildThemeEntry('/promo-bg-new.jpg', 'Tema Biru'),
+            $this->buildThemeEntry('/promo-bg-purple.jpg', 'Tema Ungu'),
+            $this->buildThemeEntry('/promo-bg-red.jpg', 'Tema Merah'),
+            $this->buildThemeEntry('/promo-bg-stars.jpg', 'Tema Stars'),
+            $this->buildThemeEntry('/promo-bg-flower.jpg', 'Tema Flower'),
+        ];
+
+        $posterAssets = [
+            'logo' => $this->proxyPhotoRoute('/promo-logo.png'),
+            'stok' => $this->proxyPhotoRoute('/promo-stok.png'),
+            'header' => $this->proxyPhotoRoute('/promo-header.png'),
+            'bg_legacy' => $this->proxyPhotoRoute('/promo-bg.png'),
+        ];
+        foreach ($themes as $theme) {
+            $posterAssets[$theme['key']] = $theme['url'];
+        }
+
+        return [
+            'brands' => self::BRANDS,
+            'poster_themes' => $themes,
+            'poster_assets' => $posterAssets,
+            'footer_disclaimer' => 'HARGA DAN PROMO DISINI DAPAT BERUBAH SEWAKTU-WAKTU, WAJIB KONFIRMASI TERLEBIH DULU SEBELUM DATANG MEMBELI',
+            'card_header_color' => '#fde047',
+            'fingerprint' => 'default',
+            'synced_at' => null,
+            'from_remote' => false,
+        ];
+    }
+
+    /**
      * Fetch normalized product captions and photo paths for a supported brand.
      *
-     * @return array{ok: bool, source_label: ?string, products: list<array<string, mixed>>, error: ?string}
+     * @return array{
+     *     ok: bool,
+     *     source_label: ?string,
+     *     products: list<array<string, mixed>>,
+     *     error: ?string,
+     *     schema_mode: string,
+     *     schema_warning: ?string,
+     *     manifest: array<string, mixed>
+     * }
      */
     public function fetchBrandProducts(string $brand, bool $refresh = false): array
     {
+        $manifest = $this->discoverWorkerManifest($refresh);
+        $allowedBrands = ! empty($manifest['brands']) ? $manifest['brands'] : self::BRANDS;
         $normalizedBrand = strtolower(trim($brand));
-        if (! in_array($normalizedBrand, self::BRANDS, true)) {
+
+        if (! in_array($normalizedBrand, $allowedBrands, true)) {
             return [
                 'ok' => false,
                 'source_label' => null,
                 'products' => [],
                 'error' => 'Brand tidak termasuk daftar API template.',
+                'schema_mode' => 'error',
+                'schema_warning' => null,
+                'manifest' => $manifest,
             ];
         }
 
@@ -81,16 +240,22 @@ class GadgetmartTemplateService
                 'source_label' => null,
                 'products' => [],
                 'error' => 'GADGETMART_TEMPLATE_API_KEY belum dikonfigurasi di .env server.',
+                'schema_mode' => 'error',
+                'schema_warning' => null,
+                'manifest' => $manifest,
             ];
         }
 
-        $cacheKey = 'gadgetmart_template_brand_v4_' . $normalizedBrand;
+        $fingerprint = (string) ($manifest['fingerprint'] ?? 'default');
+        $cacheKey = 'gadgetmart_template_brand_v5_' . $fingerprint . '_' . $normalizedBrand;
         if ($refresh) {
             Cache::forget($cacheKey);
         }
 
         $cached = Cache::get($cacheKey);
         if (is_array($cached)) {
+            $cached['manifest'] = $manifest;
+
             return $cached;
         }
 
@@ -106,6 +271,9 @@ class GadgetmartTemplateService
                 'source_label' => null,
                 'products' => [],
                 'error' => 'Gagal mengambil data template (HTTP ' . $response->status() . ').',
+                'schema_mode' => 'error',
+                'schema_warning' => null,
+                'manifest' => $manifest,
             ];
         }
 
@@ -116,10 +284,17 @@ class GadgetmartTemplateService
                 'source_label' => null,
                 'products' => [],
                 'error' => (string) ($payload['error'] ?? 'Respons API template tidak valid.'),
+                'schema_mode' => 'error',
+                'schema_warning' => null,
+                'manifest' => $manifest,
             ];
         }
 
         $products = [];
+        $hasStructuredCount = 0;
+        $hasParsedCaptionCount = 0;
+        $hasRawFallbackCount = 0;
+
         foreach (($payload['products'] ?? []) as $item) {
             if (! is_array($item) || ! empty($item['rejected'])) {
                 continue;
@@ -129,6 +304,11 @@ class GadgetmartTemplateService
             if ($caption === '' && $name === '') {
                 continue;
             }
+
+            $hadStructuredFields = trim((string) ($item['hargaNormalStr'] ?? '')) !== ''
+                || trim((string) ($item['hargaPromoStr'] ?? '')) !== ''
+                || trim((string) ($item['teksPromo'] ?? '')) !== ''
+                || trim((string) ($item['photoUrl'] ?? '')) !== '';
 
             $parsedFromCaption = $this->parseProductDetailsFromCaption($caption);
             $mergedItem = $item;
@@ -143,6 +323,18 @@ class GadgetmartTemplateService
             }
             if (trim((string) ($mergedItem['teksPromo'] ?? '')) === '' && $parsedFromCaption['promo_text'] !== '') {
                 $mergedItem['teksPromo'] = $parsedFromCaption['promo_text'];
+            }
+
+            $parsedAnyPriceOrPromo = trim((string) ($mergedItem['hargaNormalStr'] ?? '')) !== ''
+                || trim((string) ($mergedItem['hargaPromoStr'] ?? '')) !== ''
+                || trim((string) ($mergedItem['teksPromo'] ?? '')) !== '';
+
+            if ($hadStructuredFields) {
+                $hasStructuredCount++;
+            } elseif ($parsedAnyPriceOrPromo) {
+                $hasParsedCaptionCount++;
+            } else {
+                $hasRawFallbackCount++;
             }
 
             $photoPath = $this->sanitizePhotoPath((string) ($mergedItem['photoUrl'] ?? ''));
@@ -160,9 +352,20 @@ class GadgetmartTemplateService
                 'formatted_caption' => $this->formatBroadcastCaptionFromProduct($mergedItem),
                 'photo_path' => $photoPath,
                 'proxy_photo_url' => $photoPath !== null
-                    ? route('broadcasts.template_feed.photo', ['path' => $photoPath], false)
+                    ? $this->proxyPhotoRoute($photoPath)
                     : null,
             ];
+        }
+
+        $schemaMode = 'caption_parsed';
+        $schemaWarning = null;
+        if (! empty($products)) {
+            if ($hasStructuredCount > 0) {
+                $schemaMode = 'structured';
+            } elseif ($hasParsedCaptionCount === 0 && $hasRawFallbackCount > 0) {
+                $schemaMode = 'raw_fallback';
+                $schemaWarning = 'Format caption dari web template berubah; menampilkan teks asli Worker sebagai fallback.';
+            }
         }
 
         $totalRows = (int) ($payload['totalRows'] ?? count($products));
@@ -171,6 +374,9 @@ class GadgetmartTemplateService
             'source_label' => $payload['sourceLabel'] ?? (strtoupper($normalizedBrand) . ' (' . $totalRows . ' produk)'),
             'products' => $products,
             'error' => null,
+            'schema_mode' => $schemaMode,
+            'schema_warning' => $schemaWarning,
+            'manifest' => $manifest,
         ];
 
         Cache::put($cacheKey, $result, now()->addMinutes(10));
@@ -195,6 +401,12 @@ class GadgetmartTemplateService
         $hargaNormal = ltrim(trim((string) ($item['hargaNormalStr'] ?? '')), 'Rp ');
         $hargaPromo = ltrim(trim((string) ($item['hargaPromoStr'] ?? '')), 'Rp ');
         $promoText = trim((string) ($item['teksPromo'] ?? ''));
+
+        // Jika Worker mengubah format total sehingga harga dan bonus tidak terdeteksi sama sekali,
+        // tetap teruskan caption asli Worker agar tidak kehilangan informasi promo.
+        if ($hargaNormal === '' && $hargaPromo === '' && $promoText === '' && $rawCaption !== '') {
+            return $this->formatBroadcastCaption($rawCaption);
+        }
 
         $details = ["🔥 *{$name}*"];
 
@@ -340,16 +552,16 @@ class GadgetmartTemplateService
         $hasPriceDiff = false;
         $promoText = '';
 
-        if (preg_match('/dari\s+harga\s+(?:Rp\.?\s*)?([\d.,]+)\s+jadi\s+(?:Rp\.?\s*)?([\d.,]+)/iu', $caption, $m)) {
+        if (preg_match('/(?:dari\s+harga|turun\s+(?:harga\s+)?dari)\s+(?:Rp\.?\s*)?([\d.,]+)\s+(?:jadi|menjadi|ke)\s+(?:Rp\.?\s*)?([\d.,]+)/iu', $caption, $m)) {
             $hargaNormal = trim($m[1], " .,");
             $hargaPromo = trim($m[2], " .,");
             $hasPriceDiff = $hargaNormal !== '' && $hargaPromo !== '' && $hargaNormal !== $hargaPromo;
-        } elseif (preg_match('/ada\s+di\s+(?:Rp\.?\s*)?([\d.,]+)/iu', $caption, $m)) {
+        } elseif (preg_match('/(?:ada\s+di|harga\s+spesial(?:\s+di)?|harga(?:\s+promo)?\s*:?)\s+(?:Rp\.?\s*)?([\d]{1,3}(?:[.,]\d{3})+)/iu', $caption, $m)) {
             $hargaNormal = trim($m[1], " .,");
             $hargaPromo = $hargaNormal;
         }
 
-        if (preg_match('/hadiah\s+berikut\s*:\s*\R+(.*?)(?:\R\s*(?:promonya\s+untuk|Berminat\s+kaka|note\s*:)|\z)/ius', $caption, $gm)) {
+        if (preg_match('/(?:hadiah\s+berikut|bonus\s+berikut|bonus|hadiah|free)\s*:\s*\R*(.*?)(?:\R\s*(?:promonya\s+untuk|Berminat\s+kaka|note\s*:)|\z)/ius', $caption, $gm)) {
             $rawBlock = trim($gm[1]);
             $lines = array_values(array_filter(array_map(static function (string $line): string {
                 $clean = preg_replace('/^[🎁•\-\s]+/u', '', trim($line)) ?? '';
@@ -371,15 +583,145 @@ class GadgetmartTemplateService
     }
 
     /**
-     * Check whether the path matches one of the whitelisted static poster assets on the Worker host.
+     * Check whether the path matches a safe Worker poster image asset (either static default
+     * or discovered dynamically from the live Worker script).
      */
     private function isAllowedStaticPosterAsset(string $path): bool
     {
+        if (str_contains($path, '..')) {
+            return false;
+        }
+
         if (in_array($path, self::STATIC_POSTER_ASSETS, true)) {
             return true;
         }
 
-        return (bool) preg_match('/^\/promo-header-sosmed-\d+\.png$/', $path);
+        return (bool) preg_match('/^\/promo-[a-z0-9_-]+\.(?:png|jpe?g|webp)$/i', $path);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function extractBrandsFromWorkerSource(string $appJsBody, string $htmlBody): array
+    {
+        $brands = [];
+
+        if (preg_match('/ALL_BRANDS\s*=\s*\[(.*?)\]/s', $appJsBody, $m)) {
+            if (preg_match_all('/[\'"]([a-z0-9_-]+)[\'"]/i', $m[1], $bm)) {
+                foreach ($bm[1] as $brand) {
+                    $norm = strtolower(trim($brand));
+                    if ($norm !== '' && ! in_array($norm, $brands, true)) {
+                        $brands[] = $norm;
+                    }
+                }
+            }
+        }
+
+        if (empty($brands) && $htmlBody !== '') {
+            if (preg_match_all('/<button[^>]*data-brand=[\'"]([a-z0-9_-]+)[\'"][^>]*>/i', $htmlBody, $hm)) {
+                foreach ($hm[0] as $idx => $tag) {
+                    if (stripos($tag, 'disabled') !== false) {
+                        continue;
+                    }
+                    $norm = strtolower(trim($hm[1][$idx]));
+                    if ($norm !== '' && ! in_array($norm, $brands, true)) {
+                        $brands[] = $norm;
+                    }
+                }
+            }
+        }
+
+        return $brands;
+    }
+
+    /**
+     * @return list<array{key: string, label: string, path: string, url: string}>
+     */
+    private function extractPosterThemesFromWorkerSource(string $appJsBody): array
+    {
+        if (! preg_match_all('/(\/promo-bg(?:-[a-z0-9_-]+)?\.(?:jpg|jpeg|png|webp))/i', $appJsBody, $matches)) {
+            return [];
+        }
+
+        $labelMap = [
+            'bg_new' => 'Tema Biru',
+            'bg_purple' => 'Tema Ungu',
+            'bg_red' => 'Tema Merah',
+            'bg_stars' => 'Tema Stars',
+            'bg_flower' => 'Tema Flower',
+            'bg' => 'Tema Klasik',
+        ];
+
+        $themes = [];
+        $seenPaths = [];
+
+        foreach ($matches[1] as $path) {
+            if (isset($seenPaths[$path])) {
+                continue;
+            }
+            $seenPaths[$path] = true;
+
+            // Let /promo-bg.png stay as fallback unless no other theme exists
+            if ($path === '/promo-bg.png' && count($matches[1]) > 1) {
+                continue;
+            }
+
+            $entry = $this->buildThemeEntry($path, '');
+            $entry['label'] = $labelMap[$entry['key']] ?? ('Tema ' . ucfirst(str_replace(['bg_', '_'], ['', ' '], $entry['key'])));
+            $themes[] = $entry;
+        }
+
+        usort($themes, static fn (array $a, array $b): int => ($b['key'] === 'bg_new') <=> ($a['key'] === 'bg_new'));
+
+        return $themes;
+    }
+
+    /**
+     * @param  list<array{key: string, label: string, path: string, url: string}>  $themes
+     * @return array<string, string>
+     */
+    private function extractPosterAssetsFromWorkerSource(string $appJsBody, array $themes): array
+    {
+        $assets = [];
+        foreach ($themes as $theme) {
+            $assets[$theme['key']] = $theme['url'];
+        }
+
+        if (preg_match('/(\/promo-logo[a-z0-9_-]*\.(?:png|jpe?g|webp))/i', $appJsBody, $lm)) {
+            $assets['logo'] = $this->proxyPhotoRoute($lm[1]);
+        }
+        if (preg_match('/(\/promo-stok[a-z0-9_-]*\.(?:png|jpe?g|webp))/i', $appJsBody, $sm)) {
+            $assets['stok'] = $this->proxyPhotoRoute($sm[1]);
+        }
+        if (preg_match('/(\/promo-header\.(?:png|jpe?g|webp))/i', $appJsBody, $hm)) {
+            $assets['header'] = $this->proxyPhotoRoute($hm[1]);
+        } elseif (preg_match('/(\/promo-header-[a-z0-9_-]+\.(?:png|jpe?g|webp))/i', $appJsBody, $hm)) {
+            $assets['header'] = $this->proxyPhotoRoute($hm[1]);
+        }
+
+        return $assets;
+    }
+
+    /**
+     * @return array{key: string, label: string, path: string, url: string}
+     */
+    private function buildThemeEntry(string $path, string $label): array
+    {
+        $filename = pathinfo($path, PATHINFO_FILENAME);
+        $slug = str_replace('promo-', '', $filename);
+        $key = preg_replace('/[^a-z0-9]+/', '_', strtolower($slug)) ?: 'bg_custom';
+
+        return [
+            'key' => $key,
+            'label' => $label,
+            'path' => $path,
+            'url' => $this->proxyPhotoRoute($path),
+        ];
+    }
+
+    private function proxyPhotoRoute(string $path): string
+    {
+        return route('broadcasts.template_feed.photo', ['path' => $path], false);
     }
 
     /**
