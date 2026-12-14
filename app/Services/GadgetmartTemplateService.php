@@ -26,6 +26,23 @@ class GadgetmartTemplateService
         'iqoo',
     ];
 
+    /**
+     * Static poster asset paths hosted on template.gadgetmart.workers.dev.
+     *
+     * @var list<string>
+     */
+    public const STATIC_POSTER_ASSETS = [
+        '/promo-bg.png',
+        '/promo-bg-new.jpg',
+        '/promo-bg-purple.jpg',
+        '/promo-bg-red.jpg',
+        '/promo-bg-stars.jpg',
+        '/promo-bg-flower.jpg',
+        '/promo-logo.png',
+        '/promo-stok.png',
+        '/promo-header.png',
+    ];
+
     public function baseUrl(): string
     {
         return rtrim((string) config('services.gadgetmart_template.base_url', 'https://template.gadgetmart.workers.dev'), '/');
@@ -67,7 +84,7 @@ class GadgetmartTemplateService
             ];
         }
 
-        $cacheKey = 'gadgetmart_template_brand_v3_' . $normalizedBrand;
+        $cacheKey = 'gadgetmart_template_brand_v4_' . $normalizedBrand;
         if ($refresh) {
             Cache::forget($cacheKey);
         }
@@ -108,23 +125,39 @@ class GadgetmartTemplateService
                 continue;
             }
             $caption = trim((string) ($item['caption'] ?? ''));
-            $name = trim((string) ($item['namaProduk'] ?? ''));
+            $name = trim((string) ($item['namaProduk'] ?? ($item['raw']['PRODUCT_NAME'] ?? '')));
             if ($caption === '' && $name === '') {
                 continue;
             }
-            $photoPath = $this->sanitizePhotoPath((string) ($item['photoUrl'] ?? ''));
+
+            $parsedFromCaption = $this->parseProductDetailsFromCaption($caption);
+            $mergedItem = $item;
+            if (trim((string) ($mergedItem['hargaNormalStr'] ?? '')) === '' && $parsedFromCaption['harga_normal'] !== '') {
+                $mergedItem['hargaNormalStr'] = $parsedFromCaption['harga_normal'];
+            }
+            if (trim((string) ($mergedItem['hargaPromoStr'] ?? '')) === '' && $parsedFromCaption['harga_promo'] !== '') {
+                $mergedItem['hargaPromoStr'] = $parsedFromCaption['harga_promo'];
+            }
+            if (! isset($mergedItem['hasPriceDiff']) && $parsedFromCaption['has_price_diff']) {
+                $mergedItem['hasPriceDiff'] = true;
+            }
+            if (trim((string) ($mergedItem['teksPromo'] ?? '')) === '' && $parsedFromCaption['promo_text'] !== '') {
+                $mergedItem['teksPromo'] = $parsedFromCaption['promo_text'];
+            }
+
+            $photoPath = $this->sanitizePhotoPath((string) ($mergedItem['photoUrl'] ?? ''));
             $displayName = $name !== '' ? $name : 'Produk';
             [$baseName, $variantLabel] = $this->splitProductBaseAndVariant($displayName);
             $products[] = [
                 'name' => $displayName,
                 'base_name' => $baseName,
                 'variant_label' => $variantLabel,
-                'harga_normal' => trim((string) ($item['hargaNormalStr'] ?? '')),
-                'harga_promo' => trim((string) ($item['hargaPromoStr'] ?? '')),
-                'has_price_diff' => ! empty($item['hasPriceDiff']),
-                'promo_text' => trim((string) ($item['teksPromo'] ?? '')),
+                'harga_normal' => trim((string) ($mergedItem['hargaNormalStr'] ?? '')),
+                'harga_promo' => trim((string) ($mergedItem['hargaPromoStr'] ?? '')),
+                'has_price_diff' => ! empty($mergedItem['hasPriceDiff']),
+                'promo_text' => trim((string) ($mergedItem['teksPromo'] ?? '')),
                 'caption' => $caption,
-                'formatted_caption' => $this->formatBroadcastCaptionFromProduct($item),
+                'formatted_caption' => $this->formatBroadcastCaptionFromProduct($mergedItem),
                 'photo_path' => $photoPath,
                 'proxy_photo_url' => $photoPath !== null
                     ? route('broadcasts.template_feed.photo', ['path' => $photoPath], false)
@@ -132,9 +165,10 @@ class GadgetmartTemplateService
             ];
         }
 
+        $totalRows = (int) ($payload['totalRows'] ?? count($products));
         $result = [
             'ok' => true,
-            'source_label' => $payload['sourceLabel'] ?? ($normalizedBrand . '.xlsx'),
+            'source_label' => $payload['sourceLabel'] ?? (strtoupper($normalizedBrand) . ' (' . $totalRows . ' produk)'),
             'products' => $products,
             'error' => null,
         ];
@@ -286,11 +320,66 @@ class GadgetmartTemplateService
             $trimmed = $path . ($q !== '' ? '?' . $q : '');
         }
 
-        if (! str_starts_with($trimmed, '/api/photo-file?') && $trimmed !== '/promo-bg.png') {
+        if (! str_starts_with($trimmed, '/api/photo-file?') && ! $this->isAllowedStaticPosterAsset($trimmed)) {
             return null;
         }
 
         return $trimmed;
+    }
+
+    /**
+     * Extract structured price and bonus/gift details from Worker's read-only caption string
+     * when newer Worker versions omit raw price/promo JSON fields for `x-api-key` callers.
+     *
+     * @return array{harga_normal: string, harga_promo: string, has_price_diff: bool, promo_text: string}
+     */
+    public function parseProductDetailsFromCaption(string $caption): array
+    {
+        $hargaNormal = '';
+        $hargaPromo = '';
+        $hasPriceDiff = false;
+        $promoText = '';
+
+        if (preg_match('/dari\s+harga\s+(?:Rp\.?\s*)?([\d.,]+)\s+jadi\s+(?:Rp\.?\s*)?([\d.,]+)/iu', $caption, $m)) {
+            $hargaNormal = trim($m[1], " .,");
+            $hargaPromo = trim($m[2], " .,");
+            $hasPriceDiff = $hargaNormal !== '' && $hargaPromo !== '' && $hargaNormal !== $hargaPromo;
+        } elseif (preg_match('/ada\s+di\s+(?:Rp\.?\s*)?([\d.,]+)/iu', $caption, $m)) {
+            $hargaNormal = trim($m[1], " .,");
+            $hargaPromo = $hargaNormal;
+        }
+
+        if (preg_match('/hadiah\s+berikut\s*:\s*\R+(.*?)(?:\R\s*(?:promonya\s+untuk|Berminat\s+kaka|note\s*:)|\z)/ius', $caption, $gm)) {
+            $rawBlock = trim($gm[1]);
+            $lines = array_values(array_filter(array_map(static function (string $line): string {
+                $clean = preg_replace('/^[🎁•\-\s]+/u', '', trim($line)) ?? '';
+
+                return rtrim($clean, " \t\n\r\0\x0B.");
+            }, preg_split('/\R+/', $rawBlock) ?: []), static fn (string $line): bool => $line !== ''));
+
+            if (! empty($lines)) {
+                $promoText = implode(' • ', $lines);
+            }
+        }
+
+        return [
+            'harga_normal' => $hargaNormal,
+            'harga_promo' => $hargaPromo,
+            'has_price_diff' => $hasPriceDiff,
+            'promo_text' => $promoText,
+        ];
+    }
+
+    /**
+     * Check whether the path matches one of the whitelisted static poster assets on the Worker host.
+     */
+    private function isAllowedStaticPosterAsset(string $path): bool
+    {
+        if (in_array($path, self::STATIC_POSTER_ASSETS, true)) {
+            return true;
+        }
+
+        return (bool) preg_match('/^\/promo-header-sosmed-\d+\.png$/', $path);
     }
 
     /**

@@ -1109,6 +1109,16 @@ class BroadcastReportController extends Controller
             'brand' => $brand,
             'source_label' => $result['source_label'],
             'promo_bg_url' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg.png'], false),
+            'poster_assets' => [
+                'bg_new' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-new.jpg'], false),
+                'bg_purple' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-purple.jpg'], false),
+                'bg_red' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-red.jpg'], false),
+                'bg_stars' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-stars.jpg'], false),
+                'bg_flower' => route('broadcasts.template_feed.photo', ['path' => '/promo-bg-flower.jpg'], false),
+                'logo' => route('broadcasts.template_feed.photo', ['path' => '/promo-logo.png'], false),
+                'stok' => route('broadcasts.template_feed.photo', ['path' => '/promo-stok.png'], false),
+                'header' => route('broadcasts.template_feed.photo', ['path' => '/promo-header.png'], false),
+            ],
             'products' => $result['products'],
         ]);
     }

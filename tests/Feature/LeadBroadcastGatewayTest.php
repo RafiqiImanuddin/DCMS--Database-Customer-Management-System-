@@ -678,10 +678,85 @@ class LeadBroadcastGatewayTest extends TestCase
         // UI appears on Leads Customer only (not Master Customer)
         $this->followingRedirects()->actingAs($user)->get(route('leads.index'))
             ->assertOk()
-            ->assertSee('Rekomendasi Caption Web Template');
+            ->assertSee('Rekomendasi Caption Web Template')
+            ->assertSee('lead-feed-poster-theme');
         $this->followingRedirects()->actingAs($user)->get(route('predictions.index'))
             ->assertOk()
             ->assertDontSee('Rekomendasi Caption Web Template');
+    }
+
+    public function test_template_feed_adapts_to_minimal_worker_api_schema_and_new_poster_assets(): void
+    {
+        $user = $this->createAdminUser();
+
+        config([
+            'services.gadgetmart_template.base_url' => 'https://template.example.test',
+            'services.gadgetmart_template.api_key' => 'gm_ro_test_key',
+        ]);
+
+        $fakePng = "\x89PNG\r\n\x1a\nfakebinary";
+        $fakeJpg = "\xFF\xD8\xFF\xE0fakejpg";
+        Http::fake([
+            'https://template.example.test/api/default*' => Http::response([
+                'ok' => true,
+                'totalRows' => 2,
+                'products' => [
+                    [
+                        'raw' => ['PRODUCT_NAME' => 'HUAWEI MATEPAD 12X 12/256GB'],
+                        'namaProduk' => 'HUAWEI MATEPAD 12X 12/256GB',
+                        'caption' => "Untuk harga HUAWEI MATEPAD 12X 12/256GB ada di 9.299.000, garansi resmi indonesia.\n\nspesial keep dengan mimin (khusus cash dan debit) akan mendapatkan hadiah berikut:\nTWS TM senilai 199.000\nSPEAKER TM senilai 399.000.\n\npromonya untuk 2 orang pertama/hari kak",
+                    ],
+                    [
+                        'raw' => ['PRODUCT_NAME' => 'VIVO V80 LITE 6/128GB'],
+                        'namaProduk' => 'VIVO V80 LITE 6/128GB',
+                        'caption' => "Untuk harga VIVO V80 LITE 6/128GB dari harga 7.299.000 jadi 6.899.000, garansi resmi indonesia.\n\nnote: harga dan promo dapat berubah sewaktu-waktu ya kak",
+                    ],
+                ],
+            ], 200),
+            'https://template.example.test/promo-bg-new.jpg' => Http::response($fakeJpg, 200, ['Content-Type' => 'image/jpeg']),
+            'https://template.example.test/promo-logo.png' => Http::response($fakePng, 200, ['Content-Type' => 'image/png']),
+            'https://template.example.test/promo-stok.png' => Http::response($fakePng, 200, ['Content-Type' => 'image/png']),
+            'https://template.example.test/promo-header.png' => Http::response($fakePng, 200, ['Content-Type' => 'image/png']),
+        ]);
+
+        $res = $this->actingAs($user)->getJson(route('broadcasts.template_feed.products', [
+            'brand' => 'huawei',
+            'refresh' => 1,
+        ]));
+
+        $res->assertOk()->assertJson([
+            'success' => true,
+            'brand' => 'huawei',
+            'source_label' => 'HUAWEI (2 produk)',
+            'products' => [
+                [
+                    'base_name' => 'HUAWEI MATEPAD 12X',
+                    'variant_label' => '12/256',
+                    'harga_normal' => '9.299.000',
+                    'harga_promo' => '9.299.000',
+                    'has_price_diff' => false,
+                    'promo_text' => 'TWS TM senilai 199.000 • SPEAKER TM senilai 399.000',
+                ],
+                [
+                    'base_name' => 'VIVO V80 LITE',
+                    'variant_label' => '6/128',
+                    'harga_normal' => '7.299.000',
+                    'harga_promo' => '6.899.000',
+                    'has_price_diff' => true,
+                    'promo_text' => '',
+                ],
+            ],
+        ]);
+
+        $this->assertStringContainsString('*Rp 9.299.000*', (string) $res->json('products.0.formatted_caption'));
+        $this->assertStringContainsString('TWS TM senilai 199.000 • SPEAKER TM senilai 399.000', (string) $res->json('products.0.formatted_caption'));
+        $this->assertStringContainsString('~Rp 7.299.000~ ➜ *Rp 6.899.000*', (string) $res->json('products.1.formatted_caption'));
+
+        foreach (['bg_new', 'logo', 'stok', 'header'] as $assetKey) {
+            $assetUrl = (string) $res->json("poster_assets.{$assetKey}");
+            $this->assertNotEmpty($assetUrl);
+            $this->actingAs($user)->get($assetUrl)->assertOk();
+        }
     }
 
     public function test_multi_session_broadcast_devices_crud_qr_check_and_sql_session_endpoint(): void

@@ -164,10 +164,19 @@
                     </div>
 
                     <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 cursor-pointer select-none">
-                            <input type="checkbox" id="lead-feed-include-image" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
-                            <span>Sertakan poster gambar dari template</span>
-                        </label>
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 cursor-pointer select-none">
+                                <input type="checkbox" id="lead-feed-include-image" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                                <span>Sertakan poster gambar dari template</span>
+                            </label>
+                            <select id="lead-feed-poster-theme" class="rounded-lg border border-indigo-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-900 focus:border-indigo-500 focus:outline-none" title="Tema latar poster promo">
+                                <option value="bg_new">Tema Biru</option>
+                                <option value="bg_purple">Tema Ungu</option>
+                                <option value="bg_red">Tema Merah</option>
+                                <option value="bg_stars">Tema Stars</option>
+                                <option value="bg_flower">Tema Flower</option>
+                            </select>
+                        </div>
                         <span class="text-[10px] text-slate-400">Otomatis pakai sapaan resmi &amp; himbauan Sinar Jaya</span>
                     </div>
                 </div>
@@ -624,6 +633,16 @@ function setLeadRemoteImage(imageUrl, labelText, posterFile = null) {
 
 let cachedLeadFeedProducts = [];
 let cachedLeadFeedPromoBgUrl = "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-bg.png'], false) }}";
+let cachedLeadFeedPosterAssets = {
+    bg_new: "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-bg-new.jpg'], false) }}",
+    bg_purple: "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-bg-purple.jpg'], false) }}",
+    bg_red: "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-bg-red.jpg'], false) }}",
+    bg_stars: "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-bg-stars.jpg'], false) }}",
+    bg_flower: "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-bg-flower.jpg'], false) }}",
+    logo: "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-logo.png'], false) }}",
+    stok: "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-stok.png'], false) }}",
+    header: "{{ route('broadcasts.template_feed.photo', ['path' => '/promo-header.png'], false) }}",
+};
 
 async function loadLeadFeedProducts(brand, forceRefresh = false) {
     const productSelect = document.getElementById('lead-feed-product');
@@ -662,6 +681,9 @@ async function loadLeadFeedProducts(brand, forceRefresh = false) {
         }
 
         if (data.promo_bg_url) cachedLeadFeedPromoBgUrl = data.promo_bg_url;
+        if (data.poster_assets && typeof data.poster_assets === 'object') {
+            cachedLeadFeedPosterAssets = { ...cachedLeadFeedPosterAssets, ...data.poster_assets };
+        }
         cachedLeadFeedProducts = data.products || [];
         if (!productSelect) return;
 
@@ -748,12 +770,20 @@ async function generateTemplatePromoPoster(product) {
     const bodyH = H - footerH;
     const PROMO_FONT = '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
-    const [bgImg, productImg] = await Promise.all([
+    const selectedTheme = document.getElementById('lead-feed-poster-theme')?.value || 'bg_new';
+    const themeBgUrl = cachedLeadFeedPosterAssets[selectedTheme] || cachedLeadFeedPosterAssets.bg_new || cachedLeadFeedPromoBgUrl;
+
+    const [bgImg, legacyBgImg, logoImg, stokImg, headerImg, productImg] = await Promise.all([
+        loadSameOriginImage(themeBgUrl),
         loadSameOriginImage(cachedLeadFeedPromoBgUrl),
+        loadSameOriginImage(cachedLeadFeedPosterAssets.logo),
+        loadSameOriginImage(cachedLeadFeedPosterAssets.stok),
+        loadSameOriginImage(cachedLeadFeedPosterAssets.header),
         loadSameOriginImage(product.proxy_photo_url),
     ]);
 
-    if (!bgImg && !productImg) {
+    const activeBgImg = bgImg || legacyBgImg;
+    if (!activeBgImg && !productImg && !headerImg && !logoImg) {
         return null;
     }
 
@@ -762,33 +792,33 @@ async function generateTemplatePromoPoster(product) {
     canvas.height = H;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#1a1a1a';
+    ctx.fillStyle = '#e0f2fe';
     ctx.fillRect(0, 0, W, bodyH);
 
-    if (bgImg) {
-        const sx = 0;
-        const sy = 148;
-        const sw = Math.max(1, bgImg.naturalWidth - 20);
-        const sh = Math.max(1, bgImg.naturalHeight - 148 - 76);
+    if (activeBgImg) {
+        const sw = activeBgImg.naturalWidth;
+        const sh = activeBgImg.naturalHeight;
         const scale = Math.max(W / sw, bodyH / sh);
         const dw = sw * scale;
         const dh = sh * scale;
-        ctx.drawImage(bgImg, sx, sy, sw, sh, (W - dw) / 2, (bodyH - dh) / 2, dw, dh);
+        ctx.drawImage(activeBgImg, 0, 0, sw, sh, (W - dw) / 2, (bodyH - dh) / 2, dw, dh);
+    }
 
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighten';
-        const logoW = 195;
-        const logoH = Math.round(logoW * (122 / 210));
-        ctx.drawImage(bgImg, 16, 16, 210, 122, 36, 22, logoW, logoH);
-        ctx.restore();
+    if (logoImg) {
+        const logoW = 170;
+        const logoH = Math.round(logoW * (logoImg.naturalHeight / logoImg.naturalWidth));
+        ctx.drawImage(logoImg, 36, 26, logoW, logoH);
     } else {
         ctx.fillStyle = '#ffffff';
         ctx.font = `800 34px ${PROMO_FONT}`;
         ctx.fillText('GadgetMart', 40, 62);
     }
 
-    // Badge STOK TERBATAS kanan atas
-    {
+    if (stokImg) {
+        const stokW = 185;
+        const stokH = Math.round(stokW * (stokImg.naturalHeight / stokImg.naturalWidth));
+        ctx.drawImage(stokImg, W - stokW - 32, 22, stokW, stokH);
+    } else {
         const badgeText = 'STOK TERBATAS';
         ctx.font = `800 15px ${PROMO_FONT}`;
         const bw = ctx.measureText(badgeText).width + 30;
@@ -814,124 +844,250 @@ async function generateTemplatePromoPoster(product) {
         ctx.textBaseline = 'alphabetic';
     }
 
-    // Header judul promo
+    // Header promo terbaru (/promo-header.png atau fallback teks)
     const promoText = String(product.promo_text || '').trim();
     const hasPromo = promoText !== '' && !['0', '-', 'null', 'none', 'tidak ada'].includes(promoText.toLowerCase());
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `800 26px ${PROMO_FONT}`;
-    ctx.fillText('HARGA KHUSUS JIKA BELI DENGAN MIMIN GADGETMART', W / 2, 162);
-    let contentTop = 196;
-    if (hasPromo) {
-        ctx.fillStyle = '#e5e5e5';
-        ctx.font = `600 19px ${PROMO_FONT}`;
-        ctx.fillText('(Hadiah hanya untuk Cash dan Debit)', W / 2, 194);
-        contentTop = 224;
+    let contentTop = 176;
+    if (headerImg) {
+        const hw = 440;
+        const hh = Math.round(hw * (headerImg.naturalHeight / headerImg.naturalWidth));
+        const hy = 82;
+        ctx.drawImage(headerImg, Math.round((W - hw) / 2), hy, hw, hh);
+        contentTop = hy + hh + 12;
+    } else {
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `800 26px ${PROMO_FONT}`;
+        ctx.fillText('HARGA KHUSUS JIKA BELI DENGAN MIMIN GADGETMART', W / 2, 162);
+        if (hasPromo) {
+            ctx.fillStyle = '#e5e5e5';
+            ctx.font = `600 19px ${PROMO_FONT}`;
+            ctx.fillText('(Hadiah hanya untuk Cash dan Debit)', W / 2, 194);
+            contentTop = 220;
+        } else {
+            contentTop = 196;
+        }
+        ctx.textAlign = 'left';
     }
-    ctx.textAlign = 'left';
-
-    // Kartu putih tengah
-    const cardW = 840;
-    const innerPad = 36;
-    const leftW = Math.round(cardW * 0.36);
-    const rightOffsetX = innerPad + leftW + 32;
-    const rightW = cardW - innerPad - rightOffsetX;
 
     const baseName = product.base_name || product.name || 'PRODUK GADGETMART';
     const variantLabel = product.variant_label || '';
+    const cardW = 860;
+    const innerPad = 36;
+    const cardHeaderFont = 30;
+    ctx.font = `800 ${cardHeaderFont}px ${PROMO_FONT}`;
+    const cardTitleLines = wrapPosterText(ctx, baseName, cardW - 56);
+    const cardHeaderH = Math.max(72, cardTitleLines.length * (cardHeaderFont + 8) + 28);
 
-    ctx.font = `800 34px ${PROMO_FONT}`;
-    const titleLines = wrapPosterText(ctx, baseName, rightW);
-    let giftLines = [];
-    if (hasPromo) {
-        ctx.font = `600 19px ${PROMO_FONT}`;
-        giftLines = wrapPosterText(ctx, promoText, rightW);
-    }
+    const drawYellowHeader = (cardX, cardY, radius = 24) => {
+        ctx.save();
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.moveTo(cardX + radius, cardY);
+        ctx.lineTo(cardX + cardW - radius, cardY);
+        ctx.quadraticCurveTo(cardX + cardW, cardY, cardX + cardW, cardY + radius);
+        ctx.lineTo(cardX + cardW, cardY + cardHeaderH);
+        ctx.lineTo(cardX, cardY + cardHeaderH);
+        ctx.lineTo(cardX, cardY + radius);
+        ctx.quadraticCurveTo(cardX, cardY, cardX + radius, cardY);
+        ctx.closePath();
+        ctx.fill();
 
-    let textH = titleLines.length * 44 + 12 + 38 + 20;
-    if (hasPromo) textH += 34 + giftLines.length * 26;
+        ctx.fillStyle = '#111111';
+        ctx.font = `800 ${cardHeaderFont}px ${PROMO_FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const lineH = cardHeaderFont + 8;
+        cardTitleLines.forEach((line, index) => {
+            ctx.fillText(line, cardX + cardW / 2, cardY + cardHeaderH / 2 + 1 + (index - (cardTitleLines.length - 1) / 2) * lineH, cardW - 40);
+        });
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.restore();
+    };
 
-    const availH = bodyH - contentTop - 32;
-    const cardH = Math.max(480, Math.min(Math.min(availH - 24, 580), textH + innerPad * 2 + 40));
-    const cardX = Math.round((W - cardW) / 2);
-    const cardY = Math.round(contentTop + (availH - cardH) / 2);
+    const displayPrice = product.harga_promo || product.harga_normal || '';
+    const cleanPrice = displayPrice ? (displayPrice.startsWith('Rp') ? displayPrice : `Rp${displayPrice}`) : '';
+    const showOldPrice = !!(product.has_price_diff && product.harga_normal && product.harga_normal !== product.harga_promo);
+    const oldPriceStr = showOldPrice ? (product.harga_normal.startsWith('Rp') ? product.harga_normal : `Rp${product.harga_normal}`) : '';
+    const availH = bodyH - contentTop - 28;
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.30)';
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 8;
-    ctx.fillStyle = '#ffffff';
-    drawPosterRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
-    ctx.fill();
-    ctx.restore();
-
-    // Foto produk kiri
-    const imgBoxX = cardX + innerPad;
-    const imgBoxY = cardY + innerPad;
-    const imgBoxH = cardH - innerPad * 2;
     if (productImg) {
+        const leftW = Math.round(cardW * 0.36);
+        const rightOffsetX = innerPad + leftW + 32;
+        const rightW = cardW - innerPad - rightOffsetX;
+
+        let giftLines = [];
+        if (hasPromo) {
+            ctx.font = `600 19px ${PROMO_FONT}`;
+            giftLines = wrapPosterText(ctx, promoText, rightW);
+        }
+
+        let textH = 52 + (showOldPrice ? 28 : 0);
+        if (hasPromo) textH += 44 + giftLines.length * 26;
+
+        const cardH = Math.max(460, Math.min(Math.min(availH - 20, 580), cardHeaderH + textH + innerPad * 2 + 32));
+        const cardX = Math.round((W - cardW) / 2);
+        const cardY = Math.round(contentTop + (availH - cardH) / 2);
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(37, 99, 235, 0.22)';
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetY = 8;
+        ctx.fillStyle = '#ffffff';
+        drawPosterRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
+        ctx.fill();
+        ctx.restore();
+
+        drawYellowHeader(cardX, cardY, 24);
+
+        const imgBoxX = cardX + innerPad;
+        const imgBoxY = cardY + cardHeaderH + 16;
+        const imgBoxH = cardH - cardHeaderH - innerPad - 16;
         const scale = Math.min(leftW / productImg.naturalWidth, imgBoxH / productImg.naturalHeight);
         const dw = productImg.naturalWidth * scale;
         const dh = productImg.naturalHeight * scale;
         ctx.drawImage(productImg, imgBoxX + (leftW - dw) / 2, imgBoxY + (imgBoxH - dh) / 2, dw, dh);
-    }
 
-    // Teks detail kanan
-    const rightX = cardX + rightOffsetX;
-    let y = cardY + Math.max(innerPad + 28, (cardH - textH) / 2 + 28);
+        const rightX = cardX + rightOffsetX;
+        let y = cardY + cardHeaderH + Math.max(30, (cardH - cardHeaderH - textH) / 2 + 12);
 
-    ctx.fillStyle = '#111111';
-    ctx.font = `800 34px ${PROMO_FONT}`;
-    titleLines.forEach((line) => {
-        ctx.fillText(line, rightX, y);
-        y += 44;
-    });
-    y += 12;
+        let priceStartX = rightX;
+        if (variantLabel) {
+            ctx.font = `700 20px ${PROMO_FONT}`;
+            const pillW = Math.max(108, ctx.measureText(variantLabel).width + 30);
+            ctx.fillStyle = '#111111';
+            drawPosterRoundedRect(ctx, rightX, y, pillW, 38, 8);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(variantLabel, rightX + 15, y + 26);
+            priceStartX = rightX + pillW + 18;
+        }
 
-    let priceStartX = rightX;
-    if (variantLabel) {
-        ctx.font = `700 20px ${PROMO_FONT}`;
-        const pillW = Math.max(110, ctx.measureText(variantLabel).width + 30);
-        ctx.fillStyle = '#111111';
-        drawPosterRoundedRect(ctx, rightX, y, pillW, 38, 8);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(variantLabel, rightX + 15, y + 26);
-        priceStartX = rightX + pillW + 18;
-    }
+        if (cleanPrice) {
+            ctx.fillStyle = '#111111';
+            ctx.font = `800 30px ${PROMO_FONT}`;
+            ctx.fillText(cleanPrice, priceStartX, y + 29);
 
-    const displayPrice = product.harga_promo || product.harga_normal || '';
-    if (displayPrice) {
-        const cleanPrice = displayPrice.startsWith('Rp') ? displayPrice : `Rp${displayPrice}`;
-        ctx.fillStyle = '#111111';
-        ctx.font = `800 28px ${PROMO_FONT}`;
-        ctx.fillText(cleanPrice, priceStartX, y + 28);
-
-        if (product.has_price_diff && product.harga_normal && product.harga_normal !== product.harga_promo) {
-            const pW = ctx.measureText(cleanPrice).width;
-            const oldStr = product.harga_normal.startsWith('Rp') ? product.harga_normal : `Rp${product.harga_normal}`;
-            ctx.fillStyle = '#777777';
-            ctx.font = `500 18px ${PROMO_FONT}`;
-            const oldX = priceStartX + pW + 12;
-            if (oldX + ctx.measureText(oldStr).width < cardX + cardW - innerPad) {
-                ctx.fillText(oldStr, oldX, y + 27);
-                ctx.fillRect(oldX, y + 21, ctx.measureText(oldStr).width, 2);
+            if (oldPriceStr) {
+                const pW = ctx.measureText(cleanPrice).width;
+                ctx.fillStyle = '#777777';
+                ctx.font = `500 18px ${PROMO_FONT}`;
+                const oldX = priceStartX + pW + 12;
+                if (oldX + ctx.measureText(oldPriceStr).width < cardX + cardW - innerPad) {
+                    ctx.fillText(oldPriceStr, oldX, y + 28);
+                    ctx.fillRect(oldX, y + 22, ctx.measureText(oldPriceStr).width, 2);
+                } else {
+                    y += 38;
+                    ctx.fillText(oldPriceStr, priceStartX, y + 22);
+                    ctx.fillRect(priceStartX, y + 16, ctx.measureText(oldPriceStr).width, 2);
+                }
             }
         }
-    }
-    y += 56;
+        y += 62;
 
-    if (hasPromo) {
-        ctx.fillStyle = '#b45309';
-        ctx.font = `800 17px ${PROMO_FONT}`;
-        ctx.fillText('🎁 HADIAH/PROMO:', rightX, y);
-        y += 28;
-        ctx.fillStyle = '#1f2937';
-        ctx.font = `600 19px ${PROMO_FONT}`;
-        giftLines.forEach((line) => {
-            ctx.fillText(line, rightX, y);
-            y += 26;
-        });
+        if (hasPromo) {
+            ctx.fillStyle = '#b45309';
+            ctx.font = `800 17px ${PROMO_FONT}`;
+            ctx.fillText('🎁 HADIAH / PROMO CASH & DEBIT:', rightX, y);
+            y += 28;
+            ctx.fillStyle = '#1f2937';
+            ctx.font = `600 19px ${PROMO_FONT}`;
+            giftLines.forEach((line) => {
+                ctx.fillText(line, rightX, y);
+                y += 26;
+            });
+        }
+    } else {
+        // Layout kartu penuh & simetris saat API read-only hanya mengirim metadata teks
+        const giftBoxW = cardW - innerPad * 2 - 48;
+        let giftLines = [];
+        if (hasPromo) {
+            ctx.font = `700 20px ${PROMO_FONT}`;
+            giftLines = wrapPosterText(ctx, promoText, giftBoxW);
+        }
+
+        let innerContentH = (variantLabel ? 46 : 0) + (cleanPrice ? 66 : 0) + (oldPriceStr ? 34 : 0);
+        if (hasPromo) {
+            innerContentH += 24 + 54 + giftLines.length * 28;
+        }
+        const cardH = Math.max(410, Math.min(availH - 20, cardHeaderH + innerContentH + 88));
+        const cardX = Math.round((W - cardW) / 2);
+        const cardY = Math.round(contentTop + (availH - cardH) / 2);
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(37, 99, 235, 0.22)';
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetY = 8;
+        ctx.fillStyle = '#ffffff';
+        drawPosterRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
+        ctx.fill();
+        ctx.restore();
+
+        drawYellowHeader(cardX, cardY, 24);
+
+        const bodyCenterX = cardX + cardW / 2;
+        let y = cardY + cardHeaderH + Math.max(36, (cardH - cardHeaderH - innerContentH) / 2);
+
+        if (variantLabel) {
+            ctx.font = `800 22px ${PROMO_FONT}`;
+            const pillW = Math.max(150, ctx.measureText(variantLabel).width + 44);
+            ctx.fillStyle = '#111111';
+            drawPosterRoundedRect(ctx, bodyCenterX - pillW / 2, y, pillW, 40, 10);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(variantLabel, bodyCenterX, y + 20);
+            ctx.textBaseline = 'alphabetic';
+            ctx.textAlign = 'left';
+            y += 58;
+        }
+
+        if (cleanPrice) {
+            ctx.textAlign = 'center';
+            if (oldPriceStr) {
+                ctx.fillStyle = '#64748b';
+                ctx.font = `600 22px ${PROMO_FONT}`;
+                const oldW = ctx.measureText(oldPriceStr).width;
+                ctx.fillText(oldPriceStr, bodyCenterX, y);
+                ctx.fillRect(bodyCenterX - oldW / 2, y - 7, oldW, 2.5);
+                y += 42;
+            }
+
+            ctx.fillStyle = '#0f172a';
+            ctx.font = `800 54px ${PROMO_FONT}`;
+            ctx.fillText(cleanPrice, bodyCenterX, y);
+            ctx.textAlign = 'left';
+            y += 38;
+        }
+
+        if (hasPromo) {
+            const boxX = cardX + innerPad;
+            const boxW = cardW - innerPad * 2;
+            const boxH = 54 + giftLines.length * 28;
+
+            ctx.fillStyle = '#fef3c7';
+            drawPosterRoundedRect(ctx, boxX, y, boxW, boxH, 16);
+            ctx.fill();
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#b45309';
+            ctx.font = `800 17px ${PROMO_FONT}`;
+            ctx.fillText('🎁 BONUS SPESIAL KEEP CASH & DEBIT', bodyCenterX, y + 30);
+
+            ctx.fillStyle = '#1f2937';
+            ctx.font = `700 20px ${PROMO_FONT}`;
+            let gy = y + 60;
+            giftLines.forEach((line) => {
+                ctx.fillText(line, bodyCenterX, gy);
+                gy += 28;
+            });
+            ctx.textAlign = 'left';
+        }
     }
 
     // Footer putih bawah
