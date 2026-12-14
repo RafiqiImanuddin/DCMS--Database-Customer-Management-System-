@@ -1175,7 +1175,7 @@ class BroadcastReportController extends Controller
             ], true);
         }
 
-        if ($fallbackUrl && (str_contains($fallbackUrl, '/broadcasts/template-feed/photo') || str_starts_with($fallbackUrl, '/api/photo-file'))) {
+        if ($fallbackUrl && (str_contains($fallbackUrl, '/broadcasts/template-feed/photo') || str_starts_with($fallbackUrl, '/api/photo-file') || str_starts_with($fallbackUrl, '/api/promo-image'))) {
             $binary = app(GadgetmartTemplateService::class)->fetchPhotoBinary($fallbackUrl);
             if ($binary) {
                 $media = BroadcastMedia::create([

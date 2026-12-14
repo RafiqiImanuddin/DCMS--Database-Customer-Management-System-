@@ -688,6 +688,7 @@ class LeadBroadcastGatewayTest extends TestCase
     public function test_template_feed_adapts_to_minimal_worker_api_schema_and_new_poster_assets(): void
     {
         $user = $this->createAdminUser();
+        $prediction = $this->createPrediction('081234567891');
 
         config([
             'services.gadgetmart_template.base_url' => 'https://template.example.test',
@@ -705,6 +706,7 @@ class LeadBroadcastGatewayTest extends TestCase
                         'raw' => ['PRODUCT_NAME' => 'HUAWEI MATEPAD 12X 12/256GB'],
                         'namaProduk' => 'HUAWEI MATEPAD 12X 12/256GB',
                         'caption' => "Untuk harga HUAWEI MATEPAD 12X 12/256GB ada di 9.299.000, garansi resmi indonesia.\n\nspesial keep dengan mimin (khusus cash dan debit) akan mendapatkan hadiah berikut:\nTWS TM senilai 199.000\nSPEAKER TM senilai 399.000.\n\npromonya untuk 2 orang pertama/hari kak",
+                        'promoImageUrl' => '/api/promo-image?brand=huawei&product=HUAWEI+MATEPAD+12X+12%2F256GB',
                     ],
                     [
                         'raw' => ['PRODUCT_NAME' => 'VIVO V80 LITE 6/128GB'],
@@ -713,6 +715,7 @@ class LeadBroadcastGatewayTest extends TestCase
                     ],
                 ],
             ], 200),
+            'https://template.example.test/api/promo-image*' => Http::response($fakePng, 200, ['Content-Type' => 'image/png']),
             'https://template.example.test/promo-bg-new.jpg' => Http::response($fakeJpg, 200, ['Content-Type' => 'image/jpeg']),
             'https://template.example.test/promo-logo.png' => Http::response($fakePng, 200, ['Content-Type' => 'image/png']),
             'https://template.example.test/promo-stok.png' => Http::response($fakePng, 200, ['Content-Type' => 'image/png']),
@@ -736,6 +739,7 @@ class LeadBroadcastGatewayTest extends TestCase
                     'harga_promo' => '9.299.000',
                     'has_price_diff' => false,
                     'promo_text' => 'TWS TM senilai 199.000 • SPEAKER TM senilai 399.000',
+                    'is_ready_poster' => true,
                 ],
                 [
                     'base_name' => 'VIVO V80 LITE',
@@ -744,9 +748,25 @@ class LeadBroadcastGatewayTest extends TestCase
                     'harga_promo' => '6.899.000',
                     'has_price_diff' => true,
                     'promo_text' => '',
+                    'is_ready_poster' => false,
                 ],
             ],
         ]);
+
+        $promoProxyUrl = (string) $res->json('products.0.proxy_photo_url');
+        $this->assertStringContainsString('promo-image', $promoProxyUrl);
+        $this->actingAs($user)->get($promoProxyUrl)->assertOk();
+
+        // Broadcast dengan promoImageUrl tersimpan menjadi BroadcastMedia lokal yang valid
+        $initRes = $this->actingAs($user)->postJson(route('broadcasts.init_batch'), [
+            'title' => 'HUAWEI MATEPAD 12X',
+            'message' => 'Promo HUAWEI MATEPAD 12X siap kirim',
+            'prediction_ids' => [$prediction->id],
+            'image_url' => $promoProxyUrl,
+            'redirect_to' => 'leads.index',
+        ]);
+        $initRes->assertOk()->assertJson(['success' => true]);
+        $this->assertStringContainsString('/media/broadcasts/', (string) $initRes->json('image_url'));
 
         $this->assertStringContainsString('*Rp 9.299.000*', (string) $res->json('products.0.formatted_caption'));
         $this->assertStringContainsString('TWS TM senilai 199.000 • SPEAKER TM senilai 399.000', (string) $res->json('products.0.formatted_caption'));

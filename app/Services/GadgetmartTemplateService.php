@@ -247,7 +247,7 @@ class GadgetmartTemplateService
         }
 
         $fingerprint = (string) ($manifest['fingerprint'] ?? 'default');
-        $cacheKey = 'gadgetmart_template_brand_v5_' . $fingerprint . '_' . $normalizedBrand;
+        $cacheKey = 'gadgetmart_template_brand_v6_' . $fingerprint . '_' . $normalizedBrand;
         if ($refresh) {
             Cache::forget($cacheKey);
         }
@@ -308,7 +308,8 @@ class GadgetmartTemplateService
             $hadStructuredFields = trim((string) ($item['hargaNormalStr'] ?? '')) !== ''
                 || trim((string) ($item['hargaPromoStr'] ?? '')) !== ''
                 || trim((string) ($item['teksPromo'] ?? '')) !== ''
-                || trim((string) ($item['photoUrl'] ?? '')) !== '';
+                || trim((string) ($item['photoUrl'] ?? '')) !== ''
+                || trim((string) ($item['promoImageUrl'] ?? '')) !== '';
 
             $parsedFromCaption = $this->parseProductDetailsFromCaption($caption);
             $mergedItem = $item;
@@ -337,7 +338,8 @@ class GadgetmartTemplateService
                 $hasRawFallbackCount++;
             }
 
-            $photoPath = $this->sanitizePhotoPath((string) ($mergedItem['photoUrl'] ?? ''));
+            $promoPosterPath = $this->sanitizePhotoPath((string) ($mergedItem['promoImageUrl'] ?? ''));
+            $photoPath = $promoPosterPath ?? $this->sanitizePhotoPath((string) ($mergedItem['photoUrl'] ?? ''));
             $displayName = $name !== '' ? $name : 'Produk';
             [$baseName, $variantLabel] = $this->splitProductBaseAndVariant($displayName);
             $products[] = [
@@ -351,6 +353,7 @@ class GadgetmartTemplateService
                 'caption' => $caption,
                 'formatted_caption' => $this->formatBroadcastCaptionFromProduct($mergedItem),
                 'photo_path' => $photoPath,
+                'is_ready_poster' => $promoPosterPath !== null,
                 'proxy_photo_url' => $photoPath !== null
                     ? $this->proxyPhotoRoute($photoPath)
                     : null,
@@ -501,7 +504,7 @@ class GadgetmartTemplateService
 
         $query = [];
         parse_str((string) parse_url($safePath, PHP_URL_QUERY), $query);
-        $rawKey = (string) ($query['key'] ?? 'template-product');
+        $rawKey = (string) ($query['product'] ?? $query['key'] ?? 'template-product');
         $slug = preg_replace('/[^a-zA-Z0-9_-]+/', '-', $rawKey) ?: 'template-product';
 
         return [
@@ -532,7 +535,11 @@ class GadgetmartTemplateService
             $trimmed = $path . ($q !== '' ? '?' . $q : '');
         }
 
-        if (! str_starts_with($trimmed, '/api/photo-file?') && ! $this->isAllowedStaticPosterAsset($trimmed)) {
+        if (
+            ! str_starts_with($trimmed, '/api/photo-file?')
+            && ! str_starts_with($trimmed, '/api/promo-image?')
+            && ! $this->isAllowedStaticPosterAsset($trimmed)
+        ) {
             return null;
         }
 

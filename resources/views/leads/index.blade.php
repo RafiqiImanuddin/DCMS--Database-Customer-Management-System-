@@ -1231,6 +1231,16 @@ async function applyLeadFeedProduct() {
 
     if (includeImage && (product.proxy_photo_url || cachedLeadFeedPromoBgUrl)) {
         const prevStatus = statusEl ? statusEl.textContent : '';
+        if (product.is_ready_poster && product.proxy_photo_url) {
+            if (statusEl) statusEl.textContent = `Memuat poster promo ${product.name}...`;
+            const readyImg = await loadSameOriginImage(product.proxy_photo_url);
+            if (readyImg) {
+                setLeadRemoteImage(product.proxy_photo_url, `Poster Resmi Web Template: ${product.name}`);
+                if (statusEl) statusEl.textContent = prevStatus || `Poster ${product.name} siap`;
+                return;
+            }
+        }
+
         if (statusEl) statusEl.textContent = `Membuat poster promo ${product.name}...`;
         const poster = await generateTemplatePromoPoster(product);
         if (poster) {
