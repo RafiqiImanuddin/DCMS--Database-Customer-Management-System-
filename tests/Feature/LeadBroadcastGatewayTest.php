@@ -707,11 +707,13 @@ class LeadBroadcastGatewayTest extends TestCase
                         'namaProduk' => 'HUAWEI MATEPAD 12X 12/256GB',
                         'caption' => "Untuk harga HUAWEI MATEPAD 12X 12/256GB ada di 9.299.000, garansi resmi indonesia.\n\nspesial keep dengan mimin (khusus cash dan debit) akan mendapatkan hadiah berikut:\nTWS TM senilai 199.000\nSPEAKER TM senilai 399.000.\n\npromonya untuk 2 orang pertama/hari kak",
                         'promoImageUrl' => '/api/promo-image?brand=huawei&product=HUAWEI+MATEPAD+12X+12%2F256GB',
+                        'periode' => '1 - 31 DESEMBER 2026',
                     ],
                     [
                         'raw' => ['PRODUCT_NAME' => 'VIVO V80 LITE 6/128GB'],
                         'namaProduk' => 'VIVO V80 LITE 6/128GB',
                         'caption' => "Untuk harga VIVO V80 LITE 6/128GB dari harga 7.299.000 jadi 6.899.000, garansi resmi indonesia.\n\nnote: harga dan promo dapat berubah sewaktu-waktu ya kak",
+                        'periode' => '01-15 DES',
                     ],
                 ],
             ], 200),
@@ -739,6 +741,7 @@ class LeadBroadcastGatewayTest extends TestCase
                     'harga_promo' => '9.299.000',
                     'has_price_diff' => false,
                     'promo_text' => 'TWS TM senilai 199.000 • SPEAKER TM senilai 399.000',
+                    'promo_period' => '1 - 31 DESEMBER 2026',
                     'is_ready_poster' => true,
                 ],
                 [
@@ -748,6 +751,7 @@ class LeadBroadcastGatewayTest extends TestCase
                     'harga_promo' => '6.899.000',
                     'has_price_diff' => true,
                     'promo_text' => '',
+                    'promo_period' => '01-15 DES',
                     'is_ready_poster' => false,
                 ],
             ],
@@ -770,7 +774,9 @@ class LeadBroadcastGatewayTest extends TestCase
 
         $this->assertStringContainsString('*Rp 9.299.000*', (string) $res->json('products.0.formatted_caption'));
         $this->assertStringContainsString('TWS TM senilai 199.000 • SPEAKER TM senilai 399.000', (string) $res->json('products.0.formatted_caption'));
+        $this->assertStringContainsString('🗓️ Periode Promo: *1 - 31 DESEMBER 2026*', (string) $res->json('products.0.formatted_caption'));
         $this->assertStringContainsString('~Rp 7.299.000~ ➜ *Rp 6.899.000*', (string) $res->json('products.1.formatted_caption'));
+        $this->assertStringContainsString('🗓️ Periode Promo: *01-15 DES*', (string) $res->json('products.1.formatted_caption'));
 
         foreach (['bg_new', 'logo', 'stok', 'header'] as $assetKey) {
             $assetUrl = (string) $res->json("poster_assets.{$assetKey}");

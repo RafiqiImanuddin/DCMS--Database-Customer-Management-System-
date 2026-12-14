@@ -247,7 +247,7 @@ class GadgetmartTemplateService
         }
 
         $fingerprint = (string) ($manifest['fingerprint'] ?? 'default');
-        $cacheKey = 'gadgetmart_template_brand_v6_' . $fingerprint . '_' . $normalizedBrand;
+        $cacheKey = 'gadgetmart_template_brand_v7_' . $fingerprint . '_' . $normalizedBrand;
         if ($refresh) {
             Cache::forget($cacheKey);
         }
@@ -340,6 +340,10 @@ class GadgetmartTemplateService
 
             $promoPosterPath = $this->sanitizePhotoPath((string) ($mergedItem['promoImageUrl'] ?? ''));
             $photoPath = $promoPosterPath ?? $this->sanitizePhotoPath((string) ($mergedItem['photoUrl'] ?? ''));
+            $promoPeriod = $this->extractPromoPeriod($mergedItem);
+            if ($promoPeriod !== '') {
+                $mergedItem['periode'] = $promoPeriod;
+            }
             $displayName = $name !== '' ? $name : 'Produk';
             [$baseName, $variantLabel] = $this->splitProductBaseAndVariant($displayName);
             $products[] = [
@@ -350,6 +354,7 @@ class GadgetmartTemplateService
                 'harga_promo' => trim((string) ($mergedItem['hargaPromoStr'] ?? '')),
                 'has_price_diff' => ! empty($mergedItem['hasPriceDiff']),
                 'promo_text' => trim((string) ($mergedItem['teksPromo'] ?? '')),
+                'promo_period' => $promoPeriod,
                 'caption' => $caption,
                 'formatted_caption' => $this->formatBroadcastCaptionFromProduct($mergedItem),
                 'photo_path' => $photoPath,
@@ -404,11 +409,17 @@ class GadgetmartTemplateService
         $hargaNormal = ltrim(trim((string) ($item['hargaNormalStr'] ?? '')), 'Rp ');
         $hargaPromo = ltrim(trim((string) ($item['hargaPromoStr'] ?? '')), 'Rp ');
         $promoText = trim((string) ($item['teksPromo'] ?? ''));
+        $promoPeriod = $this->extractPromoPeriod($item);
 
         // Jika Worker mengubah format total sehingga harga dan bonus tidak terdeteksi sama sekali,
         // tetap teruskan caption asli Worker agar tidak kehilangan informasi promo.
         if ($hargaNormal === '' && $hargaPromo === '' && $promoText === '' && $rawCaption !== '') {
-            return $this->formatBroadcastCaption($rawCaption);
+            $fallbackText = $rawCaption;
+            if ($promoPeriod !== '' && stripos($fallbackText, $promoPeriod) === false) {
+                $fallbackText .= "\n\n🗓️ Periode Promo: *{$promoPeriod}*";
+            }
+
+            return $this->formatBroadcastCaption($fallbackText);
         }
 
         $details = ["🔥 *{$name}*"];
@@ -427,6 +438,10 @@ class GadgetmartTemplateService
             $details[] = '⏳ Kuota terbatas *2 orang pertama/hari* (khusus Cash/Debit)';
         } else {
             $details[] = '✅ Unit ready & Garansi Resmi!';
+        }
+
+        if ($promoPeriod !== '') {
+            $details[] = "🗓️ Periode Promo: *{$promoPeriod}*";
         }
 
         $body = "Lagi incar gadget baru? Ada penawaran spesial nih buat kaka 👇\n\n"
@@ -729,6 +744,33 @@ class GadgetmartTemplateService
     private function proxyPhotoRoute(string $path): string
     {
         return route('broadcasts.template_feed.photo', ['path' => $path], false);
+    }
+
+    /**
+     * Extract clean promo period string (e.g. "01-31 DES", "14 - 17 DESEMBER 2026") from Worker payload.
+     *
+     * @param  array<string, mixed>  $item
+     */
+    private function extractPromoPeriod(array $item): string
+    {
+        $candidates = [
+            $item['periode'] ?? null,
+            $item['promoPeriod'] ?? null,
+            $item['pmNotes']['periode'] ?? null,
+            $item['raw']['PERIODE'] ?? null,
+            $item['raw']['periode'] ?? null,
+        ];
+
+        foreach ($candidates as $candidate) {
+            $clean = trim((string) $candidate);
+            if ($clean === '' || in_array(strtolower($clean), ['0', '-', '--', 'null', 'none', 'n/a', 'na'], true)) {
+                continue;
+            }
+
+            return $clean;
+        }
+
+        return '';
     }
 
     /**

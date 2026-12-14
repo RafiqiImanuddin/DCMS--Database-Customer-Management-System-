@@ -752,16 +752,19 @@ async function loadLeadFeedProducts(brand, forceRefresh = false) {
 
         productSelect.innerHTML = cachedLeadFeedProducts.map((p, idx) => {
             const priceLabel = p.harga_promo || p.harga_normal || '';
+            const periodTag = p.promo_period ? ` · Periode ${p.promo_period}` : '';
             const imgTag = p.proxy_photo_url ? ' [Poster]' : '';
-            const label = priceLabel ? `${p.name} (${priceLabel})${imgTag}` : `${p.name}${imgTag}`;
+            const label = priceLabel ? `${p.name} (${priceLabel}${periodTag})${imgTag}` : `${p.name}${periodTag ? ' (' + p.promo_period + ')' : ''}${imgTag}`;
             return `<option value="${idx}">${label}</option>`;
         }).join('');
         productSelect.disabled = false;
         if (applyBtn) applyBtn.disabled = false;
         if (statusEl) {
+            const samplePeriod = cachedLeadFeedProducts.find(p => p.promo_period)?.promo_period || '';
+            const periodSuffix = samplePeriod ? ` · Periode: ${samplePeriod}` : '';
             statusEl.textContent = data.schema_warning
-                ? `${cachedLeadFeedProducts.length} produk (${data.source_label || brand}) • ${data.schema_warning}`
-                : `${cachedLeadFeedProducts.length} produk (${data.source_label || brand})`;
+                ? `${cachedLeadFeedProducts.length} produk (${data.source_label || brand})${periodSuffix} • ${data.schema_warning}`
+                : `${cachedLeadFeedProducts.length} produk (${data.source_label || brand})${periodSuffix}`;
             statusEl.className = data.schema_warning
                 ? 'text-[10px] font-semibold text-amber-700'
                 : 'text-[10px] font-medium text-indigo-700';
@@ -934,6 +937,7 @@ async function generateTemplatePromoPoster(product) {
 
     const baseName = product.base_name || product.name || 'PRODUK GADGETMART';
     const variantLabel = product.variant_label || '';
+    const promoPeriod = String(product.promo_period || '').trim();
     const cardW = 860;
     const innerPad = 36;
     const cardHeaderFont = 30;
@@ -1073,7 +1077,8 @@ async function generateTemplatePromoPoster(product) {
         const oldPriceBlockH = oldPriceStr ? (28 + 10) : 0;
         const priceBlockH = cleanPrice ? (62 + (hasPromo ? 28 : 0)) : 0;
         const bonusBoxH = hasPromo ? (82 + giftLines.length * 30) : 0;
-        const innerContentH = pillBlockH + oldPriceBlockH + priceBlockH + bonusBoxH;
+        const periodBlockH = promoPeriod ? 34 : 0;
+        const innerContentH = pillBlockH + oldPriceBlockH + priceBlockH + bonusBoxH + periodBlockH;
 
         const cardH = Math.max(380, Math.min(availH - 16, cardHeaderH + innerContentH + 72));
         const cardX = Math.round((W - cardW) / 2);
@@ -1151,6 +1156,15 @@ async function generateTemplatePromoPoster(product) {
                 ctx.fillText(line, bodyCenterX, gy);
                 gy += 30;
             });
+            y += boxH;
+        }
+
+        if (promoPeriod) {
+            const periodY = hasPromo ? (y + 18) : (y + 10);
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#475569';
+            ctx.font = `700 18px ${PROMO_FONT}`;
+            ctx.fillText(`🗓️ Periode Promo: ${promoPeriod}`, bodyCenterX, periodY);
         }
 
         ctx.restore();
