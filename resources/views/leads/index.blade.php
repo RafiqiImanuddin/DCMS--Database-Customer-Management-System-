@@ -258,8 +258,8 @@
                     <!-- Sent WhatsApp Message Bubble -->
                     <div class="self-end max-w-[92%] rounded-2xl rounded-tr-xs bg-[#d9fdd3] text-slate-900 shadow-sm border border-emerald-200/50 p-2.5 text-xs transition-all">
                         <!-- Attached Image Preview in Bubble -->
-                        <div id="live-bubble-image-container" class="hidden mb-2 overflow-hidden rounded-xl bg-slate-900 border border-emerald-300/40">
-                            <img id="live-bubble-image" src="#" alt="Lampiran Flyer" class="max-h-56 w-full object-contain mx-auto">
+                        <div id="live-bubble-image-container" class="hidden mb-2 overflow-hidden rounded-xl bg-white/40 border border-emerald-300/50 flex justify-center">
+                            <img id="live-bubble-image" src="#" alt="Lampiran Flyer" class="max-h-72 w-auto max-w-full object-contain rounded-lg mx-auto">
                         </div>
 
                         <!-- Dynamic Text Preview with Placeholder Replacements -->
@@ -867,9 +867,9 @@ async function generateTemplatePromoPoster(product) {
     }
 
     if (logoImg) {
-        const logoW = 170;
+        const logoW = 190;
         const logoH = Math.round(logoW * (logoImg.naturalHeight / logoImg.naturalWidth));
-        ctx.drawImage(logoImg, 36, 26, logoW, logoH);
+        ctx.drawImage(logoImg, 36, 22, logoW, logoH);
     } else {
         ctx.fillStyle = '#ffffff';
         ctx.font = `800 34px ${PROMO_FONT}`;
@@ -877,9 +877,9 @@ async function generateTemplatePromoPoster(product) {
     }
 
     if (stokImg) {
-        const stokW = 185;
+        const stokW = 210;
         const stokH = Math.round(stokW * (stokImg.naturalHeight / stokImg.naturalWidth));
-        ctx.drawImage(stokImg, W - stokW - 32, 22, stokW, stokH);
+        ctx.drawImage(stokImg, W - stokW - 34, 24, stokW, stokH);
     } else {
         const badgeText = 'STOK TERBATAS';
         ctx.font = `800 15px ${PROMO_FONT}`;
@@ -906,16 +906,16 @@ async function generateTemplatePromoPoster(product) {
         ctx.textBaseline = 'alphabetic';
     }
 
-    // Header promo terbaru (/promo-header.png atau fallback teks)
+    // Header promo terbaru (/promo-header.png proporsional & bebas tabrakan dengan logo/stok)
     const promoText = String(product.promo_text || '').trim();
     const hasPromo = promoText !== '' && !['0', '-', 'null', 'none', 'tidak ada'].includes(promoText.toLowerCase());
-    let contentTop = 176;
+    let contentTop = 180;
     if (headerImg) {
-        const hw = 440;
+        const hw = 580;
         const hh = Math.round(hw * (headerImg.naturalHeight / headerImg.naturalWidth));
-        const hy = 82;
+        const hy = 104;
         ctx.drawImage(headerImg, Math.round((W - hw) / 2), hy, hw, hh);
-        contentTop = hy + hh + 12;
+        contentTop = hy + hh + 14;
     } else {
         ctx.textAlign = 'center';
         ctx.fillStyle = '#ffffff';
@@ -1061,25 +1061,27 @@ async function generateTemplatePromoPoster(product) {
             });
         }
     } else {
-        // Layout kartu penuh & simetris saat API read-only hanya mengirim metadata teks
+        // Layout kartu penuh & simetris saat API read-only hanya mengirim metadata teks (textBaseline = 'top' agar 100% bebas tumpang tindih)
         const giftBoxW = cardW - innerPad * 2 - 48;
         let giftLines = [];
         if (hasPromo) {
-            ctx.font = `700 20px ${PROMO_FONT}`;
+            ctx.font = `700 21px ${PROMO_FONT}`;
             giftLines = wrapPosterText(ctx, promoText, giftBoxW);
         }
 
-        let innerContentH = (variantLabel ? 46 : 0) + (cleanPrice ? 66 : 0) + (oldPriceStr ? 34 : 0);
-        if (hasPromo) {
-            innerContentH += 24 + 54 + giftLines.length * 28;
-        }
-        const cardH = Math.max(410, Math.min(availH - 20, cardHeaderH + innerContentH + 88));
+        const pillBlockH = variantLabel ? (44 + 24) : 0;
+        const oldPriceBlockH = oldPriceStr ? (28 + 10) : 0;
+        const priceBlockH = cleanPrice ? (62 + (hasPromo ? 28 : 0)) : 0;
+        const bonusBoxH = hasPromo ? (82 + giftLines.length * 30) : 0;
+        const innerContentH = pillBlockH + oldPriceBlockH + priceBlockH + bonusBoxH;
+
+        const cardH = Math.max(380, Math.min(availH - 16, cardHeaderH + innerContentH + 72));
         const cardX = Math.round((W - cardW) / 2);
         const cardY = Math.round(contentTop + (availH - cardH) / 2);
 
         ctx.save();
-        ctx.shadowColor = 'rgba(37, 99, 235, 0.22)';
-        ctx.shadowBlur = 24;
+        ctx.shadowColor = 'rgba(37, 99, 235, 0.24)';
+        ctx.shadowBlur = 26;
         ctx.shadowOffsetY = 8;
         ctx.fillStyle = '#ffffff';
         drawPosterRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
@@ -1089,21 +1091,23 @@ async function generateTemplatePromoPoster(product) {
         drawYellowHeader(cardX, cardY, 24);
 
         const bodyCenterX = cardX + cardW / 2;
-        let y = cardY + cardHeaderH + Math.max(36, (cardH - cardHeaderH - innerContentH) / 2);
+        let y = cardY + cardHeaderH + Math.max(32, (cardH - cardHeaderH - innerContentH) / 2);
+
+        ctx.save();
+        ctx.textBaseline = 'top';
 
         if (variantLabel) {
             ctx.font = `800 22px ${PROMO_FONT}`;
-            const pillW = Math.max(150, ctx.measureText(variantLabel).width + 44);
-            ctx.fillStyle = '#111111';
-            drawPosterRoundedRect(ctx, bodyCenterX - pillW / 2, y, pillW, 40, 10);
+            const pillW = Math.max(150, ctx.measureText(variantLabel).width + 48);
+            ctx.fillStyle = '#0f172a';
+            drawPosterRoundedRect(ctx, bodyCenterX - pillW / 2, y, pillW, 44, 12);
             ctx.fill();
             ctx.fillStyle = '#ffffff';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(variantLabel, bodyCenterX, y + 20);
-            ctx.textBaseline = 'alphabetic';
-            ctx.textAlign = 'left';
-            y += 58;
+            ctx.fillText(variantLabel, bodyCenterX, y + 22);
+            ctx.textBaseline = 'top';
+            y += 44 + 24;
         }
 
         if (cleanPrice) {
@@ -1113,23 +1117,22 @@ async function generateTemplatePromoPoster(product) {
                 ctx.font = `600 22px ${PROMO_FONT}`;
                 const oldW = ctx.measureText(oldPriceStr).width;
                 ctx.fillText(oldPriceStr, bodyCenterX, y);
-                ctx.fillRect(bodyCenterX - oldW / 2, y - 7, oldW, 2.5);
-                y += 42;
+                ctx.fillRect(bodyCenterX - oldW / 2, y + 12, oldW, 2.5);
+                y += 28 + 10;
             }
 
             ctx.fillStyle = '#0f172a';
-            ctx.font = `800 54px ${PROMO_FONT}`;
+            ctx.font = `800 58px ${PROMO_FONT}`;
             ctx.fillText(cleanPrice, bodyCenterX, y);
-            ctx.textAlign = 'left';
-            y += 38;
+            y += 62 + (hasPromo ? 28 : 0);
         }
 
         if (hasPromo) {
             const boxX = cardX + innerPad;
             const boxW = cardW - innerPad * 2;
-            const boxH = 54 + giftLines.length * 28;
+            const boxH = bonusBoxH;
 
-            ctx.fillStyle = '#fef3c7';
+            ctx.fillStyle = '#fffbeb';
             drawPosterRoundedRect(ctx, boxX, y, boxW, boxH, 16);
             ctx.fill();
             ctx.strokeStyle = '#f59e0b';
@@ -1138,18 +1141,19 @@ async function generateTemplatePromoPoster(product) {
 
             ctx.textAlign = 'center';
             ctx.fillStyle = '#b45309';
-            ctx.font = `800 17px ${PROMO_FONT}`;
-            ctx.fillText('🎁 BONUS SPESIAL KEEP CASH & DEBIT', bodyCenterX, y + 30);
+            ctx.font = `800 18px ${PROMO_FONT}`;
+            ctx.fillText('🎁 BONUS SPESIAL KEEP CASH & DEBIT', bodyCenterX, y + 22);
 
             ctx.fillStyle = '#1f2937';
-            ctx.font = `700 20px ${PROMO_FONT}`;
-            let gy = y + 60;
+            ctx.font = `700 21px ${PROMO_FONT}`;
+            let gy = y + 58;
             giftLines.forEach((line) => {
                 ctx.fillText(line, bodyCenterX, gy);
-                gy += 28;
+                gy += 30;
             });
-            ctx.textAlign = 'left';
         }
+
+        ctx.restore();
     }
 
     // Footer putih bawah
