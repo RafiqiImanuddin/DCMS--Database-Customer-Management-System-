@@ -112,6 +112,7 @@ function getOrCreateSession(rawKey) {
       connectedUser: null,
       isSessionRestoredFromDCMS: false,
       lastSessionPushedAt: null,
+      lastSessionPushedMs: null,
       pushSessionTimeout: null,
       isPushingSession: false,
       isStartingSocket: false,
@@ -364,6 +365,10 @@ function getMessageText(message) {
  * Memulihkan sesi auth Baileys dari database DCMS saat bot boot di Render.com.
  * Ini memastikan bot tidak perlu scan QR ulang setiap kali Render rebuild/redeploy container.
  */
+async function yieldToEventLoop() {
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
 async function pullSessionFromDCMS(ctx) {
   try {
     logger.info(`[Auto-Save:${ctx.key}] Memeriksa cadangan sesi di database DCMS (${ctx.dcmsSessionEndpoint})...`);
@@ -371,7 +376,7 @@ async function pullSessionFromDCMS(ctx) {
       headers: {
         'X-Api-Key': DCMS_API_KEY
       },
-      timeout: 10000
+      timeout: 25000
     });
 
     if (res.data && res.data.success && res.data.exists && res.data.session) {
@@ -379,18 +384,21 @@ async function pullSessionFromDCMS(ctx) {
       const fileNames = Object.keys(sessionFiles);
 
       if (fileNames.length > 0 && sessionFiles['creds.json']) {
-        if (!fs.existsSync(ctx.authDir)) {
-          fs.mkdirSync(ctx.authDir, { recursive: true });
-        }
+        await fs.promises.mkdir(ctx.authDir, { recursive: true });
 
-        for (const fileName of fileNames) {
-          const content = sessionFiles[fileName];
+        for (let i = 0; i < fileNames.length; i++) {
+          const fileName = path.basename(fileNames[i]);
+          const content = sessionFiles[fileNames[i]];
           if (typeof content === 'string') {
-            fs.writeFileSync(path.join(ctx.authDir, fileName), content, 'utf8');
+            await fs.promises.writeFile(path.join(ctx.authDir, fileName), content, 'utf8');
+          }
+          if ((i + 1) % 100 === 0) {
+            await yieldToEventLoop();
           }
         }
 
         ctx.isSessionRestoredFromDCMS = true;
+        ctx.lastSessionPushedMs = Date.now();
         logger.info(`[Auto-Save:${ctx.key}] ✅ Berhasil memulihkan ${fileNames.length} file sesi dari DCMS!`);
         return true;
       }
@@ -402,13 +410,21 @@ async function pullSessionFromDCMS(ctx) {
   return false;
 }
 
+const SESSION_PUSH_MIN_INTERVAL_MS = 45000;
+
 /**
- * Menyimpan snapshot seluruh file auth Baileys per sesi ke database DCMS secara berkala.
+ * Menyimpan snapshot seluruh file auth Baileys per sesi ke database DCMS secara berkala tanpa memblokir event loop.
  */
 function schedulePushSessionToDCMS(ctx) {
   if (ctx.pushSessionTimeout) {
     clearTimeout(ctx.pushSessionTimeout);
   }
+
+  const nowMs = Date.now();
+  const elapsedMs = ctx.lastSessionPushedMs ? (nowMs - ctx.lastSessionPushedMs) : SESSION_PUSH_MIN_INTERVAL_MS;
+  const delayMs = elapsedMs < SESSION_PUSH_MIN_INTERVAL_MS
+    ? Math.max(2500, SESSION_PUSH_MIN_INTERVAL_MS - elapsedMs)
+    : 2500;
 
   ctx.pushSessionTimeout = setTimeout(async () => {
     if (ctx.isPushingSession || ctx.isDestroyed) return;
@@ -419,13 +435,17 @@ function schedulePushSessionToDCMS(ctx) {
       const credsPath = path.join(ctx.authDir, 'creds.json');
       if (!fs.existsSync(credsPath)) return;
 
-      const files = fs.readdirSync(ctx.authDir);
+      const files = await fs.promises.readdir(ctx.authDir);
       const sessionPayload = {};
 
-      for (const file of files) {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
         if (file.endsWith('.json')) {
           const filePath = path.join(ctx.authDir, file);
-          sessionPayload[file] = fs.readFileSync(filePath, 'utf8');
+          sessionPayload[file] = await fs.promises.readFile(filePath, 'utf8');
+        }
+        if ((i + 1) % 100 === 0) {
+          await yieldToEventLoop();
         }
       }
 
@@ -438,11 +458,13 @@ function schedulePushSessionToDCMS(ctx) {
           'X-Api-Key': DCMS_API_KEY,
           'Content-Type': 'application/json'
         },
-        timeout: 15000,
-        maxContentLength: 50 * 1024 * 1024
+        timeout: 25000,
+        maxContentLength: 50 * 1024 * 1024,
+        maxBodyLength: 50 * 1024 * 1024
       });
 
       if (res.data && res.data.success) {
+        ctx.lastSessionPushedMs = Date.now();
         ctx.lastSessionPushedAt = new Date().toISOString();
         logger.info(`[Auto-Save:${ctx.key}] ☁️ Sesi auth WhatsApp dicadangkan ke DCMS (${res.data.count} file).`);
       }
@@ -451,7 +473,7 @@ function schedulePushSessionToDCMS(ctx) {
     } finally {
       ctx.isPushingSession = false;
     }
-  }, 2500);
+  }, delayMs);
 }
 
 /**
@@ -655,7 +677,7 @@ async function startBaileysSocket(ctx) {
       } else if (!ctx.isDestroyed) {
         const delayMs = statusCode === DisconnectReason.restartRequired || statusCode === 515
           ? 1500
-          : (statusCode === 405 ? 10000 : 5000);
+          : (statusCode === 440 ? 15000 : (statusCode === 405 ? 10000 : 5000));
         logger.info(`[${ctx.key}] Reconnect dalam ${delayMs / 1000} detik...`);
         if (!ctx.reconnectTimer) {
           ctx.reconnectTimer = setTimeout(() => {
@@ -2263,9 +2285,11 @@ async function bootExtraSessionsFromDCMS() {
   }
 }
 
-// Start Server
-app.listen(PORT, () => {
-  logger.info(`🌐 Web Dashboard aktif di port ${PORT} (Primary SESSION_KEY=${SESSION_KEY})`);
-  startBaileysSocket(getDefaultSession()).catch(err => logger.error('Gagal inisialisasi Baileys:', err));
-  setTimeout(bootExtraSessionsFromDCMS, 1500);
+// Start Server — bind 0.0.0.0 lebih dulu dan beri jeda singkat agar Render port scan lolos sebelum boot socket & restore 10rb+ file sesi
+app.listen(PORT, '0.0.0.0', () => {
+  logger.info(`🌐 Web Dashboard aktif di 0.0.0.0:${PORT} (Primary SESSION_KEY=${SESSION_KEY})`);
+  setTimeout(() => {
+    startBaileysSocket(getDefaultSession()).catch(err => logger.error('Gagal inisialisasi Baileys:', err));
+    setTimeout(bootExtraSessionsFromDCMS, 1500);
+  }, 2000);
 });
