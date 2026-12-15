@@ -78,8 +78,11 @@ class GoogleSheetKeepSyncService
         $coords = $this->extractSpreadsheetCoordinates($rawUrl);
         $exportUrl = "https://docs.google.com/spreadsheets/d/{$coords['spreadsheet_id']}/export?format=csv&gid={$coords['gid']}";
 
+        $httpTimeoutSeconds = $trigger === 'auto_cron' ? 18 : 60;
+
         try {
-            $response = Http::timeout(60)
+            $response = Http::connectTimeout(8)
+                ->timeout($httpTimeoutSeconds)
                 ->withoutVerifying()
                 ->withHeaders(['User-Agent' => 'DCMS-GoogleSheet-Sync/1.0'])
                 ->get($exportUrl);

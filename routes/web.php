@@ -417,7 +417,7 @@ Route::get('/system/cron-run', function (\Illuminate\Http\Request $request) {
             \Illuminate\Support\Facades\Log::warning('Scheduled Google Sheet Keep sync error: ' . $sheetErr->getMessage());
         }
 
-        $limit = max(1, min(20, (int) $request->query('limit', 5)));
+        $limit = max(1, min(20, (int) $request->query('limit', 3)));
         \Illuminate\Support\Facades\Artisan::call('keep:send-auto-fu-h1', [
             '--limit' => $limit,
         ]);

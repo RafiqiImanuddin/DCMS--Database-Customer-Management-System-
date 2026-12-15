@@ -2184,7 +2184,7 @@ async function triggerDcmsAutoFuCron() {
     let res;
     try {
       res = await axios.get(targetUrl, { 
-        timeout: 40000,
+        timeout: 90000,
         headers: { 'Accept': 'application/json, text/html' }
       });
     } catch (primaryErr) {
