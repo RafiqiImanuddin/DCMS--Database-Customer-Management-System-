@@ -102,7 +102,10 @@ class CrmFollowUpService
 
         $last9 = substr($digits, -9);
         $cleanSnippet = trim((string) preg_replace('/\s+/', ' ', $snippet));
-        $limitedSnippet = $cleanSnippet !== '' ? Str::limit($cleanSnippet, 250) : null;
+        if ($cleanSnippet === '') {
+            return 0;
+        }
+        $limitedSnippet = Str::limit($cleanSnippet, 250);
 
         $tickets = CrmFollowUp::query()
             ->where(function ($q) use ($digits, $last9): void {

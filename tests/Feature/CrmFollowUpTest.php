@@ -332,4 +332,65 @@ class CrmFollowUpTest extends TestCase
             ->assertSee('1 Closing WIN')
             ->assertSee('25%');
     }
+
+    public function test_empty_protocol_webhook_does_not_mark_responded_and_migration_resets_phantom_rows(): void
+    {
+        $ticket = CrmFollowUp::create([
+            'customer_name' => 'VENCI',
+            'phone_number' => '6282139710938',
+            'kode_sosmed_norm' => 'SOSMED 17',
+            'status' => 'NEW',
+        ]);
+
+        // 1. Panggilan langsung markCustomerReplied dengan snippet kosong wajib diabaikan
+        $ignoredCount = app(CrmFollowUpService::class)->markCustomerReplied('6282139710938', '   ');
+        $this->assertSame(0, $ignoredCount);
+        $this->assertSame('NEW', $ticket->fresh()->status);
+        $this->assertNull($ticket->fresh()->last_reply_at);
+
+        // 2. Webhook Baileys kosong / paket protokol tidak boleh menandai RESPONDED
+        $webhookRes = $this->postJson('/api/watzap-webhook', [
+            'event' => 'message',
+            'payload' => [
+                'id' => 'PROTO_MSG_' . uniqid(),
+                'from' => '6282139710938@s.whatsapp.net',
+                'to' => '6285181925304@s.whatsapp.net',
+                'fromMe' => false,
+                'body' => '',
+                'hasMedia' => false,
+            ],
+        ]);
+        $webhookRes->assertOk()->assertJsonPath('message', 'Protocol or empty message ignored');
+        $this->assertSame('NEW', $ticket->fresh()->status);
+        $this->assertNull($ticket->fresh()->last_reply_at);
+
+        // 3. Migration cleanup mengembalikan baris RESPONDED palsu (last_reply_at terisi tapi snippet kosong & feedback kosong) ke NEW,
+        // namun tetap menjaga baris RESPONDED asli yang memiliki last_reply_snippet
+        $phantomTicket = CrmFollowUp::create([
+            'customer_name' => 'Phantom Responded',
+            'phone_number' => '6282100001111',
+            'kode_sosmed_norm' => 'SOSMED 17',
+            'status' => 'RESPONDED',
+            'last_reply_at' => now()->subHours(16),
+            'last_reply_snippet' => null,
+        ]);
+
+        $realRespondedTicket = CrmFollowUp::create([
+            'customer_name' => 'Real Responded',
+            'phone_number' => '6282100002222',
+            'kode_sosmed_norm' => 'SOSMED 17',
+            'status' => 'RESPONDED',
+            'last_reply_at' => now()->subHours(2),
+            'last_reply_snippet' => 'Oke kak mau warna biru',
+        ]);
+
+        $migration = require database_path('migrations/2026_12_15_090000_reset_phantom_responded_crm_tickets.php');
+        $migration->up();
+
+        $this->assertSame('NEW', $phantomTicket->fresh()->status);
+        $this->assertNull($phantomTicket->fresh()->last_reply_at);
+
+        $this->assertSame('RESPONDED', $realRespondedTicket->fresh()->status);
+        $this->assertSame('Oke kak mau warna biru', $realRespondedTicket->fresh()->last_reply_snippet);
+    }
 }

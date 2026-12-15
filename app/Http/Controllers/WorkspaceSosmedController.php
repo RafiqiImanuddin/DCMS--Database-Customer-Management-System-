@@ -1504,10 +1504,20 @@ class WorkspaceSosmedController extends Controller
                 } else {
                     $mediaUrl = '/api/watzap-media?file=default/'.$messageId.'.jpeg';
                 }
-                $mediaType = 'image';
+                $mediaType = trim((string) ($p['mediaType'] ?? 'image')) ?: 'image';
                 if ($rawText === '') {
                     $rawText = '[Foto/Gambar]';
                 }
+            } elseif (! empty($p['mediaType'])) {
+                $mediaType = trim((string) $p['mediaType']);
+            }
+
+            // Abaikan paket protokol/enkripsi kosong (mis. senderKeyDistributionMessage) agar tidak tercatat sebagai balasan palsu
+            if ($rawText === '' && $mediaType === null) {
+                return response()->json([
+                    'status' => '200',
+                    'message' => 'Protocol or empty message ignored',
+                ]);
             }
 
             // Quoted Reply Extraction
@@ -1646,12 +1656,15 @@ class WorkspaceSosmedController extends Controller
                     }
                 } catch (\Throwable) {}
 
-                try {
-                    app(\App\Services\CrmFollowUpService::class)->markCustomerReplied(
-                        (string) $cleanPhone,
-                        (string) ($rawText ?: ($mediaType ? "[{$mediaType}]" : ''))
-                    );
-                } catch (\Throwable) {}
+                $replySnippet = trim((string) ($rawText ?: ($mediaType ? "[{$mediaType}]" : '')));
+                if ($replySnippet !== '') {
+                    try {
+                        app(\App\Services\CrmFollowUpService::class)->markCustomerReplied(
+                            (string) $cleanPhone,
+                            $replySnippet
+                        );
+                    } catch (\Throwable) {}
+                }
             }
 
             try {
