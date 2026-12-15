@@ -702,94 +702,6 @@ async function startBaileysSocket(ctx) {
   // sedangkan event Grup (Format Keep & reaksi jempol) hanya diproses sesi utama agar tidak duplikat.
   const canProcessKeepGroup = ENABLE_KEEP_LISTENER && ctx.key === SESSION_KEY;
 
-  // Ekstraksi konten DM personal yang valid — abaikan paket protokol/sinkronisasi enkripsi WhatsApp (senderKeyDistributionMessage, protocolMessage, dll)
-  const extractPersonalDmContent = (msg) => {
-    if (!msg || !msg.message || msg.messageStubType) return null;
-
-    let inner = msg.message;
-    for (let depth = 0; depth < 3; depth++) {
-      if (inner.ephemeralMessage?.message) {
-        inner = inner.ephemeralMessage.message;
-      } else if (inner.viewOnceMessage?.message) {
-        inner = inner.viewOnceMessage.message;
-      } else if (inner.viewOnceMessageV2?.message) {
-        inner = inner.viewOnceMessageV2.message;
-      } else if (inner.viewOnceMessageV2Extension?.message) {
-        inner = inner.viewOnceMessageV2Extension.message;
-      } else if (inner.documentWithCaptionMessage?.message) {
-        inner = inner.documentWithCaptionMessage.message;
-      } else {
-        break;
-      }
-    }
-
-    if (
-      inner.protocolMessage ||
-      inner.senderKeyDistributionMessage ||
-      inner.fastRatchetKeySenderKeyDistributionMessage ||
-      inner.reactionMessage ||
-      inner.encReactionMessage ||
-      inner.keepInChatMessage ||
-      inner.pinInChatMessage ||
-      inner.pollUpdateMessage ||
-      inner.messageHistoryBundle
-    ) {
-      return null;
-    }
-
-    const text = (
-      inner.conversation ||
-      inner.extendedTextMessage?.text ||
-      inner.imageMessage?.caption ||
-      inner.videoMessage?.caption ||
-      inner.documentMessage?.caption ||
-      inner.buttonsResponseMessage?.selectedDisplayText ||
-      inner.listResponseMessage?.title ||
-      inner.templateButtonReplyMessage?.selectedDisplayText ||
-      ''
-    ).trim();
-
-    let mediaType = null;
-    let fallbackTag = '';
-    if (inner.imageMessage) {
-      mediaType = 'image';
-      fallbackTag = '[Foto/Gambar]';
-    } else if (inner.documentMessage) {
-      mediaType = 'document';
-      fallbackTag = '[Dokumen]';
-    } else if (inner.videoMessage) {
-      mediaType = 'video';
-      fallbackTag = '[Video]';
-    } else if (inner.audioMessage) {
-      mediaType = 'audio';
-      fallbackTag = inner.audioMessage.ptt ? '[Voice Note]' : '[Audio]';
-    } else if (inner.stickerMessage) {
-      mediaType = 'sticker';
-      fallbackTag = '[Sticker]';
-    } else if (inner.locationMessage || inner.liveLocationMessage) {
-      mediaType = 'location';
-      fallbackTag = '[Lokasi]';
-    } else if (inner.contactMessage || inner.contactsArrayMessage) {
-      mediaType = 'contact';
-      fallbackTag = '[Kontak]';
-    }
-
-    if (!text && !mediaType) {
-      return null;
-    }
-
-    const contextInfo = inner.extendedTextMessage?.contextInfo ||
-      inner.imageMessage?.contextInfo ||
-      inner.videoMessage?.contextInfo ||
-      inner.documentMessage?.contextInfo;
-
-    return {
-      text: text || fallbackTag,
-      mediaType,
-      contextInfo,
-    };
-  };
-
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (!Array.isArray(messages)) return;
 
@@ -810,19 +722,17 @@ async function startBaileysSocket(ctx) {
       if (!remoteJid.endsWith('@g.us')) {
         const isFromMe = Boolean(msg.key.fromMe);
 
-        // Lewati history sync lama saat reconnect (append > 6 jam lalu) agar tidak dianggap balasan baru
-        const msgTsSec = Number(msg.messageTimestamp || 0);
-        if (type === 'append' && msgTsSec > 0 && (Math.floor(Date.now() / 1000) - msgTsSec) > 21600) {
-          continue;
-        }
+        const text = msg.message?.conversation ||
+          msg.message?.extendedTextMessage?.text ||
+          msg.message?.imageMessage?.caption ||
+          msg.message?.documentMessage?.caption || '';
 
-        const dmContent = extractPersonalDmContent(msg);
-        if (!dmContent) {
-          continue;
+        let mediaType = null;
+        if (msg.message?.imageMessage) {
+          mediaType = 'image';
+        } else if (msg.message?.documentMessage) {
+          mediaType = 'document';
         }
-
-        const text = dmContent.text;
-        const mediaType = dmContent.mediaType;
 
         // Berlangganan presence update agar menerima event 'sedang mengetik' dari kontak ini
         try {
@@ -848,7 +758,9 @@ async function startBaileysSocket(ctx) {
 
         // Ekstraksi Quoted Reply
         let replyTo = null;
-        const contextInfo = dmContent.contextInfo;
+        const contextInfo = msg.message?.extendedTextMessage?.contextInfo ||
+          msg.message?.imageMessage?.contextInfo ||
+          msg.message?.documentMessage?.contextInfo;
 
         if (contextInfo && contextInfo.quotedMessage) {
           const quotedBody = contextInfo.quotedMessage.conversation ||
@@ -1070,12 +982,8 @@ async function startBaileysSocket(ctx) {
         else if (statusNum === 3) statusStr = 'delivered';
         else if (statusNum === 4 || statusNum === 5) statusStr = 'read';
 
-        if (statusStr && fromMe && remoteJid && !remoteJid.endsWith('@g.us')) {
-          let cleanPhone = remoteJid.replace(/@.*$/, '').replace(/\D/g, '');
-          if (remoteJid.endsWith('@lid') || (cleanPhone.length > 13 && !cleanPhone.startsWith('628'))) {
-            const resolved = await resolveParticipantPhone(remoteJid, '', '');
-            if (resolved) cleanPhone = resolved;
-          }
+        if (statusStr && fromMe && remoteJid) {
+          const cleanPhone = remoteJid.replace(/@.*$/, '').replace(/\D/g, '');
           sendToDCMSInbox({
             event: 'message.status_update',
             action: 'MESSAGE_STATUS_UPDATE',
@@ -1121,11 +1029,7 @@ async function startBaileysSocket(ctx) {
         const remoteJid = item.key.remoteJid;
         if (!remoteJid || remoteJid.endsWith('@g.us')) continue; // Khusus Inbox DM Personal
 
-        let cleanPhone = remoteJid.replace(/@.*$/, '').replace(/\D/g, '');
-        if (remoteJid.endsWith('@lid') || (cleanPhone.length > 13 && !cleanPhone.startsWith('628'))) {
-          const resolved = await resolveParticipantPhone(remoteJid, '', '');
-          if (resolved) cleanPhone = resolved;
-        }
+        const cleanPhone = remoteJid.replace(/@.*$/, '').replace(/\D/g, '');
         let statusStr = 'delivered';
         const r = item.receipt;
         if (r) {
