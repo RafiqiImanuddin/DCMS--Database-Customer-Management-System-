@@ -193,7 +193,8 @@ async function refreshLoseKeepPreview(preselectPeriode = '') {
     });
 
     try {
-        const res = await fetch(`{{ route('leads.lose_keep.preview') }}?${params.toString()}`, {
+        const res = await fetch(`{{ route('leads.lose_keep.preview', [], false) }}?${params.toString()}`, {
+            credentials: 'same-origin',
             headers: {
                 'Accept': 'application/json',
                 'X-Requested-With': 'XMLHttpRequest'
@@ -281,12 +282,13 @@ async function executeLoseKeepImport() {
     if (resultBox) resultBox.classList.add('hidden');
 
     try {
-        const res = await fetch(`{{ route('leads.lose_keep.import') }}`, {
+        const res = await fetch(`{{ route('leads.lose_keep.import', [], false) }}`, {
             method: 'POST',
+            credentials: 'same-origin',
             headers: {
                 'Content-Type': 'application/json',
                 'Accept': 'application/json',
-                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}',
                 'X-Requested-With': 'XMLHttpRequest'
             },
             body: JSON.stringify({

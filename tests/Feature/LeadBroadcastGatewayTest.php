@@ -1300,4 +1300,44 @@ JS;
         $pageRes->assertDontSee('value="November-26" selected', false);
         $pageRes->assertSee('id="dcms-theme-toggle"', false);
     }
+
+    public function test_init_batch_handles_worker_photo_timeout_gracefully_and_leads_view_uses_relative_fetch_urls(): void
+    {
+        $user = $this->createAdminUser();
+        $prediction = $this->createPrediction('081299988877');
+
+        config([
+            'services.gadgetmart_template.base_url' => 'https://template.example.test',
+            'services.gadgetmart_template.api_key' => 'test-key',
+        ]);
+
+        Http::fake([
+            'https://template.example.test/*' => function () {
+                throw new \Illuminate\Http\Client\ConnectionException('cURL error 28: Connection timed out');
+            },
+        ]);
+
+        $initRes = $this->actingAs($user)->postJson(route('broadcasts.init_batch'), [
+            'title' => 'TEST TIMEOUT WORKER',
+            'message' => 'Halo {nama}',
+            'prediction_ids' => [$prediction->id],
+            'gateway_target' => 'default',
+            'image_url' => '/broadcasts/template-feed/photo?path=%2Fapi%2Fpromo-image%3Fid%3D123',
+        ]);
+
+        $initRes->assertOk()
+            ->assertJson([
+                'success' => true,
+                'image_url' => null,
+            ]);
+
+        $leadsPage = $this->followingRedirects()->actingAs($user)->get(route('leads.index'));
+        $leadsPage->assertOk();
+        $leadsPage->assertSee('const initUrl = "/broadcasts/init-batch";', false);
+        $leadsPage->assertSee('"/broadcasts/send-item"', false);
+        $leadsPage->assertSee('"/broadcasts/pause-batch"', false);
+        $leadsPage->assertSee('"/broadcasts/finish-batch"', false);
+        $leadsPage->assertSee('"/broadcasts/template-feed/products?brand="', false);
+        $leadsPage->assertDontSee('fetch("http://localhost:8000/broadcasts/init-batch"', false);
+    }
 }

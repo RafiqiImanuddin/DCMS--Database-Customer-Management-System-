@@ -497,9 +497,14 @@ class GadgetmartTemplateService
             return null;
         }
 
-        $response = Http::timeout(20)
-            ->withHeaders(['x-api-key' => $this->apiKey()])
-            ->get($this->baseUrl() . $safePath);
+        try {
+            $response = Http::connectTimeout(5)
+                ->timeout(10)
+                ->withHeaders(['x-api-key' => $this->apiKey()])
+                ->get($this->baseUrl() . $safePath);
+        } catch (\Throwable) {
+            return null;
+        }
 
         if (! $response->successful()) {
             return null;

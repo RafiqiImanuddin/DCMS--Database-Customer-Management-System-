@@ -434,6 +434,47 @@ function showBroadcastPaused(data) {
     appendBpLog(`[DIJEDA] Progres tersimpan. Sisa ${remainingCount} kontak siap dilanjutkan lain waktu.`);
 }
 
+function getDcmsCsrfToken() {
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+}
+
+async function parseBroadcastJsonResponse(res, fallbackMsg) {
+    const rawText = await res.text();
+    try {
+        return rawText ? JSON.parse(rawText) : {};
+    } catch (parseErr) {
+        const cleanSnippet = rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+        return {
+            success: false,
+            message: `HTTP ${res.status}: ${cleanSnippet || fallbackMsg}`
+        };
+    }
+}
+
+async function fetchWithBroadcastRetry(url, buildOptions, maxRetries = 2, onRetry = null) {
+    let lastErr = null;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+            return await fetch(url, buildOptions());
+        } catch (err) {
+            lastErr = err;
+            const msg = String(err?.message || '');
+            const isNetworkDrop = err?.name === 'TypeError' || /failed to fetch|networkerror|load failed/i.test(msg);
+            if (!isNetworkDrop || attempt >= maxRetries) {
+                if (isNetworkDrop) {
+                    throw new Error('Koneksi ke server terputus saat memproses request (Failed to fetch). Pastikan koneksi internet stabil, ukuran gambar tidak melebihi 2 MB, lalu coba refresh halaman.');
+                }
+                throw err;
+            }
+            if (typeof onRetry === 'function') {
+                onRetry(attempt + 1, maxRetries);
+            }
+            await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+        }
+    }
+    throw lastErr || new Error('Gagal menghubungi server.');
+}
+
 async function startBroadcastBatchFromFormData(formData, opts = {}) {
     const totalCount = opts.totalCount || 0;
     const title = opts.title || 'Broadcast WhatsApp';
@@ -451,16 +492,31 @@ async function startBroadcastBatchFromFormData(formData, opts = {}) {
         appendBpLog(`[Sistem] Menyiapkan antrean broadcast untuk ${totalCount} kontak target...`);
         updateBpStatus('Menyiapkan batch...', 'Mengunggah lampiran gambar dan memvalidasi kuota broadcast...', 'loading');
 
-        const initRes = await fetch("{{ route('broadcasts.init_batch') }}", {
-            method: 'POST',
-            body: formData,
-            headers: {
-                'X-Requested-With': 'XMLHttpRequest',
-                'Accept': 'application/json'
-            }
-        });
+        const csrfToken = getDcmsCsrfToken();
+        if (typeof formData.set === 'function') {
+            formData.set('_token', csrfToken);
+        }
 
-        const initData = await initRes.json();
+        const initUrl = "{{ route('broadcasts.init_batch', [], false) }}";
+        const initRes = await fetchWithBroadcastRetry(
+            initUrl,
+            () => ({
+                method: 'POST',
+                body: formData,
+                credentials: 'same-origin',
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                }
+            }),
+            2,
+            (retryNo, maxNo) => {
+                appendBpLog(`[Sistem] Koneksi ke server terganggu, mencoba ulang (${retryNo}/${maxNo})...`);
+            }
+        );
+
+        const initData = await parseBroadcastJsonResponse(initRes, 'Gagal menginisialisasi batch broadcast.');
         if (!initRes.ok || !initData.success) {
             throw new Error(initData.message || 'Gagal menginisialisasi batch broadcast.');
         }
@@ -507,20 +563,28 @@ async function resumeBroadcastBatch(batchId, selectedPredictionIds = null) {
         appendBpLog(`[Sistem] Memuat sisa antrean untuk Batch #${batchId}...`);
         updateBpStatus('Memuat antrean tersimpan...', 'Memeriksa sisa penerima dan validasi kuota broadcast...', 'loading');
 
-        const resumeUrl = "{{ url('/broadcasts/batches') }}/" + encodeURIComponent(batchId) + "/resume-data";
+        const resumeUrl = "{{ route('broadcasts.batches.resume_data', ['batch' => '__BATCH_ID__'], false) }}".replace('__BATCH_ID__', encodeURIComponent(batchId));
         const usePost = Array.isArray(selectedPredictionIds) && selectedPredictionIds.length > 0;
-        const res = await fetch(resumeUrl, {
-            method: usePost ? 'POST' : 'GET',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                'X-Requested-With': 'XMLHttpRequest',
-                'Accept': 'application/json'
-            },
-            ...(usePost ? { body: JSON.stringify({ prediction_ids: selectedPredictionIds }) } : {})
-        });
+        const res = await fetchWithBroadcastRetry(
+            resumeUrl,
+            () => ({
+                method: usePost ? 'POST' : 'GET',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': getDcmsCsrfToken(),
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                },
+                ...(usePost ? { body: JSON.stringify({ prediction_ids: selectedPredictionIds }) } : {})
+            }),
+            2,
+            (retryNo, maxNo) => {
+                appendBpLog(`[Sistem] Koneksi ke server terganggu saat memuat antrean, mencoba ulang (${retryNo}/${maxNo})...`);
+            }
+        );
 
-        const data = await res.json();
+        const data = await parseBroadcastJsonResponse(res, 'Gagal memuat batch yang belum selesai.');
         if (!res.ok || !data.success) {
             throw new Error(data.message || 'Gagal memuat batch yang belum selesai.');
         }
@@ -611,11 +675,12 @@ async function executeBroadcastTargetsLoop(cfg) {
         appendBpLog(`[Mengirim ${currentNumber}/${totalRecipients}] Ke ${target.customer_name} (${target.phone})...`);
 
         try {
-            const itemRes = await fetch("{{ route('broadcasts.send_item') }}", {
+            const itemRes = await fetch("{{ route('broadcasts.send_item', [], false) }}", {
                 method: 'POST',
+                credentials: 'same-origin',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'X-CSRF-TOKEN': getDcmsCsrfToken(),
                     'X-Requested-With': 'XMLHttpRequest',
                     'Accept': 'application/json'
                 },
@@ -626,13 +691,7 @@ async function executeBroadcastTargetsLoop(cfg) {
                 })
             });
 
-            const rawText = await itemRes.text();
-            let itemData = {};
-            try {
-                itemData = rawText ? JSON.parse(rawText) : {};
-            } catch (parseErr) {
-                itemData = { message: `HTTP ${itemRes.status}: Respons server bukan JSON (${rawText.slice(0, 120)})` };
-            }
+            const itemData = await parseBroadcastJsonResponse(itemRes, `Gagal terkirim (HTTP ${itemRes.status})`);
 
             const variantTag = itemData.variant_label ? `[Konten ${itemData.variant_label}] ` : '';
             const senderTag = itemData.sender_label ? `[via ${itemData.sender_label}] ` : '';
@@ -687,20 +746,25 @@ async function executeBroadcastTargetsLoop(cfg) {
 
     if (shouldPauseBroadcast) {
         updateBpStatus('Menyimpan jeda batch...', 'Menyimpan sisa target agar bisa dilanjutkan kapan saja...', 'paused');
-        const pauseRes = await fetch("{{ route('broadcasts.pause_batch') }}", {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                'X-Requested-With': 'XMLHttpRequest',
-                'Accept': 'application/json'
-            },
-            body: JSON.stringify({
-                batch_id: currentBatchId,
-                redirect_to: redirectTo
-            })
-        });
-        const pauseData = await pauseRes.json();
+        const pauseRes = await fetchWithBroadcastRetry(
+            "{{ route('broadcasts.pause_batch', [], false) }}",
+            () => ({
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': getDcmsCsrfToken(),
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({
+                    batch_id: currentBatchId,
+                    redirect_to: redirectTo
+                })
+            }),
+            1
+        );
+        const pauseData = await parseBroadcastJsonResponse(pauseRes, 'Gagal menjeda batch broadcast.');
         if (!pauseRes.ok || !pauseData.success) {
             throw new Error(pauseData.message || 'Gagal menjeda batch broadcast.');
         }
@@ -711,23 +775,31 @@ async function executeBroadcastTargetsLoop(cfg) {
     updateBpStatus('Menyelesaikan batch...', 'Menyimpan laporan akhir...', 'loading');
     appendBpLog('[Selesai] Memperbarui laporan broadcast...');
 
-    const finishRes = await fetch("{{ route('broadcasts.finish_batch') }}", {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': '{{ csrf_token() }}',
-            'X-Requested-With': 'XMLHttpRequest',
-            'Accept': 'application/json'
-        },
-        body: JSON.stringify({
-            batch_id: currentBatchId,
-            prediction_ids: cfg.predictionIds || [],
-            redirect_to: redirectTo,
-            stopped: !!shouldStopBroadcast
-        })
-    });
+    const finishRes = await fetchWithBroadcastRetry(
+        "{{ route('broadcasts.finish_batch', [], false) }}",
+        () => ({
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': getDcmsCsrfToken(),
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            body: JSON.stringify({
+                batch_id: currentBatchId,
+                prediction_ids: cfg.predictionIds || [],
+                redirect_to: redirectTo,
+                stopped: !!shouldStopBroadcast
+            })
+        }),
+        1
+    );
 
-    const finishData = await finishRes.json();
+    const finishData = await parseBroadcastJsonResponse(finishRes, 'Gagal menyelesaikan batch broadcast.');
+    if (!finishRes.ok || !finishData.success) {
+        throw new Error(finishData.message || 'Gagal menyelesaikan batch broadcast.');
+    }
     showBroadcastCompletion(finishData);
 }
 

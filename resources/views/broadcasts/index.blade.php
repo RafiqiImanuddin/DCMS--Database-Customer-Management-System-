@@ -683,12 +683,13 @@ function openBatchDetailModal(batchId) {
     // Direct fallback button
     const fullPageBtn = document.getElementById('modalBatchFullPageBtn');
     if (fullPageBtn) {
-        fullPageBtn.href = "{{ url('/broadcasts/batches') }}/" + batchId;
+        fullPageBtn.href = "{{ route('broadcasts.batches.show', ['batch' => '__BATCH_ID__'], false) }}".replace('__BATCH_ID__', encodeURIComponent(batchId));
     }
 
-    const batchUrl = "{{ url('/broadcasts/batches') }}/" + encodeURIComponent(batchId) + "?format=json";
+    const batchUrl = "{{ route('broadcasts.batches.show', ['batch' => '__BATCH_ID__'], false) }}".replace('__BATCH_ID__', encodeURIComponent(batchId)) + "?format=json";
 
     fetch(batchUrl, {
+        credentials: 'same-origin',
         headers: {
             'Accept': 'application/json',
             'X-Requested-With': 'XMLHttpRequest'

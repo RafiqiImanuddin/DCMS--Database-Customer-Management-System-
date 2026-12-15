@@ -720,8 +720,9 @@ async function loadLeadFeedProducts(brand, forceRefresh = false) {
     if (statusEl) statusEl.textContent = `Mengambil data ${brand.toUpperCase()}...`;
 
     try {
-        const url = "{{ route('broadcasts.template_feed.products') }}?brand=" + encodeURIComponent(brand) + (forceRefresh ? '&refresh=1' : '');
+        const url = "{{ route('broadcasts.template_feed.products', [], false) }}?brand=" + encodeURIComponent(brand) + (forceRefresh ? '&refresh=1' : '');
         const res = await fetch(url, {
+            credentials: 'same-origin',
             headers: {
                 'X-Requested-With': 'XMLHttpRequest',
                 'Accept': 'application/json'
@@ -1200,12 +1201,12 @@ async function generateTemplatePromoPoster(product) {
     ctx.fillText(footerText, startX + iconR * 2 + iconGap, centerY + 0.5);
     ctx.textBaseline = 'alphabetic';
 
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 0.95));
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.90));
     if (!blob) return null;
 
     const slug = (baseName + (variantLabel ? `-${variantLabel}` : '')).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'poster-promo';
-    const file = new File([blob], `poster-${slug}.png`, { type: 'image/png' });
-    const dataUrl = canvas.toDataURL('image/png', 0.95);
+    const file = new File([blob], `poster-${slug}.jpg`, { type: 'image/jpeg' });
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.90);
     return { file, dataUrl };
 }
 
@@ -1409,7 +1410,8 @@ async function startLeadBroadcastWithProgress() {
     }
 
     const formData = new FormData();
-    formData.append('_token', '{{ csrf_token() }}');
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+    formData.append('_token', csrfToken);
     if (title) formData.append('title', title);
     formData.append('gateway_target', gatewayTarget);
     formData.append('redirect_to', 'leads.index');
