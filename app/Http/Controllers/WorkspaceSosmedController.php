@@ -1444,6 +1444,17 @@ class WorkspaceSosmedController extends Controller
                 try {
                     WhatsAppMessage::where('message_id', $msgId)->update(['status' => $status]);
                 } catch (\Throwable) {}
+
+                if (in_array($status, ['sent', 'delivered', 'read'], true)) {
+                    try {
+                        $statusPhone = (string) ($p['phone'] ?? $p['remoteJid'] ?? '');
+                        app(\App\Services\CrmFollowUpService::class)->recordBroadcastStatusUpdate(
+                            $msgId,
+                            $status,
+                            $statusPhone
+                        );
+                    } catch (\Throwable) {}
+                }
             }
 
             return response()->json(['success' => true, 'status' => $status, 'messageId' => $msgId]);

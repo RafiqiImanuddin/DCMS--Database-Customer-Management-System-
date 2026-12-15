@@ -69,17 +69,17 @@
     <div class="dcms-card p-4">
         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Pesan Terkirim</p>
         <p class="mt-1 text-2xl font-black text-emerald-600">{{ number_format($batch->total_sent) }}</p>
-        <p class="mt-0.5 text-[10px] text-slate-400">Sukses terkirim via WhatsApp</p>
+        <p class="mt-0.5 text-[10px] font-semibold text-emerald-700">{{ $batch->delivery_rate }}% dari total target</p>
+    </div>
+    <div class="dcms-card p-4 border-l-4 border-l-sky-500">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-sky-700">Pesan Dibaca</p>
+        <p class="mt-1 text-2xl font-black text-sky-700">{{ number_format($batchMetrics['read'] ?? 0) }}</p>
+        <p class="mt-0.5 text-[10px] font-semibold text-sky-600">{{ $batchMetrics['read_from_total_rate'] ?? 0 }}% target · {{ $batchMetrics['read_from_sent_rate'] ?? 0 }}% terkirim</p>
     </div>
     <div class="dcms-card p-4">
         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Pesan Gagal</p>
         <p class="mt-1 text-2xl font-black text-rose-600">{{ number_format($batch->total_failed) }}</p>
         <p class="mt-0.5 text-[10px] text-slate-400">Gagal / tidak terkirim</p>
-    </div>
-    <div class="dcms-card p-4">
-        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Delivery Rate</p>
-        <p class="mt-1 text-2xl font-black text-purple-600">{{ $batch->delivery_rate }}%</p>
-        <p class="mt-0.5 text-[10px] text-slate-400">Persentase keberhasilan</p>
     </div>
     <div class="dcms-card p-4 border-l-4 border-l-indigo-500">
         <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-700">Responded</p>
@@ -177,9 +177,31 @@
                         @endif
                     </td>
                     <td class="px-3 py-4 whitespace-nowrap">
-                        <span class="inline-flex rounded-full px-2.5 py-1 text-xs font-bold {{ $report->status === 'sent' ? 'bg-emerald-100 text-emerald-700' : ($report->status === 'failed' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700') }}" title="{{ $report->provider_response }}">
-                            {{ $report->status === 'sent' ? 'Terkirim' : ($report->status === 'failed' ? 'Gagal' : ucfirst($report->status)) }}
+                        @php
+                            $dStatus = $report->status === 'failed'
+                                ? 'failed'
+                                : strtolower((string) ($report->delivery_status ?? 'sent'));
+                            $badgeStyle = match ($dStatus) {
+                                'read' => 'bg-sky-100 text-sky-800',
+                                'delivered' => 'bg-cyan-100 text-cyan-800',
+                                'failed' => 'bg-red-100 text-red-700',
+                                default => $report->status === 'sent' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-700',
+                            };
+                            $badgeText = match ($dStatus) {
+                                'read' => 'Dibaca (✓✓)',
+                                'delivered' => 'Tersampaikan (✓✓)',
+                                'failed' => 'Gagal',
+                                default => $report->status === 'sent' ? 'Terkirim (✓)' : ucfirst($report->status),
+                            };
+                        @endphp
+                        <span class="inline-flex rounded-full px-2.5 py-1 text-xs font-bold {{ $badgeStyle }}" title="{{ $report->provider_response }}">
+                            {{ $badgeText }}
                         </span>
+                        @if($dStatus === 'read' && $report->read_at)
+                            <div class="mt-0.5 text-[10px] font-semibold text-sky-700">
+                                Dibaca {{ $report->read_at->timezone('Asia/Makassar')->format('d M H:i') }}
+                            </div>
+                        @endif
                         @if($report->status === 'failed' && $report->provider_response)
                             <div class="mt-1 max-w-xs truncate text-[10px] text-rose-600 font-medium" title="{{ $report->provider_response }}">
                                 {{ Str::limit($report->provider_response, 45) }}

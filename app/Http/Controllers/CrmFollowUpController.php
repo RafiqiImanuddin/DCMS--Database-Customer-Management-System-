@@ -25,38 +25,36 @@ class CrmFollowUpController extends Controller
         $baseQuery = CrmFollowUp::query()->visibleTo($user);
         $this->applyNonStatusFilters($baseQuery, $request);
 
-        $allForKpi = (clone $baseQuery)->get(['status', 'last_reply_at', 'last_reply_snippet']);
+        $hasReadCols = Schema::hasColumn('crm_follow_ups', 'broadcast_delivery_status');
+        $kpiCols = $hasReadCols
+            ? ['status', 'last_reply_at', 'last_reply_snippet', 'broadcast_delivery_status', 'broadcast_read_at']
+            : ['status', 'last_reply_at', 'last_reply_snippet'];
+
+        $allForKpi = (clone $baseQuery)->get($kpiCols);
         $totalCount = $allForKpi->count();
         $newCount = $allForKpi->filter(fn ($r): bool => strtoupper((string) $r->status) === 'NEW')->count();
         $respondedCount = $allForKpi->filter(fn ($r): bool => strtoupper((string) $r->status) === 'RESPONDED')->count();
-        $respondedTotalCount = $allForKpi->filter(function ($r): bool {
-            return strtoupper((string) $r->status) === 'RESPONDED'
-                || $r->last_reply_at !== null
-                || trim((string) $r->last_reply_snippet) !== '';
-        })->count();
+        $isReplied = static fn ($r): bool => strtoupper((string) $r->status) === 'RESPONDED'
+            || $r->last_reply_at !== null
+            || trim((string) $r->last_reply_snippet) !== '';
+        $isRead = static fn ($r): bool => $isReplied($r)
+            || ($hasReadCols && (strtolower((string) ($r->broadcast_delivery_status ?? '')) === 'read' || $r->broadcast_read_at !== null));
+
+        $respondedTotalCount = $allForKpi->filter($isReplied)->count();
+        $readTotalCount = $allForKpi->filter($isRead)->count();
+        $readOnlyCount = $allForKpi->filter(fn ($r): bool => strtoupper((string) $r->status) === 'NEW' && ! $isReplied($r) && $isRead($r))->count();
+
         $progressCount = $allForKpi->filter(fn ($r): bool => str_starts_with(strtoupper((string) $r->status), 'ON PROGRESS'))->count();
         $winCount = $allForKpi->filter(fn ($r): bool => strtoupper((string) $r->status) === 'WIN')->count();
         $loseCount = $allForKpi->filter(fn ($r): bool => strtoupper((string) $r->status) === 'LOSE')->count();
+        $readRate = $totalCount > 0 ? round(($readTotalCount / $totalCount) * 100, 1) : 0;
         $responseRate = $totalCount > 0 ? round(($respondedTotalCount / $totalCount) * 100, 1) : 0;
         $closingRate = $totalCount > 0 ? round(($winCount / $totalCount) * 100, 1) : 0;
         $winFromRespondedRate = $respondedTotalCount > 0 ? round(($winCount / $respondedTotalCount) * 100, 1) : 0;
 
         $tableQuery = clone $baseQuery;
         if ($status = trim((string) $request->query('status', ''))) {
-            $upperStatus = strtoupper($status);
-            if ($upperStatus === 'REPLIED') {
-                $tableQuery->where(function (Builder $q): void {
-                    $q->whereRaw('UPPER(status) = ?', ['RESPONDED'])
-                        ->orWhereNotNull('last_reply_at')
-                        ->orWhere(function (Builder $sub): void {
-                            $sub->whereNotNull('last_reply_snippet')->where('last_reply_snippet', '!=', '');
-                        });
-                });
-            } elseif ($upperStatus === 'ON PROGRESS') {
-                $tableQuery->where('status', 'like', 'ON PROGRESS%');
-            } else {
-                $tableQuery->whereRaw('UPPER(status) = ?', [$upperStatus]);
-            }
+            $this->applyStatusFilter($tableQuery, $status);
         }
 
         $items = $tableQuery
@@ -99,6 +97,9 @@ class CrmFollowUpController extends Controller
             'kpis' => [
                 'total' => $totalCount,
                 'new' => $newCount,
+                'read_only' => $readOnlyCount,
+                'read_total' => $readTotalCount,
+                'read_rate' => $readRate,
                 'responded' => $respondedCount,
                 'responded_total' => $respondedTotalCount,
                 'response_rate' => $responseRate,
@@ -228,12 +229,7 @@ class CrmFollowUpController extends Controller
         $this->applyNonStatusFilters($query, $request);
 
         if ($status = trim((string) $request->query('status', ''))) {
-            $upperStatus = strtoupper($status);
-            if ($upperStatus === 'ON PROGRESS') {
-                $query->where('status', 'like', 'ON PROGRESS%');
-            } else {
-                $query->whereRaw('UPPER(status) = ?', [$upperStatus]);
-            }
+            $this->applyStatusFilter($query, $status);
         }
 
         $query->orderByDesc('broadcasted_at')->orderByDesc('id');
@@ -259,6 +255,11 @@ class CrmFollowUpController extends Controller
 
         $generator = function () use ($query) {
             foreach ($query->cursor() as $row) {
+                $isReadOnly = strtoupper((string) $row->status) === 'NEW'
+                    && $row->last_reply_at === null
+                    && trim((string) $row->last_reply_snippet) === ''
+                    && (strtolower((string) ($row->broadcast_delivery_status ?? '')) === 'read' || $row->broadcast_read_at !== null);
+
                 yield [
                     $row->customer_code ?: '-',
                     $row->customer_name,
@@ -269,7 +270,7 @@ class CrmFollowUpController extends Controller
                     $row->sender_display ?: '-',
                     $row->kode_sosmed_norm ?: ($row->kode_sosmed ?: '-'),
                     $row->broadcasted_at?->timezone('Asia/Makassar')->format('d-m-Y H:i') ?? '-',
-                    $row->status,
+                    $isReadOnly ? 'Hanya Dibaca' : $row->status,
                     $row->pic_name ?: '-',
                     $row->pic_phone ?: '-',
                     $row->report_ar ?: '-',
@@ -283,6 +284,66 @@ class CrmFollowUpController extends Controller
         $filename = 'crm-follow-up-' . now()->format('Y-m-d') . '.xlsx';
 
         return FastXlsxWriter::download($filename, $headers, $generator());
+    }
+
+    private function applyStatusFilter(Builder $query, string $status): void
+    {
+        $upperStatus = strtoupper(trim($status));
+        $hasReadCols = Schema::hasColumn('crm_follow_ups', 'broadcast_delivery_status');
+
+        if ($upperStatus === 'REPLIED') {
+            $query->where(function (Builder $q): void {
+                $q->whereRaw('UPPER(status) = ?', ['RESPONDED'])
+                    ->orWhereNotNull('last_reply_at')
+                    ->orWhere(function (Builder $sub): void {
+                        $sub->whereNotNull('last_reply_snippet')->where('last_reply_snippet', '!=', '');
+                    });
+            });
+
+            return;
+        }
+
+        if ($upperStatus === 'READ_ONLY') {
+            $query->whereRaw('UPPER(status) = ?', ['NEW'])
+                ->whereNull('last_reply_at')
+                ->where(function (Builder $sub): void {
+                    $sub->whereNull('last_reply_snippet')->orWhere('last_reply_snippet', '=', '');
+                });
+            if ($hasReadCols) {
+                $query->where(function (Builder $sub): void {
+                    $sub->where('broadcast_delivery_status', 'read')
+                        ->orWhereNotNull('broadcast_read_at');
+                });
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+
+            return;
+        }
+
+        if ($upperStatus === 'READ_ALL') {
+            $query->where(function (Builder $q) use ($hasReadCols): void {
+                $q->whereRaw('UPPER(status) = ?', ['RESPONDED'])
+                    ->orWhereNotNull('last_reply_at')
+                    ->orWhere(function (Builder $sub): void {
+                        $sub->whereNotNull('last_reply_snippet')->where('last_reply_snippet', '!=', '');
+                    });
+                if ($hasReadCols) {
+                    $q->orWhere('broadcast_delivery_status', 'read')
+                        ->orWhereNotNull('broadcast_read_at');
+                }
+            });
+
+            return;
+        }
+
+        if ($upperStatus === 'ON PROGRESS') {
+            $query->where('status', 'like', 'ON PROGRESS%');
+
+            return;
+        }
+
+        $query->whereRaw('UPPER(status) = ?', [$upperStatus]);
     }
 
     private function applyNonStatusFilters(Builder $query, Request $request): void

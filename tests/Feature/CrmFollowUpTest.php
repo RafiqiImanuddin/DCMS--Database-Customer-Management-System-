@@ -393,4 +393,157 @@ class CrmFollowUpTest extends TestCase
         $this->assertSame('RESPONDED', $realRespondedTicket->fresh()->status);
         $this->assertSame('Oke kak mau warna biru', $realRespondedTicket->fresh()->last_reply_snippet);
     }
+
+    public function test_read_receipt_marks_crm_hanya_dibaca_and_computes_read_conversion_metrics(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager']);
+
+        $batch = \App\Models\BroadcastBatch::create([
+            'user_id' => $manager->id,
+            'title' => 'Campaign Read Receipt',
+            'channel' => 'baileys',
+            'message' => 'Promo spesial read receipt',
+            'total_recipients' => 4,
+            'total_sent' => 3,
+            'total_failed' => 1,
+            'delivery_rate' => 75.0,
+            'status' => 'completed',
+            'sent_at' => now(),
+        ]);
+
+        // Report 1: akan menjadi Hanya Dibaca (dibaca tanpa membalas)
+        $rReadOnly = BroadcastReport::create([
+            'user_id' => $manager->id,
+            'broadcast_batch_id' => $batch->id,
+            'customer_vendor_code' => 'C-READ-1',
+            'phone_number' => '628111000111',
+            'channel' => 'baileys',
+            'message' => 'Halo Budi',
+            'status' => 'sent',
+            'external_message_id' => 'WA_MSG_READ_ONLY',
+            'delivery_status' => 'sent',
+            'sent_at' => now(),
+        ]);
+
+        // Report 2: dibaca dan membalas (Responded)
+        $rReplied = BroadcastReport::create([
+            'user_id' => $manager->id,
+            'broadcast_batch_id' => $batch->id,
+            'customer_vendor_code' => 'C-REP-2',
+            'phone_number' => '628111000222',
+            'channel' => 'baileys',
+            'message' => 'Halo Sinta',
+            'status' => 'sent',
+            'external_message_id' => 'WA_MSG_REPLIED',
+            'delivery_status' => 'sent',
+            'sent_at' => now(),
+        ]);
+
+        // Report 3: hanya terkirim (belum dibaca)
+        BroadcastReport::create([
+            'user_id' => $manager->id,
+            'broadcast_batch_id' => $batch->id,
+            'customer_vendor_code' => 'C-SENT-3',
+            'phone_number' => '628111000333',
+            'channel' => 'baileys',
+            'message' => 'Halo Rudi',
+            'status' => 'sent',
+            'external_message_id' => 'WA_MSG_SENT_ONLY',
+            'delivery_status' => 'sent',
+            'sent_at' => now(),
+        ]);
+
+        // Report 4: gagal kirim
+        BroadcastReport::create([
+            'user_id' => $manager->id,
+            'broadcast_batch_id' => $batch->id,
+            'customer_vendor_code' => 'C-FAIL-4',
+            'phone_number' => '628111000444',
+            'channel' => 'baileys',
+            'message' => 'Halo Gagal',
+            'status' => 'failed',
+            'delivery_status' => 'failed',
+        ]);
+
+        $crmReadOnly = CrmFollowUp::create([
+            'broadcast_report_id' => $rReadOnly->id,
+            'broadcast_batch_id' => $batch->id,
+            'customer_name' => 'Budi Hanya Baca',
+            'phone_number' => '628111000111',
+            'campaign_title' => 'Campaign Read Receipt',
+            'status' => 'NEW',
+            'broadcast_delivery_status' => 'sent',
+        ]);
+
+        $crmReplied = CrmFollowUp::create([
+            'broadcast_report_id' => $rReplied->id,
+            'broadcast_batch_id' => $batch->id,
+            'customer_name' => 'Sinta Balas WA',
+            'phone_number' => '628111000222',
+            'campaign_title' => 'Campaign Read Receipt',
+            'status' => 'RESPONDED',
+            'last_reply_at' => now(),
+            'last_reply_snippet' => 'Berapa cicilannya?',
+            'broadcast_delivery_status' => 'read',
+            'broadcast_read_at' => now(),
+        ]);
+
+        // 1. Webhook ACK Read (centang 2 biru, ack = 4) untuk WA_MSG_READ_ONLY
+        $this->postJson('/api/watzap-webhook', [
+            'event' => 'message.status_update',
+            'payload' => [
+                'id' => 'WA_MSG_READ_ONLY',
+                'phone' => '628111000111',
+                'ack' => 4,
+            ],
+        ])->assertOk();
+
+        // 2. Pastikan ACK delivered belakangan tidak menurunkan status read kembali ke delivered
+        $this->postJson('/api/watzap-webhook', [
+            'event' => 'message.status_update',
+            'payload' => [
+                'id' => 'WA_MSG_READ_ONLY',
+                'phone' => '628111000111',
+                'ack' => 3,
+            ],
+        ])->assertOk();
+
+        // Status CRM Budi tetap NEW (tidak jadi RESPONDED), namun ditandai read -> Hanya Dibaca
+        $this->assertSame('read', $rReadOnly->fresh()->delivery_status);
+        $this->assertNotNull($rReadOnly->fresh()->read_at);
+        $this->assertSame('NEW', $crmReadOnly->fresh()->status);
+        $this->assertSame('read', $crmReadOnly->fresh()->broadcast_delivery_status);
+        $this->assertNotNull($crmReadOnly->fresh()->broadcast_read_at);
+
+        // Tandai rReplied juga terbaca agar agregat report = 2 dibaca dari 4 target (50%) dan 3 terkirim (66.7%)
+        $rReplied->update(['delivery_status' => 'read', 'delivered_at' => now(), 'read_at' => now()]);
+
+        // 3. Cek tampilan CRM Follow-Up & filter READ_ONLY
+        $crmPage = $this->followingRedirects()->actingAs($manager)->get(route('crm.index'));
+        $crmPage->assertOk()
+            ->assertSee('Hanya Dibaca')
+            ->assertSee('Total dibaca: 100%');
+
+        $readOnlyPage = $this->followingRedirects()->actingAs($manager)->get(route('crm.index', ['status' => 'READ_ONLY']));
+        $readOnlyPage->assertOk()
+            ->assertSee('Budi Hanya Baca')
+            ->assertDontSee('Sinta Balas WA');
+
+        // 4. Cek Manage Broadcast & Detail Batch JSON (2 dibaca dari 4 target = 50%, dari 3 terkirim = 66.7%)
+        $this->followingRedirects()->actingAs($manager)->get(route('broadcasts.index'))
+            ->assertOk()
+            ->assertSee('Pesan Dibaca')
+            ->assertSee('50% target')
+            ->assertSee('66.7% terkirim');
+
+        $this->actingAs($manager)->getJson(route('broadcasts.batches.show', $batch))
+            ->assertOk()
+            ->assertJsonPath('batch.total_recipients', 4)
+            ->assertJsonPath('batch.total_sent', 3)
+            ->assertJsonPath('batch.delivery_rate', 75)
+            ->assertJsonPath('batch.read_count', 2)
+            ->assertJsonPath('batch.read_from_total_rate', 50)
+            ->assertJsonPath('batch.read_from_sent_rate', 66.7)
+            ->assertJsonPath('batch.responded_count', 1);
+    }
 }

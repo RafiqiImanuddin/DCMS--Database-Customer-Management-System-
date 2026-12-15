@@ -31,6 +31,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'lose_reason',
     'last_reply_at',
     'last_reply_snippet',
+    'broadcast_delivery_status',
+    'broadcast_read_at',
     'last_follow_up_at',
     'next_follow_up_at',
 ])]
@@ -55,6 +57,7 @@ class CrmFollowUp extends Model
     {
         return [
             'broadcasted_at' => 'datetime',
+            'broadcast_read_at' => 'datetime',
             'last_reply_at' => 'datetime',
             'last_follow_up_at' => 'datetime',
             'next_follow_up_at' => 'datetime',

@@ -7,6 +7,7 @@ use App\Models\CrmFollowUp;
 use App\Models\RepeatOrderPrediction;
 use App\Models\SosmedKeep;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -82,8 +83,130 @@ class CrmFollowUpService
             'sender_display' => Str::limit($resolvedSender, 120, ''),
             'broadcast_message' => $report->message,
             'broadcasted_at' => $report->sent_at ?? $report->created_at ?? now(),
+            'broadcast_delivery_status' => $report->delivery_status ?: 'sent',
+            'broadcast_read_at' => $report->read_at,
             'status' => 'NEW',
         ]);
+    }
+
+    /**
+     * Perbarui status delivery/read broadcast (sent -> delivered -> read) dari event ACK Baileys/WAHA
+     * ke BroadcastReport & tiket CRM Follow-Up terkait secara monotonik (tidak pernah turun status).
+     *
+     * @return array{reports_updated: int, crm_updated: int}
+     */
+    public function recordBroadcastStatusUpdate(string $messageId, string $deliveryStatus, ?string $rawPhone = null): array
+    {
+        $normStatus = strtolower(trim($deliveryStatus));
+        $rankMap = ['sent' => 1, 'delivered' => 2, 'read' => 3];
+        if (! isset($rankMap[$normStatus])) {
+            return ['reports_updated' => 0, 'crm_updated' => 0];
+        }
+
+        $incomingRank = $rankMap[$normStatus];
+        $now = now();
+        $reportsUpdated = 0;
+        $crmUpdated = 0;
+        $matchedReportIds = [];
+
+        if (Schema::hasTable('broadcast_reports') && Schema::hasColumn('broadcast_reports', 'delivery_status')) {
+            $reports = collect();
+            $cleanMsgId = trim($messageId);
+            if ($cleanMsgId !== '' && Schema::hasColumn('broadcast_reports', 'external_message_id')) {
+                $reports = BroadcastReport::query()
+                    ->where('external_message_id', $cleanMsgId)
+                    ->where('status', 'sent')
+                    ->get();
+            }
+
+            if ($reports->isEmpty() && $rawPhone) {
+                $digits = preg_replace('/\D/', '', $rawPhone) ?? '';
+                if (strlen($digits) >= 9) {
+                    $last9 = substr($digits, -9);
+                    $latestReport = BroadcastReport::query()
+                        ->where('status', 'sent')
+                        ->where(function ($q) use ($digits, $last9): void {
+                            $q->where('phone_number', $digits)
+                                ->orWhere('phone_number', 'like', '%' . $last9);
+                        })
+                        ->where('created_at', '>=', now()->subHours(72))
+                        ->latest('id')
+                        ->first();
+                    if ($latestReport) {
+                        $reports = collect([$latestReport]);
+                    }
+                }
+            }
+
+            foreach ($reports as $report) {
+                $matchedReportIds[] = $report->id;
+                $currentStatus = strtolower(trim((string) ($report->delivery_status ?? 'sent')));
+                $currentRank = $rankMap[$currentStatus] ?? 0;
+
+                if ($incomingRank <= $currentRank) {
+                    continue;
+                }
+
+                $updates = ['delivery_status' => $normStatus];
+                if (($normStatus === 'delivered' || $normStatus === 'read') && $report->delivered_at === null) {
+                    $updates['delivered_at'] = $now;
+                }
+                if ($normStatus === 'read' && $report->read_at === null) {
+                    $updates['read_at'] = $now;
+                }
+
+                $report->update($updates);
+                $reportsUpdated++;
+            }
+        }
+
+        if (Schema::hasTable('crm_follow_ups') && Schema::hasColumn('crm_follow_ups', 'broadcast_delivery_status')) {
+            $tickets = collect();
+            if (! empty($matchedReportIds)) {
+                $tickets = CrmFollowUp::query()
+                    ->whereIn('broadcast_report_id', $matchedReportIds)
+                    ->get();
+            } elseif ($rawPhone) {
+                $digits = preg_replace('/\D/', '', $rawPhone) ?? '';
+                if (strlen($digits) >= 9) {
+                    $last9 = substr($digits, -9);
+                    $latestTicket = CrmFollowUp::query()
+                        ->where(function ($q) use ($digits, $last9): void {
+                            $q->where('phone_number', $digits)
+                                ->orWhere('phone_number', 'like', '%' . $last9);
+                        })
+                        ->where('created_at', '>=', now()->subHours(72))
+                        ->latest('id')
+                        ->first();
+                    if ($latestTicket) {
+                        $tickets = collect([$latestTicket]);
+                    }
+                }
+            }
+
+            foreach ($tickets as $ticket) {
+                $currentStatus = strtolower(trim((string) ($ticket->broadcast_delivery_status ?? 'sent')));
+                $currentRank = $rankMap[$currentStatus] ?? 0;
+                $ticketUpdates = [];
+
+                if ($incomingRank > $currentRank) {
+                    $ticketUpdates['broadcast_delivery_status'] = $normStatus;
+                }
+                if ($normStatus === 'read' && $ticket->broadcast_read_at === null) {
+                    $ticketUpdates['broadcast_read_at'] = $now;
+                }
+
+                if (! empty($ticketUpdates)) {
+                    $ticket->update($ticketUpdates);
+                    $crmUpdated++;
+                }
+            }
+        }
+
+        return [
+            'reports_updated' => $reportsUpdated,
+            'crm_updated' => $crmUpdated,
+        ];
     }
 
     /**
@@ -115,19 +238,40 @@ class CrmFollowUpService
             ->whereNotIn('status', ['WIN', 'LOSE'])
             ->get();
 
+        $hasCrmReadCol = Schema::hasColumn('crm_follow_ups', 'broadcast_delivery_status');
+        $hasReportReadCol = Schema::hasTable('broadcast_reports') && Schema::hasColumn('broadcast_reports', 'delivery_status');
+        $now = now();
+
         $updated = 0;
         foreach ($tickets as $ticket) {
             $payload = [
-                'last_reply_at' => now(),
+                'last_reply_at' => $now,
+                'last_reply_snippet' => $limitedSnippet,
             ];
-            if ($limitedSnippet !== null) {
-                $payload['last_reply_snippet'] = $limitedSnippet;
-            }
             if (strtoupper((string) $ticket->status) === 'NEW') {
                 $payload['status'] = 'RESPONDED';
             }
+            if ($hasCrmReadCol) {
+                $payload['broadcast_delivery_status'] = 'read';
+                if ($ticket->broadcast_read_at === null) {
+                    $payload['broadcast_read_at'] = $now;
+                }
+            }
 
             $ticket->update($payload);
+
+            if ($hasReportReadCol && $ticket->broadcast_report_id) {
+                BroadcastReport::query()
+                    ->where('id', $ticket->broadcast_report_id)
+                    ->where('status', 'sent')
+                    ->whereIn('delivery_status', ['sent', 'delivered'])
+                    ->update([
+                        'delivery_status' => 'read',
+                        'delivered_at' => DB::raw('COALESCE(delivered_at, CURRENT_TIMESTAMP)'),
+                        'read_at' => DB::raw('COALESCE(read_at, CURRENT_TIMESTAMP)'),
+                    ]);
+            }
+
             $updated++;
         }
 

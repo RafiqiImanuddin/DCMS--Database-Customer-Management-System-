@@ -1070,8 +1070,12 @@ async function startBaileysSocket(ctx) {
         else if (statusNum === 3) statusStr = 'delivered';
         else if (statusNum === 4 || statusNum === 5) statusStr = 'read';
 
-        if (statusStr && fromMe && remoteJid) {
-          const cleanPhone = remoteJid.replace(/@.*$/, '').replace(/\D/g, '');
+        if (statusStr && fromMe && remoteJid && !remoteJid.endsWith('@g.us')) {
+          let cleanPhone = remoteJid.replace(/@.*$/, '').replace(/\D/g, '');
+          if (remoteJid.endsWith('@lid') || (cleanPhone.length > 13 && !cleanPhone.startsWith('628'))) {
+            const resolved = await resolveParticipantPhone(remoteJid, '', '');
+            if (resolved) cleanPhone = resolved;
+          }
           sendToDCMSInbox({
             event: 'message.status_update',
             action: 'MESSAGE_STATUS_UPDATE',
@@ -1117,7 +1121,11 @@ async function startBaileysSocket(ctx) {
         const remoteJid = item.key.remoteJid;
         if (!remoteJid || remoteJid.endsWith('@g.us')) continue; // Khusus Inbox DM Personal
 
-        const cleanPhone = remoteJid.replace(/@.*$/, '').replace(/\D/g, '');
+        let cleanPhone = remoteJid.replace(/@.*$/, '').replace(/\D/g, '');
+        if (remoteJid.endsWith('@lid') || (cleanPhone.length > 13 && !cleanPhone.startsWith('628'))) {
+          const resolved = await resolveParticipantPhone(remoteJid, '', '');
+          if (resolved) cleanPhone = resolved;
+        }
         let statusStr = 'delivered';
         const r = item.receipt;
         if (r) {

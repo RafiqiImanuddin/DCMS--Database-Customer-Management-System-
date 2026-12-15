@@ -98,7 +98,51 @@ class BroadcastReportController extends Controller
         $totalResponded = 0;
         $totalWin = 0;
         $totalCrmTracked = 0;
+        $totalDelivered = 0;
+        $totalRead = 0;
         $batchConversionMetrics = [];
+        $hasReportReadCols = \Illuminate\Support\Facades\Schema::hasColumn('broadcast_reports', 'delivery_status');
+
+        if ($hasReportReadCols) {
+            $reportScope = BroadcastReport::query()->where('status', 'sent');
+            if (! $canViewAllBroadcasts) {
+                $reportScope->where('user_id', $userId);
+            }
+
+            $deliveryAgg = (clone $reportScope)
+                ->selectRaw("
+                    SUM(CASE WHEN delivery_status IN ('delivered', 'read') OR delivered_at IS NOT NULL OR read_at IS NOT NULL THEN 1 ELSE 0 END) as delivered_count,
+                    SUM(CASE WHEN delivery_status = 'read' OR read_at IS NOT NULL THEN 1 ELSE 0 END) as read_count
+                ")
+                ->first();
+
+            $totalDelivered = (int) ($deliveryAgg->delivered_count ?? 0);
+            $totalRead = (int) ($deliveryAgg->read_count ?? 0);
+
+            $visibleBatchIds = $batches->pluck('id')->filter()->values()->all();
+            if (! empty($visibleBatchIds)) {
+                $perBatchDelivery = BroadcastReport::query()
+                    ->whereIn('broadcast_batch_id', $visibleBatchIds)
+                    ->where('status', 'sent')
+                    ->selectRaw("
+                        broadcast_batch_id,
+                        SUM(CASE WHEN delivery_status IN ('delivered', 'read') OR delivered_at IS NOT NULL OR read_at IS NOT NULL THEN 1 ELSE 0 END) as delivered_count,
+                        SUM(CASE WHEN delivery_status = 'read' OR read_at IS NOT NULL THEN 1 ELSE 0 END) as read_count
+                    ")
+                    ->groupBy('broadcast_batch_id')
+                    ->get();
+
+                foreach ($perBatchDelivery as $dRow) {
+                    $batchConversionMetrics[(int) $dRow->broadcast_batch_id] = [
+                        'crm_total' => 0,
+                        'delivered' => (int) $dRow->delivered_count,
+                        'read' => (int) $dRow->read_count,
+                        'responded' => 0,
+                        'win' => 0,
+                    ];
+                }
+            }
+        }
 
         if (\Illuminate\Support\Facades\Schema::hasTable('crm_follow_ups')) {
             $crmBase = \App\Models\CrmFollowUp::query();
@@ -132,16 +176,27 @@ class BroadcastReportController extends Controller
                     ->get();
 
                 foreach ($perBatchRows as $row) {
-                    $batchConversionMetrics[(int) $row->broadcast_batch_id] = [
-                        'crm_total' => (int) $row->crm_total,
-                        'responded' => (int) $row->responded_count,
-                        'win' => (int) $row->win_count,
-                    ];
+                    $bId = (int) $row->broadcast_batch_id;
+                    $existing = $batchConversionMetrics[$bId] ?? ['crm_total' => 0, 'delivered' => 0, 'read' => 0, 'responded' => 0, 'win' => 0];
+                    $existing['crm_total'] = (int) $row->crm_total;
+                    $existing['responded'] = (int) $row->responded_count;
+                    $existing['win'] = (int) $row->win_count;
+                    if ($existing['read'] < $existing['responded']) {
+                        $existing['read'] = $existing['responded'];
+                    }
+                    $batchConversionMetrics[$bId] = $existing;
                 }
             }
         }
 
+        if ($totalRead < $totalResponded) {
+            $totalRead = $totalResponded;
+        }
+
         $conversionDenominator = $totalSent > 0 ? $totalSent : $totalCrmTracked;
+        $readTotalDenom = $totalRecipients > 0 ? $totalRecipients : $conversionDenominator;
+        $readFromTotalRate = $readTotalDenom > 0 ? round(($totalRead / $readTotalDenom) * 100, 1) : 0;
+        $readFromSentRate = $conversionDenominator > 0 ? round(($totalRead / $conversionDenominator) * 100, 1) : 0;
         $responseRate = $conversionDenominator > 0 ? round(($totalResponded / $conversionDenominator) * 100, 1) : 0;
         $conversionRate = $conversionDenominator > 0 ? round(($totalWin / $conversionDenominator) * 100, 1) : 0;
 
@@ -153,7 +208,11 @@ class BroadcastReportController extends Controller
             'totalBatches' => $totalBatches,
             'totalRecipients' => $totalRecipients,
             'totalSent' => $totalSent,
+            'totalDelivered' => $totalDelivered,
+            'totalRead' => $totalRead,
             'avgDeliveryRate' => $avgDeliveryRate,
+            'readFromTotalRate' => $readFromTotalRate,
+            'readFromSentRate' => $readFromSentRate,
             'totalResponded' => $totalResponded,
             'totalWin' => $totalWin,
             'responseRate' => $responseRate,
@@ -204,8 +263,23 @@ class BroadcastReportController extends Controller
 
         $batchResponded = 0;
         $batchWin = 0;
+        $batchDelivered = 0;
+        $batchRead = 0;
         $batchResponseRate = 0.0;
         $batchConversionRate = 0.0;
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('broadcast_reports', 'delivery_status')) {
+            $batchDeliveryAgg = $batchModel->reports()
+                ->where('status', 'sent')
+                ->selectRaw("
+                    SUM(CASE WHEN delivery_status IN ('delivered', 'read') OR delivered_at IS NOT NULL OR read_at IS NOT NULL THEN 1 ELSE 0 END) as delivered_count,
+                    SUM(CASE WHEN delivery_status = 'read' OR read_at IS NOT NULL THEN 1 ELSE 0 END) as read_count
+                ")
+                ->first();
+            $batchDelivered = (int) ($batchDeliveryAgg->delivered_count ?? 0);
+            $batchRead = (int) ($batchDeliveryAgg->read_count ?? 0);
+        }
+
         if (\Illuminate\Support\Facades\Schema::hasTable('crm_follow_ups')) {
             $batchAgg = \App\Models\CrmFollowUp::query()
                 ->where('broadcast_batch_id', $batchModel->id)
@@ -222,6 +296,15 @@ class BroadcastReportController extends Controller
             $batchConversionRate = $denom > 0 ? round(($batchWin / $denom) * 100, 1) : 0.0;
         }
 
+        if ($batchRead < $batchResponded) {
+            $batchRead = $batchResponded;
+        }
+
+        $totalTargetDenom = (int) $batchModel->total_recipients > 0 ? (int) $batchModel->total_recipients : (int) $batchModel->total_sent;
+        $sentDenom = (int) $batchModel->total_sent > 0 ? (int) $batchModel->total_sent : $totalTargetDenom;
+        $batchReadFromTotalRate = $totalTargetDenom > 0 ? round(($batchRead / $totalTargetDenom) * 100, 1) : 0.0;
+        $batchReadFromSentRate = $sentDenom > 0 ? round(($batchRead / $sentDenom) * 100, 1) : 0.0;
+
         if ($request->wantsJson() || $request->ajax() || $request->query('format') === 'json') {
             $reports = $reportsQuery->latest()->get();
             return response()->json([
@@ -235,7 +318,11 @@ class BroadcastReportController extends Controller
                     'total_recipients' => (int) $batchModel->total_recipients,
                     'total_sent' => (int) $batchModel->total_sent,
                     'total_failed' => (int) $batchModel->total_failed,
+                    'delivered_count' => $batchDelivered,
+                    'read_count' => $batchRead,
                     'delivery_rate' => (float) $batchModel->delivery_rate,
+                    'read_from_total_rate' => $batchReadFromTotalRate,
+                    'read_from_sent_rate' => $batchReadFromSentRate,
                     'responded_count' => $batchResponded,
                     'response_rate' => $batchResponseRate,
                     'win_count' => $batchWin,
@@ -248,6 +335,15 @@ class BroadcastReportController extends Controller
                 'full_url' => route('broadcasts.batches.show', $batchModel),
                 'reports' => $reports->map(function ($r) use ($deviceMap) {
                     $sender = $r->resolveSenderInfo($deviceMap);
+                    $dStatus = $r->status === 'failed'
+                        ? 'failed'
+                        : strtolower((string) ($r->delivery_status ?? 'sent'));
+                    $dLabel = match ($dStatus) {
+                        'read' => 'Dibaca (✓✓)',
+                        'delivered' => 'Tersampaikan (✓✓)',
+                        'failed' => 'Gagal',
+                        default => $r->status === 'sent' ? 'Terkirim (✓)' : ucfirst($r->status),
+                    };
 
                     return [
                         'id' => $r->id,
@@ -258,7 +354,9 @@ class BroadcastReportController extends Controller
                         'sender_phone' => $sender['phone'],
                         'sender_display' => $sender['display'],
                         'status' => $r->status,
-                        'status_label' => $r->status === 'sent' ? 'Terkirim' : ($r->status === 'failed' ? 'Gagal' : ucfirst($r->status)),
+                        'delivery_status' => $dStatus,
+                        'status_label' => $dLabel,
+                        'read_at' => $r->read_at?->timezone('Asia/Makassar')->format('d M Y H:i'),
                         'provider_response' => $r->provider_response,
                         'sent_at' => $r->sent_at?->format('d M Y H:i') ?: '-',
                         'message' => $r->message,
@@ -274,6 +372,10 @@ class BroadcastReportController extends Controller
             'reports' => $reports,
             'broadcastDeviceMap' => $deviceMap,
             'batchMetrics' => [
+                'delivered' => $batchDelivered,
+                'read' => $batchRead,
+                'read_from_total_rate' => $batchReadFromTotalRate,
+                'read_from_sent_rate' => $batchReadFromSentRate,
                 'responded' => $batchResponded,
                 'response_rate' => $batchResponseRate,
                 'win' => $batchWin,

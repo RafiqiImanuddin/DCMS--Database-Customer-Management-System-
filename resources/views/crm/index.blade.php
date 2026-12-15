@@ -45,8 +45,8 @@
     </div>
 </div>
 
-<!-- 8 KPI Summary Cards (Clickable Filter) -->
-<div class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+<!-- 9 KPI Summary Cards (Clickable Filter) -->
+<div class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
     <a href="{{ route('crm.index', request()->except(['status', 'page'])) }}" class="dcms-card p-4 border-l-4 border-l-brand-500 transition hover:shadow-md {{ $activeStatus === '' ? 'ring-2 ring-brand-500 bg-brand-50/50' : '' }}">
         <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total CRM</div>
         <div class="mt-2 text-2xl font-black text-slate-900">{{ number_format($kpis['total'], 0, ',', '.') }}</div>
@@ -57,6 +57,12 @@
         <div class="text-[11px] font-bold uppercase tracking-wider text-amber-700">New / Belum FU</div>
         <div class="mt-2 text-2xl font-black text-amber-700">{{ number_format($kpis['new'], 0, ',', '.') }}</div>
         <div class="mt-0.5 text-[11px] text-amber-600 font-semibold">Menunggu follow-up</div>
+    </a>
+
+    <a href="{{ route('crm.index', array_merge(request()->except('page'), ['status' => 'READ_ONLY'])) }}" class="dcms-card p-4 border-l-4 border-l-blue-500 transition hover:shadow-md {{ $activeStatus === 'READ_ONLY' ? 'ring-2 ring-blue-500 bg-blue-50/40' : '' }}">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-blue-700">Hanya Dibaca</div>
+        <div class="mt-2 text-2xl font-black text-blue-700">{{ number_format($kpis['read_only'] ?? 0, 0, ',', '.') }}</div>
+        <div class="mt-0.5 text-[11px] text-blue-600 font-semibold">Total dibaca: {{ $kpis['read_rate'] ?? 0 }}%</div>
     </a>
 
     <a href="{{ route('crm.index', array_merge(request()->except('page'), ['status' => 'RESPONDED'])) }}" class="dcms-card p-4 border-l-4 border-l-indigo-500 transition hover:shadow-md {{ $activeStatus === 'RESPONDED' ? 'ring-2 ring-indigo-500 bg-indigo-50/40' : '' }}">
@@ -116,6 +122,8 @@
             <select name="status" class="dcms-input py-2.5 text-xs font-semibold">
                 <option value="">Semua Status</option>
                 <option value="NEW" @selected($activeStatus === 'NEW')>New / Belum FU</option>
+                <option value="READ_ONLY" @selected($activeStatus === 'READ_ONLY')>Hanya Dibaca (Tanpa Balas)</option>
+                <option value="READ_ALL" @selected($activeStatus === 'READ_ALL')>Semua Dibaca (Baca + Balas)</option>
                 <option value="RESPONDED" @selected($activeStatus === 'RESPONDED')>Responded (Menunggu FU)</option>
                 <option value="REPLIED" @selected($activeStatus === 'REPLIED')>Semua Pernah Balas WA</option>
                 <option value="ON PROGRESS" @selected($activeStatus === 'ON PROGRESS')>On Progress (Semua)</option>
@@ -265,10 +273,27 @@
                                 class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition {{ $pillClass }} {{ $isGuest ? 'cursor-default' : 'hover:scale-105 cursor-pointer' }}">
                                 <span>{{ $pillLabel }}</span>
                             </button>
+                            @php
+                                $deliverySt = strtolower((string) ($item->broadcast_delivery_status ?? 'sent'));
+                                $isReadOnlyRow = $st === 'NEW'
+                                    && $item->last_reply_at === null
+                                    && trim((string) $item->last_reply_snippet) === ''
+                                    && ($deliverySt === 'read' || $item->broadcast_read_at !== null);
+                            @endphp
                             @if ($item->last_reply_at)
                                 <div class="mt-1 text-[10px] font-semibold text-indigo-700 truncate max-w-[150px] mx-auto" title="{{ $item->last_reply_snippet }}">
                                     Balasan: {{ $item->last_reply_snippet ?: $item->last_reply_at->diffForHumans() }}
                                 </div>
+                            @elseif ($isReadOnlyRow)
+                                <div class="mt-1.5 inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700" title="{{ $item->broadcast_read_at ? 'Dibaca pada ' . $item->broadcast_read_at->timezone('Asia/Makassar')->format('d M Y H:i') . ' WITA' : 'Pesan broadcast telah dibaca' }}">
+                                    <span>✓✓</span>
+                                    <span>Hanya Dibaca</span>
+                                </div>
+                                @if ($item->broadcast_read_at)
+                                    <div class="mt-0.5 text-[9px] text-slate-400">{{ $item->broadcast_read_at->diffForHumans() }}</div>
+                                @endif
+                            @elseif ($deliverySt === 'delivered' && $st === 'NEW')
+                                <div class="mt-1 text-[10px] font-medium text-slate-400">✓✓ Tersampaikan</div>
                             @endif
                             @if ($item->lose_reason && $st === 'LOSE')
                                 <div class="mt-0.5 text-[10px] font-semibold text-rose-600">{{ $item->lose_reason }}</div>

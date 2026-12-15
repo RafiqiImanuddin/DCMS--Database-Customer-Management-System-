@@ -272,6 +272,8 @@ class BroadcastService
 
             $report->update([
                 'status' => $res['success'] ? 'sent' : 'failed',
+                'external_message_id' => $res['success'] ? $msgId : null,
+                'delivery_status' => $res['success'] ? 'sent' : 'failed',
                 'provider_response' => $fullResponse,
                 'sent_at' => $res['success'] ? now() : null,
             ]);

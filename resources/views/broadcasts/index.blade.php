@@ -43,11 +43,16 @@
         <p class="mt-1 text-2xl font-black text-slate-900">{{ number_format($totalRecipients) }}</p>
         <p class="mt-0.5 text-[10px] text-slate-400">Nomor penerima</p>
     </div>
-    <div class="dcms-card p-4">
-        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Pesan Terkirim</p>
+    <div class="dcms-card p-4 border-l-4 border-l-emerald-500">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Pesan Terkirim</p>
         <p class="mt-1 text-2xl font-black text-emerald-600">{{ number_format($totalSent) }}</p>
-        <p class="mt-0.5 text-[10px] text-slate-400">Delivery rate: {{ $avgDeliveryRate }}%</p>
+        <p class="mt-0.5 text-[10px] font-semibold text-emerald-700">{{ $avgDeliveryRate }}% dari total target</p>
     </div>
+    <a href="{{ auth()->user()?->canAccessFeature('crm') ? route('crm.index', ['status' => 'READ_ALL']) : '#' }}" class="dcms-card p-4 border-l-4 border-l-sky-500 transition hover:shadow-md">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-sky-700">Pesan Dibaca</p>
+        <p class="mt-1 text-2xl font-black text-sky-700">{{ number_format($totalRead ?? 0) }}</p>
+        <p class="mt-0.5 text-[10px] font-semibold text-sky-600">{{ $readFromTotalRate ?? 0 }}% target · {{ $readFromSentRate ?? 0 }}% terkirim</p>
+    </a>
     <a href="{{ auth()->user()?->canAccessFeature('crm') ? route('crm.index', ['status' => 'REPLIED']) : '#' }}" class="dcms-card p-4 border-l-4 border-l-indigo-500 transition hover:shadow-md">
         <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-700">Responded</p>
         <p class="mt-1 text-2xl font-black text-indigo-700">{{ number_format($totalResponded ?? 0) }}</p>
@@ -58,11 +63,6 @@
         <p class="mt-1 text-2xl font-black text-purple-700">{{ $conversionRate ?? 0 }}%</p>
         <p class="mt-0.5 text-[10px] font-semibold text-emerald-700">{{ number_format($totalWin ?? 0) }} Closing WIN</p>
     </a>
-    <div class="dcms-card p-4">
-        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Rata-rata Delivery</p>
-        <p class="mt-1 text-2xl font-black text-purple-600">{{ $avgDeliveryRate }}%</p>
-        <p class="mt-0.5 text-[10px] text-slate-400">Tingkat keberhasilan</p>
-    </div>
 </div>
 
 <!-- Banner Status Proteksi Anti-Banned & Delay (Ringkas) -->
@@ -166,6 +166,7 @@
                         </th>
                         <th class="px-4 py-3.5 text-center">Sent / Recipient</th>
                         <th class="px-4 py-3.5 text-center">Delivery Rate</th>
+                        <th class="px-4 py-3.5 text-center">Dibaca</th>
                         <th class="px-4 py-3.5 text-center">Responded</th>
                         <th class="px-4 py-3.5 text-center">Conversion Rate</th>
                         <th class="px-4 py-3.5">Send At</th>
@@ -217,11 +218,24 @@
                             </span>
                         </td>
                         @php
-                            $bm = $batchConversionMetrics[$batch->id] ?? ['crm_total' => 0, 'responded' => 0, 'win' => 0];
+                            $bm = $batchConversionMetrics[$batch->id] ?? ['crm_total' => 0, 'delivered' => 0, 'read' => 0, 'responded' => 0, 'win' => 0];
+                            $bTargetDenom = (int) $batch->total_recipients > 0 ? (int) $batch->total_recipients : (int) $bm['crm_total'];
                             $bDenom = (int) $batch->total_sent > 0 ? (int) $batch->total_sent : (int) $bm['crm_total'];
+                            $bReadTotalRate = $bTargetDenom > 0 ? round(($bm['read'] / $bTargetDenom) * 100, 1) : 0;
+                            $bReadSentRate = $bDenom > 0 ? round(($bm['read'] / $bDenom) * 100, 1) : 0;
                             $bRespRate = $bDenom > 0 ? round(($bm['responded'] / $bDenom) * 100, 1) : 0;
                             $bConvRate = $bDenom > 0 ? round(($bm['win'] / $bDenom) * 100, 1) : 0;
                         @endphp
+                        <td class="px-4 py-4 text-center whitespace-nowrap">
+                            @if($bm['read'] > 0)
+                                <a href="{{ route('crm.index', ['campaign' => $batch->title, 'status' => 'READ_ALL']) }}" class="inline-flex flex-col items-center rounded-xl border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700 hover:bg-sky-100">
+                                    <span>{{ $bm['read'] }} <span class="text-[10px] font-semibold text-sky-600">({{ $bReadTotalRate }}% target)</span></span>
+                                    <span class="text-[10px] font-medium text-sky-500">{{ $bReadSentRate }}% dari terkirim</span>
+                                </a>
+                            @else
+                                <span class="text-xs text-slate-400">0 (0%)</span>
+                            @endif
+                        </td>
                         <td class="px-4 py-4 text-center whitespace-nowrap">
                             @if($bm['responded'] > 0)
                                 <a href="{{ route('crm.index', ['campaign' => $batch->title, 'status' => 'REPLIED']) }}" class="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
@@ -298,7 +312,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="8" class="px-5 py-12 text-center">
+                        <td colspan="9" class="px-5 py-12 text-center">
                             <div class="mx-auto max-w-sm text-center">
                                 <div class="mx-auto flex size-12 items-center justify-center rounded-2xl bg-purple-50 text-purple-600 mb-3">
                                     <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/></svg>
@@ -456,8 +470,8 @@
         </div>
 
         <div id="modalBatchContent" class="hidden flex-1 overflow-y-auto p-5 space-y-5">
-            <!-- 4 KPI Summary Cards -->
-            <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <!-- 5 KPI Summary Cards -->
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
                 <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Target Penerima</span>
                     <span id="modalKpiRecipients" class="mt-1 text-xl sm:text-2xl font-black text-slate-900 block">0</span>
@@ -466,7 +480,12 @@
                 <div class="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5">
                     <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">Pesan Terkirim</span>
                     <span id="modalKpiSent" class="mt-1 text-xl sm:text-2xl font-black text-emerald-600 block">0</span>
-                    <span class="text-[10px] text-emerald-600 font-medium">Sukses terkirim via WhatsApp</span>
+                    <span id="modalKpiSentSub" class="text-[10px] text-emerald-600 font-medium">Sukses terkirim via WhatsApp</span>
+                </div>
+                <div class="rounded-xl border border-sky-200 bg-sky-50/40 p-3.5">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-sky-700 block">Pesan Dibaca</span>
+                    <span id="modalKpiRead" class="mt-1 text-xl sm:text-2xl font-black text-sky-700 block">0</span>
+                    <span id="modalKpiReadSub" class="text-[10px] text-sky-600 font-medium">0% target · 0% terkirim</span>
                 </div>
                 <div class="rounded-xl border border-rose-200 bg-rose-50/40 p-3.5">
                     <span class="text-[10px] font-bold uppercase tracking-wider text-rose-700 block">Pesan Gagal</span>
@@ -509,6 +528,8 @@
                         </div>
                         <select id="modalRecipientStatusFilter" onchange="applyModalRecipientFilter()" class="dcms-input py-1 text-xs rounded-lg">
                             <option value="">Semua Status</option>
+                            <option value="read">Dibaca (✓✓)</option>
+                            <option value="delivered">Tersampaikan (✓✓)</option>
                             <option value="sent">Terkirim</option>
                             <option value="failed">Gagal</option>
                         </select>
@@ -807,9 +828,15 @@ function renderBatchDetailModal(data) {
         }
     }
 
-    // 4 KPI Cards
+    // 5 KPI Cards
     document.getElementById('modalKpiRecipients').innerText = Number(batch.total_recipients || 0).toLocaleString();
     document.getElementById('modalKpiSent').innerText = Number(batch.total_sent || 0).toLocaleString();
+    const sentSubEl = document.getElementById('modalKpiSentSub');
+    if (sentSubEl) sentSubEl.innerText = `${batch.delivery_rate || 0}% dari total target`;
+    const readEl = document.getElementById('modalKpiRead');
+    if (readEl) readEl.innerText = Number(batch.read_count || 0).toLocaleString();
+    const readSubEl = document.getElementById('modalKpiReadSub');
+    if (readSubEl) readSubEl.innerText = `${batch.read_from_total_rate || 0}% target · ${batch.read_from_sent_rate || 0}% terkirim`;
     document.getElementById('modalKpiFailed').innerText = Number(batch.total_failed || 0).toLocaleString();
     document.getElementById('modalKpiRate').innerText = (batch.delivery_rate || 0) + '%';
 
@@ -861,7 +888,9 @@ function applyModalRecipientFilter() {
             (r.sender_display && r.sender_display.toLowerCase().includes(query)) ||
             (r.message && r.message.toLowerCase().includes(query));
 
-        const matchStatus = !status || r.status === status;
+        const matchStatus = !status
+            || r.status === status
+            || r.delivery_status === status;
         return matchText && matchStatus;
     });
 
@@ -895,11 +924,16 @@ function renderRecipientRows(list) {
 
     let rowsHtml = '';
     list.forEach(r => {
+        const dSt = r.delivery_status || r.status;
+        const isRead = dSt === 'read';
+        const isDelivered = dSt === 'delivered';
         const isSent = r.status === 'sent';
         const isFailed = r.status === 'failed';
-        const badgeClass = isSent 
-            ? 'bg-emerald-100 text-emerald-800' 
-            : (isFailed ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700');
+        const badgeClass = isRead
+            ? 'bg-sky-100 text-sky-800'
+            : (isDelivered
+                ? 'bg-cyan-100 text-cyan-800'
+                : (isSent ? 'bg-emerald-100 text-emerald-800' : (isFailed ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700')));
 
         rowsHtml += `
             <tr class="align-top hover:bg-slate-50/70 transition text-xs">
