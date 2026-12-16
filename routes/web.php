@@ -215,6 +215,7 @@ Route::prefix('api')->group(function () {
     Route::match(['get', 'post'], '/toggle-keep-delete', [WorkspaceSosmedController::class, 'toggleKeepDeleteFeature'])->name('api.sosmed.toggle_keep_delete');
     Route::match(['get', 'post'], '/fonnte-webhook', [\App\Http\Controllers\Api\SosmedKeepWebhookController::class, 'handle'])->name('api.fonnte_webhook');
     Route::get('/sosmed-keeps', [\App\Http\Controllers\Api\SosmedKeepWebhookController::class, 'getKeeps'])->name('api.sosmed.get_keeps');
+    Route::get('/sosmed-keeps/kpi-summary', [\App\Http\Controllers\Api\SosmedKeepWebhookController::class, 'getKeepsKpiSummary'])->name('api.sosmed.keeps_kpi_summary');
     Route::get('/sosmed-keeps/latest', [\App\Http\Controllers\Api\SosmedKeepWebhookController::class, 'getLatestKeeps'])->name('api.sosmed.get_latest_keeps');
     Route::get('/sosmed-keeps/google-sheet-status', [WorkspaceSosmedController::class, 'googleSheetKeepStatus'])->name('api.sosmed.google_sheet_status');
     Route::post('/sosmed-keeps/import-google-sheet', [WorkspaceSosmedController::class, 'importKeepGoogleSheet'])->name('api.sosmed.import_google_sheet');

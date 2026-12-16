@@ -92,7 +92,7 @@
 
             <div class="dcms-card p-4 border-l-4 border-l-purple-500 cursor-pointer hover:shadow-md transition select-none" onclick="filterMarketplaceByQuick('ALL', 'WIN')">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-purple-800">Closing Rate</div>
-                <div class="mt-2 text-2xl font-black text-purple-700" id="mpClosingRate">0%</div>
+                <div class="mt-2 text-2xl font-black text-purple-700" id="mpClosingRate">0.00%</div>
                 <div class="mt-0.5 text-[11px] text-slate-500" id="mpUnassignSub">Unassign: 0</div>
             </div>
         </div>

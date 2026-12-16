@@ -119,7 +119,7 @@
             <!-- Closing Rate -->
             <div class="dcms-card p-3.5 border-l-4 border-l-purple-500 cursor-pointer hover:shadow-md transition" onclick="switchTab(4); setTimeout(() => filterByKeepStatus('WIN'), 200);" title="Rasio Keberhasilan WIN (Klik untuk buka Format Keep)">
                 <span class="text-[11px] font-bold uppercase tracking-wider text-purple-800">Closing Rate</span>
-                <div class="mt-1.5 text-2xl font-black text-purple-700" id="tab10KpiClosingRate">0%</div>
+                <div class="mt-1.5 text-2xl font-black text-purple-700" id="tab10KpiClosingRate">0.00%</div>
                 <div class="mt-0.5 text-[11px] text-slate-400">Rasio WIN</div>
             </div>
         </div>

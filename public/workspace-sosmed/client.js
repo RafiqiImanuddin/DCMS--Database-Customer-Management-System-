@@ -2380,6 +2380,7 @@ async function loadKeepData(callbackOrSilent = false, maybeCallback = null) {
     const resSql = await fetch(`/api/sosmed-keeps?t=${Date.now()}`);
     if (resSql.ok) {
       const json = await resSql.json();
+      window.latestKeepBackendKpi = json?.kpi_summary || null;
       if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
         // Deduplikasi cerdas di client: satukan duplikat ganda jika ada 2 pesan sama dari Fonnte + Baileys
         const deduplicated = [];
@@ -3128,6 +3129,12 @@ function resolveEffectiveKeepStatus(r) {
 }
 window.resolveEffectiveKeepStatus = resolveEffectiveKeepStatus;
 
+function formatKeepClosingRate(winCount, totalCount) {
+  if (!totalCount || totalCount <= 0) return '0.00';
+  return ((winCount / totalCount) * 100).toFixed(2);
+}
+window.formatKeepClosingRate = formatKeepClosingRate;
+
 function updateKeepActiveCardStyle(currentStatus) {
   const cards = {
     'ALL': document.getElementById('cardKeepTotal'),
@@ -3260,7 +3267,7 @@ function applyKeepFilters() {
   });
 
   const total = kpiRows.length;
-  const closingRate = total > 0 ? Math.round((winCount / total) * 100) : 0;
+  const closingRate = formatKeepClosingRate(winCount, total);
 
   if (document.getElementById('keepTotalCount')) document.getElementById('keepTotalCount').innerText = total.toLocaleString('id-ID');
   if (document.getElementById('keepUnassignCount')) document.getElementById('keepUnassignCount').innerText = unassignCount.toLocaleString('id-ID');
@@ -3947,7 +3954,7 @@ function renderBranchOLADashboard(baseRows = null) {
   const elWinMeta = document.getElementById('olaClosingRateMeta');
   if (elWin) elWin.innerText = totals.totalWin.toLocaleString('id-ID');
   if (elWinMeta) {
-    const winRate = totals.totalKeep > 0 ? Math.round((totals.totalWin / totals.totalKeep) * 100) : 0;
+    const winRate = formatKeepClosingRate(totals.totalWin, totals.totalKeep);
     elWinMeta.innerText = `Closing rate: ${winRate}% (${totals.totalWin} deal)`;
   }
 
@@ -4467,7 +4474,7 @@ function renderTab10OLADashboard() {
   });
 
   const tab10Total = tab10KpiRows.length;
-  const tab10ClosingRate = tab10Total > 0 ? Math.round((tab10Win / tab10Total) * 100) : 0;
+  const tab10ClosingRate = formatKeepClosingRate(tab10Win, tab10Total);
 
   const elKpiTotal = document.getElementById('tab10KpiTotalKeep');
   const elKpiUnassign = document.getElementById('tab10KpiUnassign');
@@ -5542,7 +5549,7 @@ function applyMarketplaceFilters() {
 
   const totalMp = kpiAllMp.length;
   const activeDenom = activeChannelRows.length;
-  const closingRateMp = activeDenom > 0 ? Math.round((winCount / activeDenom) * 100) : 0;
+  const closingRateMp = formatKeepClosingRate(winCount, activeDenom);
 
   const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val; };
   setTxt('mpTotalCount', totalMp.toLocaleString('id-ID'));
@@ -19131,10 +19138,19 @@ function renderKeepAdminDashboard() {
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const currentYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const sevenDaysAgo = new Date(now.getTime() - (7 * 24 * 60 * 60 * 1000));
+  const idMonths = ['januari', 'februari', 'maret', 'april', 'mei', 'juni', 'juli', 'agustus', 'september', 'oktober', 'november', 'desember'];
+  const enMonths = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+  const curYear = now.getFullYear();
+  const curMonthIdx = now.getMonth();
+  const curMonthPad = String(curMonthIdx + 1).padStart(2, '0');
+  const curYearShort = String(curYear).slice(-2);
+  const curIdMonth = idMonths[curMonthIdx];
+  const curEnMonth = enMonths[curMonthIdx];
 
-  // 3. Filter Data - HANYA mengambil baris yang terdaftar di data Karyawan & Bobot KPI (kecuali keep dihapus dari grup WA)
+  // 3. Filter Data - HANYA mengambil baris reguler (Marketplace ONLINE dipisah) & terdaftar di Karyawan (kecuali keep dihapus dari grup WA)
   const filtered = rows.filter(r => {
     if (isKeepDeletedInGroup(r)) return false;
+    if (typeof isMarketplaceKeep === 'function' && isMarketplaceKeep(r)) return false;
     // 0. Filter Karyawan Resmi (Abaikan WHATSAPP COEX, ADIRA, GADGET MART, unknown, dll)
     const emp = matchRowToKaryawan(r, masterEmployees);
     if (!emp) return false;
@@ -19143,7 +19159,10 @@ function renderKeepAdminDashboard() {
     // A. Filter Periode
     const ts = String(r['Timestamp'] || r.keep_timestamp || '').trim();
     const pStr = String(r['PERIODE'] || '').trim().toLowerCase();
-    const isCurrentPeriod = pStr.includes('november 2026') || pStr.includes('11-2026') || pStr.includes('nov 2026');
+    const isCurrentPeriod = pStr.includes(`${curIdMonth} ${curYear}`)
+      || pStr.includes(`${curIdMonth}-${curYearShort}`)
+      || pStr.includes(`${curEnMonth.slice(0, 3)} ${curYear}`)
+      || pStr.includes(`${curMonthPad}-${curYear}`);
 
     if (periodVal === 'THIS_MONTH') {
       if (!isCurrentPeriod && !ts.startsWith(currentYearMonth) && !ts.includes(`/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`)) {
@@ -19215,15 +19234,15 @@ function renderKeepAdminDashboard() {
     const st = adminStatsMap[adminKey];
     st.total++;
 
-    const status = String(r['Status'] || r.status || '').trim().toUpperCase();
+    const status = resolveEffectiveKeepStatus(r);
     if (status === 'WIN') {
       st.win++;
       totalFilteredWin++;
       totalFilteredFinished++;
-    } else if (status.startsWith('ON PROGRESS')) {
+    } else if (status.includes('PROGRESS')) {
       st.progress++;
       totalFilteredProgress++;
-    } else if (status === 'LOSE' || status === 'TAKE OUT' || status === 'DOUBLE KEEP') {
+    } else if (status === 'LOSE' || status === 'TAKE OUT' || status === 'DOUBLE KEEP' || status.includes('CANCEL') || status.includes('BATAL')) {
       st.lose++;
       totalFilteredLose++;
       totalFilteredFinished++;
@@ -19245,14 +19264,10 @@ function renderKeepAdminDashboard() {
     st.cabangCounts[cab] = (st.cabangCounts[cab] || 0) + 1;
   });
 
-  // 5. Update KPI Highlight Cards (Standar Konversi: Total WIN / Total Keep)
-  const overallClosingRate = totalFilteredKeep > 0 
-    ? ((totalFilteredWin / totalFilteredKeep) * 100).toFixed(1)
-    : '0.0';
+  // 5. Update KPI Highlight Cards (Standar Konversi: Total WIN / Total Keep, 2 desimal)
+  const overallClosingRate = formatKeepClosingRate(totalFilteredWin, totalFilteredKeep);
 
-  const winShare = totalFilteredKeep > 0 
-    ? ((totalFilteredWin / totalFilteredKeep) * 100).toFixed(1) 
-    : '0';
+  const winShare = formatKeepClosingRate(totalFilteredWin, totalFilteredKeep);
 
   const adminList = Object.values(adminStatsMap);
 
@@ -19335,13 +19350,13 @@ function renderKeepAdminDashboard() {
   }
 
   tbody.innerHTML = adminList.map((adm, idx) => {
-    // Closing Rate = WIN / TOTAL KEEP
+    // Closing Rate = WIN / TOTAL KEEP (2 desimal)
     const rateVal = adm.total > 0 ? ((adm.win / adm.total) * 100) : 0;
-    const rateFormatted = rateVal.toFixed(1);
+    const rateFormatted = rateVal.toFixed(2);
 
     // Rasio WIN terhadap keep yang sudah selesai (WIN + LOSE) untuk perbandingan
     const finishedCount = adm.win + adm.lose;
-    const finishedRateVal = finishedCount > 0 ? ((adm.win / finishedCount) * 100).toFixed(1) : '0.0';
+    const finishedRateVal = finishedCount > 0 ? ((adm.win / finishedCount) * 100).toFixed(2) : '0.00';
 
     // Cabang Dominan & Distribusi Semua Cabang
     let topCab = '-';

@@ -15,6 +15,14 @@ class SosmedKeep extends Model
 
     protected $guarded = ['id'];
 
+    /** @var array<int, string> */
+    public const DELETED_STATUSES = [
+        'DIHAPUS GRUP',
+        'HAPUS GRUP',
+        'DELETED_IN_GROUP',
+        'HAPUS',
+    ];
+
     protected $casts = [
         'keep_timestamp' => 'datetime',
         'tanggal_input_ar' => 'datetime',
@@ -57,7 +65,7 @@ class SosmedKeep extends Model
     public static function resolveAutoStatusFromReportAr(?string $currentStatus, ?string $reportAr, bool $forceManualAr = false): string
     {
         $normStatus = strtoupper(trim((string) $currentStatus));
-        $deletedStatuses = ['DIHAPUS GRUP', 'HAPUS GRUP', 'DELETED_IN_GROUP', 'HAPUS'];
+        $deletedStatuses = self::DELETED_STATUSES;
 
         if (! self::hasValidReportAr($reportAr)) {
             return $normStatus !== '' ? $normStatus : 'PENDING';

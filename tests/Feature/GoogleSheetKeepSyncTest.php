@@ -274,4 +274,114 @@ class GoogleSheetKeepSyncTest extends TestCase
             'status' => 'WIN',
         ]);
     }
+
+    public function test_keep_kpi_summary_centralizes_win_or_report_ar_separates_online_and_formats_two_decimals(): void
+    {
+        $manager = User::factory()->create(['role' => 'superadmin']);
+        $adminSosmed = User::factory()->create([
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 18',
+        ]);
+
+        // 1. WIN eksplisit (Reguler, SOSMED 18)
+        SosmedKeep::create([
+            'nama' => 'Cust Win Status',
+            'nomor_wa' => '628111000111',
+            'barang_keep' => 'iPhone 15',
+            'cabang' => 'SAMPIT',
+            'kode_sosmed' => 'SOSMED 18',
+            'status' => 'WIN',
+            'periode' => 'Desember-26',
+        ]);
+
+        // 2. Legacy row dengan status ON PROGRESS tetapi memiliki Report AR valid -> dihitung WIN (via DB insert agar menguji fallback query mentah)
+        \Illuminate\Support\Facades\DB::table('sosmed_keeps')->insert([
+            'nama' => 'Cust Win Report AR',
+            'nomor_wa' => '628111000222',
+            'barang_keep' => 'Soundcore R50i',
+            'cabang' => 'SAMPIT',
+            'kode_sosmed' => 'SOSMED 18',
+            'kode_sosmed_norm' => 'SOSMED 18',
+            'report_ar' => '260336719',
+            'status' => 'ON PROGRESS',
+            'periode' => 'Desember-26',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // 3. Row aktif ON PROGRESS tanpa Report AR (Reguler, SOSMED 17)
+        SosmedKeep::create([
+            'nama' => 'Cust Progress',
+            'nomor_wa' => '628111000333',
+            'barang_keep' => 'Samsung Z Fold 8',
+            'cabang' => 'BJMC',
+            'kode_sosmed' => 'SOSMED 17',
+            'status' => 'ON PROGRESS',
+            'periode' => 'Desember-26',
+        ]);
+
+        // 4. Row DIHAPUS GRUP -> wajib dikecualikan dari total_keep & closing_rate
+        SosmedKeep::create([
+            'nama' => 'Cust Deleted Group',
+            'nomor_wa' => '628111000444',
+            'barang_keep' => 'Redmi Pad 2',
+            'cabang' => 'BJMC',
+            'kode_sosmed' => 'SOSMED 17',
+            'report_ar' => '260999999',
+            'status' => 'DIHAPUS GRUP',
+            'periode' => 'Desember-26',
+        ]);
+
+        // 5. Row cabang ONLINE -> wajib terpisah ke scope=marketplace
+        SosmedKeep::create([
+            'nama' => 'Cust Marketplace Online',
+            'nomor_wa' => '628111000555',
+            'barang_keep' => 'Lenovo Ideapad',
+            'cabang' => 'ONLINE',
+            'kode_sosmed' => 'SOSMED 18',
+            'status' => 'WIN',
+            'periode' => 'Desember-26',
+        ]);
+
+        // Scope regular untuk manager: 3 aktif (2 WIN: 1 status + 1 report_ar, 1 ON PROGRESS) => 66.67%
+        $regularRes = $this->actingAs($manager)->getJson(route('api.sosmed.keeps_kpi_summary', [
+            'scope' => 'regular',
+            'periode' => 'Desember-26',
+        ]));
+
+        $regularRes->assertOk()
+            ->assertJsonPath('meta.scope', 'regular')
+            ->assertJsonPath('meta.win_rule', 'STATUS_WIN_OR_VALID_REPORT_AR')
+            ->assertJsonPath('meta.decimal_places', 2)
+            ->assertJsonPath('summary.total_keep', 3)
+            ->assertJsonPath('summary.deleted_in_group', 1)
+            ->assertJsonPath('summary.closing_win', 2)
+            ->assertJsonPath('summary.win_by_status', 1)
+            ->assertJsonPath('summary.win_by_report_ar', 1)
+            ->assertJsonPath('summary.on_progress', 1)
+            ->assertJsonPath('summary.closing_rate', 66.67)
+            ->assertJsonPath('summary.closing_rate_formatted', '66.67%');
+
+        // Scope marketplace: hanya 1 keep ONLINE (100.00%)
+        $mpRes = $this->actingAs($manager)->getJson(route('api.sosmed.keeps_kpi_summary', [
+            'scope' => 'marketplace',
+            'periode' => 'Desember-26',
+        ]));
+
+        $mpRes->assertOk()
+            ->assertJsonPath('summary.total_keep', 1)
+            ->assertJsonPath('summary.closing_win', 1)
+            ->assertJsonPath('summary.closing_rate', 100)
+            ->assertJsonPath('summary.closing_rate_formatted', '100.00%');
+
+        // Endpoint /api/sosmed-keeps juga menyertakan kpi_summary & scope role SOSMED 18
+        $scopedRes = $this->actingAs($adminSosmed)->getJson(route('api.sosmed.get_keeps', [
+            'periode' => 'Desember-26',
+        ]));
+
+        $scopedRes->assertOk()
+            ->assertJsonPath('kpi_summary.summary.total_keep', 2)
+            ->assertJsonPath('kpi_summary.summary.closing_win', 2)
+            ->assertJsonPath('kpi_summary.summary.closing_rate_formatted', '100.00%');
+    }
 }

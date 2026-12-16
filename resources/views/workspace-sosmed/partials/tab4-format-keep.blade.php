@@ -162,7 +162,7 @@
                         <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941"/></svg>
                     </div>
                 </div>
-                <div class="mt-2 text-2xl font-black text-purple-700" id="keepClosingRate">0%</div>
+                <div class="mt-2 text-2xl font-black text-purple-700" id="keepClosingRate">0.00%</div>
                 <div class="mt-0.5 text-[11px] text-slate-500">Rasio keberhasilan WIN</div>
             </div>
         </div>
@@ -310,7 +310,7 @@
                             <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941"/></svg>
                         </div>
                     </div>
-                    <div class="mt-2 text-2xl font-black text-blue-600" id="dashAdminClosingRate">0.0%</div>
+                    <div class="mt-2 text-2xl font-black text-blue-600" id="dashAdminClosingRate">0.00%</div>
                     <div class="mt-0.5 text-[11px] text-slate-500" id="dashAdminClosingRateSubtext">Rasio konversi WIN vs total keep</div>
                 </div>
 

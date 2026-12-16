@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Setting;
 use App\Models\SosmedKeep;
 use App\Services\FonnteService;
+use App\Services\KeepKpiSummaryService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -511,12 +512,24 @@ class SosmedKeepWebhookController extends Controller
                 });
             }
 
+            $kpiSummary = (! $request->has('with_kpi') || $request->boolean('with_kpi'))
+                ? app(KeepKpiSummaryService::class)->buildSummary($user, [
+                    'scope' => $request->input('scope', 'regular'),
+                    'periode' => $request->input('periode'),
+                    'cabang' => $request->input('cabang'),
+                    'kode_sosmed' => $request->input('kode_sosmed'),
+                    'tanggal' => $request->input('tanggal'),
+                    'q' => $request->input('q'),
+                ])
+                : null;
+
             return response()->json([
                 'success' => true,
                 'scope_mode' => (! $user || $user->canViewAllOperationalData()) ? 'all' : ($user->normalizedKodeSosmed() ?: 'unassigned'),
                 'total' => $keeps->count(),
                 'server_time' => now('Asia/Makassar')->toIso8601String(),
                 'data' => $keeps,
+                'kpi_summary' => $kpiSummary,
             ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('getKeeps error: ' . $e->getMessage());
@@ -525,8 +538,27 @@ class SosmedKeepWebhookController extends Controller
                 'error' => $e->getMessage(),
                 'total' => 0,
                 'data' => [],
-            ]);
+            ], 500);
         }
+    }
+
+    /**
+     * Endpoint terpusat KPI & Closing Rate Format Keep (WIN / valid Report AR, 2 desimal).
+     */
+    public function getKeepsKpiSummary(Request $request, KeepKpiSummaryService $kpiService): JsonResponse
+    {
+        $summary = $kpiService->buildSummary($request->user(), [
+            'scope' => $request->input('scope', 'regular'),
+            'periode' => $request->input('periode', 'ALL'),
+            'cabang' => $request->input('cabang', 'ALL'),
+            'kode_sosmed' => $request->input('kode_sosmed', 'ALL'),
+            'tanggal' => $request->input('tanggal', ''),
+            'report_ar' => $request->input('report_ar', ''),
+            'q' => $request->input('q', ''),
+        ]);
+
+        return response()->json($summary)
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     }
 
     /**
