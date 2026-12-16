@@ -462,4 +462,69 @@ class SalesMonitoringTest extends TestCase
         $this->assertNotNull($found);
         $this->assertEquals('Karyawan', $found['level']);
     }
+
+    public function test_tidy_cross_selling_kpi_migration_and_custom_criterion_edit(): void
+    {
+        $crit = KpiCriterion::create([
+            'name' => 'CROSSELLING',
+            'code' => 'cross-acc',
+            'description' => null,
+            'target_benchmark' => null,
+            'weight' => 10,
+            'is_active' => true,
+            'sort_order' => 99,
+        ]);
+
+        $employee = Employee::first();
+        $assessment = SalesAssessment::create([
+            'employee_id' => $employee->id,
+            'period' => '2026-12-16',
+            'scores' => ['cross-acc' => 88, 'promo_check' => 90],
+            'final_score' => 89,
+            'grade' => 'B',
+        ]);
+
+        $migration = require database_path('migrations/2026_12_16_174000_tidy_cross_selling_kpi_criterion.php');
+        $migration->up();
+
+        $crit->refresh();
+        $assessment->refresh();
+
+        $this->assertSame('cross_selling', $crit->code);
+        $this->assertSame('Penawaran Cross-Selling & Aksesoris', $crit->name);
+        $this->assertNotEmpty($crit->description);
+        $this->assertSame('Aktif tawarkan aksesoris / produk tambahan', $crit->target_benchmark);
+        $this->assertSame(88, $assessment->scores['cross_selling'] ?? null);
+        $this->assertArrayNotHasKey('cross-acc', $assessment->scores);
+
+        // Superadmin dapat mengedit metadata kriteria & kode baru otomatis dinormalisasi ke snake_case
+        $this->actingAs($this->user)->put(route('settings.kpi_criteria.update', $crit), [
+            'name' => 'Penawaran Cross-Selling & Proteksi',
+            'target_benchmark' => 'Tawarkan aksesoris / proteksi di tiap chat deal',
+            'description' => 'Inisiatif menawarkan produk pelengkap kepada konsumen.',
+        ])->assertRedirect();
+
+        $crit->refresh();
+        $this->assertSame('Penawaran Cross-Selling & Proteksi', $crit->name);
+        $this->assertSame('Tawarkan aksesoris / proteksi di tiap chat deal', $crit->target_benchmark);
+
+        $this->actingAs($this->user)->post(route('settings.kpi_criteria.store'), [
+            'name' => 'Kecepatan Kirim Resi',
+            'code' => 'kirim-resi-cepat',
+            'weight' => 5,
+            'target_benchmark' => 'Kirim resi < 1 jam',
+            'description' => 'Ketepatan update nomor resi kepada pembeli.',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('kpi_criteria', [
+            'code' => 'kirim_resi_cepat',
+            'name' => 'Kecepatan Kirim Resi',
+        ]);
+
+        $weightsPage = $this->followingRedirects()->actingAs($this->user)
+            ->get(route('settings.karyawan.index', ['tab' => 'weights']));
+        $weightsPage->assertOk();
+        $weightsPage->assertSee('Penawaran Cross-Selling &amp; Proteksi', false);
+        $weightsPage->assertSee('id="delete-criterion-form"', false);
+    }
 }

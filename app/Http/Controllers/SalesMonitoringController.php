@@ -503,6 +503,8 @@ class SalesMonitoringController extends Controller
                 $suggestedScores[$code] = $totalPredictions > 0 ? 90 : 85;
             } elseif ($code === 'csat_quality') {
                 $suggestedScores[$code] = 92;
+            } elseif (in_array($code, ['cross_selling', 'cross_acc', 'cross-acc'], true)) {
+                $suggestedScores[$code] = 88;
             } else {
                 $suggestedScores[$code] = 85;
             }

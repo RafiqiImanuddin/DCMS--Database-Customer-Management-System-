@@ -612,6 +612,12 @@
                             'desc' => 'Kepatuhan menawarkan promo aktif (diskon, bundling, cicilan) dan keakuratan info.',
                             'tags' => ['+ Promo Aktif Ditawarkan', '+ Upselling Berhasil', '- Lupa Tawarkan Promo', '- Salah Info Syarat'],
                         ],
+                        'cross_selling' => [
+                            'icon' => '🛍️',
+                            'title' => 'Penawaran Cross-Selling & Aksesoris',
+                            'desc' => 'Kepatuhan menawarkan produk tambahan, aksesoris, proteksi gadget, atau bundling relevan sesuai kebutuhan konsumen.',
+                            'tags' => ['+ Cross-Selling Berhasil', '+ Tawarkan Aksesoris/Bundling', '- Belum Tawarkan Produk Tambahan', '- Kurang Proaktif'],
+                        ],
                     ];
                 @endphp
 

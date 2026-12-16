@@ -344,13 +344,23 @@ class EmployeeSettingController extends Controller
     {
         abort_unless($request->user()->isSuperAdmin(), 403, 'Akses terbatas: Hanya Superadmin yang berwenang menambah kriteria KPI.');
 
+        $rawCode = strtolower(trim((string) $request->input('code', '')));
+        $normalizedCode = trim((string) preg_replace('/[^a-z0-9]+/', '_', $rawCode), '_');
+        if ($normalizedCode !== '') {
+            $request->merge(['code' => $normalizedCode]);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'code' => ['required', 'string', 'max:50', 'unique:kpi_criteria,code'],
+            'code' => ['required', 'string', 'max:50', 'regex:/^[a-z0-9_]+$/', 'unique:kpi_criteria,code'],
             'weight' => ['required', 'numeric', 'min:0', 'max:100'],
             'target_benchmark' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],
         ]);
+
+        $validated['name'] = trim($validated['name']);
+        $validated['target_benchmark'] = isset($validated['target_benchmark']) ? trim((string) $validated['target_benchmark']) : null;
+        $validated['description'] = isset($validated['description']) ? trim((string) $validated['description']) : null;
 
         $maxSort = (int) KpiCriterion::max('sort_order');
         $validated['sort_order'] = $maxSort + 1;
@@ -360,6 +370,29 @@ class EmployeeSettingController extends Controller
 
         return redirect()->route('settings.karyawan.index', ['tab' => 'weights'])
             ->with('success', "Kriteria penilaian baru '{$validated['name']}' berhasil ditambahkan. Pastikan total bobot tetap 100%.");
+    }
+
+    /**
+     * Update an existing KPI criterion metadata (name, description, target_benchmark).
+     */
+    public function updateKpiCriterion(Request $request, KpiCriterion $criterion): RedirectResponse
+    {
+        abort_unless($request->user()->isSuperAdmin(), 403, 'Akses terbatas: Hanya Superadmin yang berwenang mengubah kriteria KPI.');
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'target_benchmark' => ['nullable', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $criterion->update([
+            'name' => trim($validated['name']),
+            'target_benchmark' => isset($validated['target_benchmark']) ? trim((string) $validated['target_benchmark']) : null,
+            'description' => isset($validated['description']) ? trim((string) $validated['description']) : null,
+        ]);
+
+        return redirect()->route('settings.karyawan.index', ['tab' => 'weights'])
+            ->with('success', "Detail kriteria '{$criterion->name}' berhasil dirapikan dan disimpan.");
     }
 
     /**

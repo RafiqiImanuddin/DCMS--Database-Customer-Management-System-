@@ -442,19 +442,25 @@
                                     </label>
                                     <span class="rounded bg-slate-200/60 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">{{ $crit->code }}</span>
                                 </div>
-                                <div class="text-xs text-slate-500">{{ $crit->description }}</div>
-                                <div class="flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
-                                    <span class="text-slate-400">Benchmark Target:</span>
+                                <div class="text-xs text-slate-500">
+                                    @if (filled($crit->description))
+                                        {{ $crit->description }}
+                                    @else
+                                        <span class="italic text-slate-400">Belum ada deskripsi kriteria. Klik tombol edit di sebelah kanan untuk melengkapi.</span>
+                                    @endif
+                                </div>
+                                <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-slate-600 pt-0.5">
+                                    <span class="text-slate-400 shrink-0">Benchmark Target:</span>
                                     <input type="text" 
                                            name="benchmarks[{{ $crit->id }}]" 
                                            value="{{ $crit->target_benchmark }}" 
                                            {{ $isSuperAdmin ? '' : 'disabled' }}
-                                           placeholder="Contoh: Respon < 5 mnt" 
-                                           class="rounded border border-slate-200 bg-white px-2 py-0.5 text-xs text-slate-700 focus:outline-none focus:border-brand-500">
+                                           placeholder="Contoh: Aktif tawarkan aksesoris / respon < 5 mnt" 
+                                           class="w-full max-w-md sm:w-80 rounded border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 focus:outline-none focus:border-brand-500">
                                 </div>
                             </div>
 
-                            <div class="flex items-center gap-4 shrink-0">
+                            <div class="flex items-center gap-2.5 shrink-0">
                                 <div class="text-right">
                                     <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Bobot (%)</div>
                                     <div class="relative mt-0.5 inline-flex items-center">
@@ -471,14 +477,23 @@
                                     </div>
                                 </div>
 
+                                @if ($isSuperAdmin)
+                                    <button type="button"
+                                            data-criterion="{{ json_encode(['id' => $crit->id, 'name' => $crit->name, 'code' => $crit->code, 'weight' => $crit->weight, 'target_benchmark' => $crit->target_benchmark, 'description' => $crit->description]) }}"
+                                            onclick="openEditCriterionModal(this)"
+                                            class="mt-4 rounded-lg p-2 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 transition"
+                                            title="Rapikan Nama, Deskripsi & Benchmark Kriteria">
+                                        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125"/></svg>
+                                    </button>
+                                @endif
+
                                 @if ($isSuperAdmin && !in_array($crit->code, ['resp_time', 'broadcast_vol', 'closing_rate', 'crm_discipline', 'csat_quality']))
-                                    <form method="POST" action="{{ route('settings.kpi_criteria.destroy', $crit->id) }}">
-                                        @csrf
-                                        @method('DELETE')
-                                        <button type="button" onclick="confirmForm(this, { title: 'Hapus Kriteria KPI?', message: 'Kriteria KPI kustom yang dihapus tidak dapat dipulihkan.', itemName: '{{ addslashes($crit->name) }}' })" class="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600 transition" title="Hapus Kriteria Kustom">
-                                            <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"/></svg>
-                                        </button>
-                                    </form>
+                                    <button type="button"
+                                            onclick="submitDeleteCriterion({{ $crit->id }}, '{{ addslashes($crit->name) }}')"
+                                            class="mt-4 rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600 transition"
+                                            title="Hapus Kriteria Kustom">
+                                        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"/></svg>
+                                    </button>
                                 @endif
                             </div>
                         </div>
@@ -503,6 +518,10 @@
                     </div>
                     @endif
             </div>
+        </form>
+        <form id="delete-criterion-form" method="POST" class="hidden">
+            @csrf
+            @method('DELETE')
         </form>
     </div>
     @endif
@@ -732,6 +751,10 @@
                 </div>
             </div>
         </form>
+        <form id="delete-criterion-form" method="POST" class="hidden">
+            @csrf
+            @method('DELETE')
+        </form>
     </div>
     @endif
 </div>
@@ -826,46 +849,47 @@
     </div>
 </div>
 
-<!-- MODAL TAMBAH KRITERIA KUSTOM -->
+<!-- MODAL TAMBAH / EDIT KRITERIA KUSTOM -->
 <div id="criterionModal" class="fixed inset-0 z-[99999] hidden items-center justify-center p-4">
     <div class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm" onclick="closeAddCriterionModal()"></div>
     <div class="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl transition">
         <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 class="text-base font-bold text-slate-900">Tambah Kriteria Penilaian Baru</h3>
+            <h3 id="criterionModalTitle" class="text-base font-bold text-slate-900">Tambah Kriteria Penilaian Baru</h3>
             <button type="button" onclick="closeAddCriterionModal()" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">✕</button>
         </div>
 
-        <form method="POST" action="{{ route('settings.kpi_criteria.store') }}" class="mt-4 space-y-4">
+        <form id="criterionForm" method="POST" action="{{ route('settings.kpi_criteria.store') }}" class="mt-4 space-y-4">
             @csrf
+            <div id="criterionMethodContainer"></div>
             <div>
                 <label class="block text-xs font-bold text-slate-700">Nama Kriteria <span class="text-red-500">*</span></label>
-                <input type="text" name="name" required placeholder="Contoh: Cross-Selling Aksesoris" class="dcms-input mt-1">
+                <input type="text" id="critName" name="name" required placeholder="Contoh: Penawaran Cross-Selling & Aksesoris" class="dcms-input mt-1">
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-2 gap-3" id="criterionCodeWeightRow">
                 <div>
                     <label class="block text-xs font-bold text-slate-700">Kode Unik <span class="text-red-500">*</span></label>
-                    <input type="text" name="code" required placeholder="cross_acc" class="dcms-input mt-1">
+                    <input type="text" id="critCode" name="code" required placeholder="cross_selling" oninput="this.value = this.value.toLowerCase().replace(/[^a-z0-9_]+/g, '_')" class="dcms-input mt-1 font-mono text-xs">
                 </div>
-                <div>
+                <div id="criterionWeightWrapper">
                     <label class="block text-xs font-bold text-slate-700">Bobot Awal (%) <span class="text-red-500">*</span></label>
-                    <input type="number" name="weight" value="10" min="0" max="100" step="0.5" required class="dcms-input mt-1">
+                    <input type="number" id="critWeight" name="weight" value="10" min="0" max="100" step="0.5" required class="dcms-input mt-1">
                 </div>
             </div>
 
             <div>
                 <label class="block text-xs font-bold text-slate-700">Target Benchmark</label>
-                <input type="text" name="target_benchmark" placeholder="Contoh: Minimal 30 aksesoris / bulan" class="dcms-input mt-1">
+                <input type="text" id="critBenchmark" name="target_benchmark" placeholder="Contoh: Aktif tawarkan aksesoris / produk tambahan" class="dcms-input mt-1">
             </div>
 
             <div>
                 <label class="block text-xs font-bold text-slate-700">Deskripsi Kriteria</label>
-                <textarea name="description" rows="2" placeholder="Penjelasan aspek yang dinilai..." class="dcms-input mt-1"></textarea>
+                <textarea id="critDescription" name="description" rows="2" placeholder="Penjelasan aspek yang dinilai..." class="dcms-input mt-1"></textarea>
             </div>
 
             <div class="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
                 <button type="button" onclick="closeAddCriterionModal()" class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Batal</button>
-                <button type="submit" class="rounded-xl bg-brand-600 px-4 py-2 text-xs font-bold text-white hover:bg-brand-700">Tambahkan</button>
+                <button type="submit" id="criterionSubmitBtn" class="rounded-xl bg-brand-600 px-4 py-2 text-xs font-bold text-white hover:bg-brand-700">Tambahkan</button>
             </div>
         </form>
     </div>
@@ -968,8 +992,66 @@ function closeEmployeeModal() {
 }
 
 function openAddCriterionModal() {
+    document.getElementById('criterionModalTitle').innerText = 'Tambah Kriteria Penilaian Baru';
+    document.getElementById('criterionForm').action = "{{ route('settings.kpi_criteria.store') }}";
+    document.getElementById('criterionMethodContainer').innerHTML = '';
+    document.getElementById('critName').value = '';
+    const codeEl = document.getElementById('critCode');
+    codeEl.value = '';
+    codeEl.readOnly = false;
+    codeEl.disabled = false;
+    codeEl.classList.remove('bg-slate-100', 'text-slate-500');
+    document.getElementById('criterionWeightWrapper').classList.remove('hidden');
+    document.getElementById('critWeight').disabled = false;
+    document.getElementById('critWeight').value = '10';
+    document.getElementById('critBenchmark').value = '';
+    document.getElementById('critDescription').value = '';
+    document.getElementById('criterionSubmitBtn').innerText = 'Tambahkan';
     document.getElementById('criterionModal').classList.remove('hidden');
     document.getElementById('criterionModal').classList.add('flex');
+}
+
+function openEditCriterionModal(btnOrCrit) {
+    let crit = btnOrCrit;
+    if (btnOrCrit && typeof btnOrCrit.getAttribute === 'function') {
+        try {
+            crit = JSON.parse(btnOrCrit.getAttribute('data-criterion') || '{}');
+        } catch (e) {
+            crit = null;
+        }
+    }
+    if (!crit || !crit.id) return;
+    document.getElementById('criterionModalTitle').innerText = 'Edit Kriteria Penilaian';
+    document.getElementById('criterionForm').action = "/settings/kpi-criteria/" + encodeURIComponent(crit.id);
+    document.getElementById('criterionMethodContainer').innerHTML = '<input type="hidden" name="_method" value="PUT">';
+    document.getElementById('critName').value = crit.name || '';
+    const codeEl = document.getElementById('critCode');
+    codeEl.value = crit.code || '';
+    codeEl.readOnly = true;
+    codeEl.disabled = true;
+    codeEl.classList.add('bg-slate-100', 'text-slate-500');
+    document.getElementById('criterionWeightWrapper').classList.add('hidden');
+    document.getElementById('critWeight').disabled = true;
+    document.getElementById('critBenchmark').value = crit.target_benchmark || '';
+    document.getElementById('critDescription').value = crit.description || '';
+    document.getElementById('criterionSubmitBtn').innerText = 'Simpan Perubahan';
+    document.getElementById('criterionModal').classList.remove('hidden');
+    document.getElementById('criterionModal').classList.add('flex');
+}
+
+async function submitDeleteCriterion(id, name) {
+    const ok = await dcmsConfirm({
+        title: 'Hapus Kriteria KPI?',
+        message: 'Kriteria KPI kustom yang dihapus tidak dapat dipulihkan.',
+        itemName: name,
+        confirmText: 'Ya, Hapus',
+        type: 'danger'
+    });
+    if (!ok) return;
+    const form = document.getElementById('delete-criterion-form');
+    if (!form) return;
+    form.action = '/settings/kpi-criteria/' + encodeURIComponent(id);
+    form.submit();
 }
 
 function closeAddCriterionModal() {
