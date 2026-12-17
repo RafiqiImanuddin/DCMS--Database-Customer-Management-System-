@@ -546,4 +546,37 @@ class CrmFollowUpTest extends TestCase
             ->assertJsonPath('batch.read_from_sent_rate', 66.7)
             ->assertJsonPath('batch.responded_count', 1);
     }
+
+    public function test_crm_index_orders_newest_broadcast_data_first_regardless_of_status(): void
+    {
+        $manager = User::factory()->create(['role' => 'superadmin']);
+
+        CrmFollowUp::create([
+            'user_id' => $manager->id,
+            'customer_name' => 'Old Responded Client',
+            'phone_number' => '6281200000001',
+            'status' => 'RESPONDED',
+            'last_reply_at' => now()->subDays(2),
+            'broadcasted_at' => now()->subDays(5),
+        ]);
+
+        CrmFollowUp::create([
+            'user_id' => $manager->id,
+            'customer_name' => 'Newest Broadcast Client',
+            'phone_number' => '6281200000002',
+            'status' => 'NEW',
+            'broadcasted_at' => now()->subMinutes(5),
+        ]);
+
+        $res = $this->followingRedirects()->actingAs($manager)->get(route('crm.index'));
+        $res->assertOk();
+
+        $content = $res->getContent();
+        $newestPos = strpos($content, 'Newest Broadcast Client');
+        $oldPos = strpos($content, 'Old Responded Client');
+
+        $this->assertNotFalse($newestPos);
+        $this->assertNotFalse($oldPos);
+        $this->assertLessThan($oldPos, $newestPos);
+    }
 }

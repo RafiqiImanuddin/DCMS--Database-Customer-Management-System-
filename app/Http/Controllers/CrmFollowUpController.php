@@ -59,9 +59,7 @@ class CrmFollowUpController extends Controller
 
         $items = $tableQuery
             ->with(['user:id,name'])
-            ->orderByRaw("CASE WHEN status = 'RESPONDED' THEN 1 WHEN status = 'NEW' THEN 2 WHEN status LIKE 'ON PROGRESS%' THEN 3 WHEN status = 'WIN' THEN 4 ELSE 5 END")
-            ->orderByDesc('last_reply_at')
-            ->orderByDesc('broadcasted_at')
+            ->orderByRaw('COALESCE(broadcasted_at, created_at) DESC')
             ->orderByDesc('id')
             ->paginate(20)
             ->withQueryString();
