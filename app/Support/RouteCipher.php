@@ -197,6 +197,7 @@ class RouteCipher
         '4438-70e4-0461' => ['route' => 'workspace-sosmed.index', 'params' => ['tab' => 11]],
         '96f0-d811-d2dd' => ['route' => 'workspace-sosmed.index', 'params' => ['tab' => 12]],
         'b4e9-7c21-3f8a' => ['route' => 'workspace-sosmed.index', 'params' => ['tab' => 13]],
+        'c7a2-8e4f-1b9d' => ['route' => 'workspace-sosmed.index', 'params' => ['tab' => 14]],
     ];
 
     private static function getKey(): string
@@ -389,7 +390,7 @@ class RouteCipher
     public static function allWorkspaceUrls(): array
     {
         $urls = [];
-        for ($i = 1; $i <= 13; $i++) {
+        for ($i = 1; $i <= 14; $i++) {
             $urls[$i] = self::url('workspace-sosmed.index', ['tab' => $i]);
         }
         return $urls;

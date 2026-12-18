@@ -287,11 +287,27 @@ class KeepKpiSummaryService
                     'cabang' => $effectiveCabangUpper,
                     'total_keep' => 0,
                     'closing_win' => 0,
+                    'on_progress' => 0,
+                    'lose' => 0,
+                    'need_to_check' => 0,
+                    'pending' => 0,
+                    'unassign' => 0,
                 ];
             }
             $cabangMap[$effectiveCabangUpper]['total_keep']++;
+            if ($this->isUnassignedRecord($row)) {
+                $cabangMap[$effectiveCabangUpper]['unassign']++;
+            }
             if ($bucket === 'WIN') {
                 $cabangMap[$effectiveCabangUpper]['closing_win']++;
+            } elseif ($bucket === 'ON_PROGRESS') {
+                $cabangMap[$effectiveCabangUpper]['on_progress']++;
+            } elseif ($bucket === 'LOSE') {
+                $cabangMap[$effectiveCabangUpper]['lose']++;
+            } elseif ($bucket === 'NEED_TO_CHECK') {
+                $cabangMap[$effectiveCabangUpper]['need_to_check']++;
+            } else {
+                $cabangMap[$effectiveCabangUpper]['pending']++;
             }
 
             // Breakdown Kode Sosmed
@@ -327,15 +343,17 @@ class KeepKpiSummaryService
         $cabangBreakdown = array_values(array_map(function (array $entry): array {
             $cabRate = $this->formatClosingRate($entry['closing_win'], $entry['total_keep']);
 
-            return [
-                'cabang' => $entry['cabang'],
-                'total_keep' => $entry['total_keep'],
-                'closing_win' => $entry['closing_win'],
+            return array_merge($entry, [
                 'closing_rate' => $cabRate['rate'],
                 'closing_rate_formatted' => $cabRate['formatted'],
-            ];
+            ]);
         }, $cabangMap));
-        usort($cabangBreakdown, fn (array $a, array $b): int => $b['total_keep'] <=> $a['total_keep']);
+        usort(
+            $cabangBreakdown,
+            fn (array $a, array $b): int => ($b['closing_rate'] <=> $a['closing_rate'])
+                ?: ($b['closing_win'] <=> $a['closing_win'])
+                ?: ($b['total_keep'] <=> $a['total_keep'])
+        );
 
         $sosmedBreakdown = array_values(array_map(function (array $entry): array {
             $sRate = $this->formatClosingRate($entry['closing_win'], $entry['total_keep']);

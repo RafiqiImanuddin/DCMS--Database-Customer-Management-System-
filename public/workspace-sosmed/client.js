@@ -1471,17 +1471,18 @@ function switchTab(tabIndex) {
     10: 'Dashboard OLA Cabang',
     11: 'Customer Segmentation',
     12: 'Auto Follow Up H+1',
-    13: 'Dashboard Marketplace'
+    13: 'Dashboard Marketplace',
+    14: 'Top Closing Rate Cabang'
   };
   const activeModEl = document.getElementById('activeModuleName');
   if (activeModEl) {
     activeModEl.textContent = moduleNames[tabIndex] || 'Dashboard';
   }
 
-  // Sembunyikan subbar header di menu Format Keep (Tab 4), Inbox (Tab 9), OLA (Tab 10), Segmentation (Tab 11), Auto FU (Tab 12), & Marketplace (Tab 13)
+  // Sembunyikan subbar header di menu Format Keep (Tab 4), Inbox (Tab 9), OLA (Tab 10), Segmentation (Tab 11), Auto FU (Tab 12), Marketplace (Tab 13), & Closing Rate Cabang (Tab 14)
   const headerWrapper = document.getElementById('workspaceHeaderWrapper') || document.querySelector('.workspace-header-wrapper');
   if (headerWrapper) {
-    headerWrapper.style.display = (tabIndex === 4 || tabIndex === 10 || tabIndex === 9 || tabIndex === 11 || tabIndex === 12 || tabIndex === 13) ? 'none' : '';
+    headerWrapper.style.display = (tabIndex === 4 || tabIndex === 10 || tabIndex === 9 || tabIndex === 11 || tabIndex === 12 || tabIndex === 13 || tabIndex === 14) ? 'none' : '';
   }
 
   // Toggle class body untuk Tab 9 (Inbox Follow-Up) agar layout fit selayaran (100% viewport)
@@ -1586,6 +1587,24 @@ function switchTab(tabIndex) {
     if (typeof sanitizeKeepAutofill === 'function') sanitizeKeepAutofill();
     if (typeof renderTab12AutoFollowUpH1 === 'function') {
       renderTab12AutoFollowUpH1();
+    }
+  }
+  if (tabIndex === 13) {
+    if (rawKeepRows.length === 0) {
+      loadKeepData(() => {
+        if (typeof applyMarketplaceFilters === 'function') applyMarketplaceFilters();
+      });
+    } else if (typeof applyMarketplaceFilters === 'function') {
+      applyMarketplaceFilters();
+    }
+  }
+  if (tabIndex === 14) {
+    if (rawKeepRows.length === 0) {
+      loadKeepData(() => {
+        if (typeof renderTab14ClosingRateDashboard === 'function') renderTab14ClosingRateDashboard();
+      });
+    } else if (typeof renderTab14ClosingRateDashboard === 'function') {
+      renderTab14ClosingRateDashboard();
     }
   }
 
@@ -2462,6 +2481,7 @@ async function loadKeepData(callbackOrSilent = false, maybeCallback = null) {
         populateKeepSosmedDropdown();
         populateAuditPeriodeDropdown();
         populateTab10PeriodeDropdown();
+        populateTab14PeriodeDropdown();
         applyKeepFilters();
         renderKeepPage();
 
@@ -2814,6 +2834,7 @@ async function executeGoogleSheetKeepSync() {
     if (typeof populateKeepSosmedDropdown === 'function') populateKeepSosmedDropdown();
     if (typeof populateAuditPeriodeDropdown === 'function') populateAuditPeriodeDropdown();
     if (typeof populateTab10PeriodeDropdown === 'function') populateTab10PeriodeDropdown();
+    if (typeof populateTab14PeriodeDropdown === 'function') populateTab14PeriodeDropdown();
     applyKeepFilters();
 
     if (typeof window.showDcmsToast === 'function') {
@@ -2941,6 +2962,10 @@ function populateAuditPeriodeDropdown() {
 
 function populateTab10PeriodeDropdown() {
   populateDynamicPeriodSelect('tab10FilterPeriode', ' (Terbaru)');
+}
+
+function populateTab14PeriodeDropdown() {
+  populateDynamicPeriodSelect('tab14FilterPeriode', ' (Terbaru)');
 }
 
 function populateKeepSosmedDropdown() {
@@ -3871,7 +3896,7 @@ function getBranchOLASummary(sourceRows, scope = 'PERIOD') {
 
   const branchList = Object.values(branchMap).map(b => {
     const complianceRate = b.total > 0 ? Math.round((b.onTime / b.total) * 100) : 0;
-    const winRate = b.total > 0 ? Math.round((b.win / b.total) * 100) : 0;
+    const winRate = formatKeepClosingRate(b.win, b.total);
     return {
       ...b,
       complianceRate,
@@ -4281,7 +4306,7 @@ function getPicOLASummary(sourceRows, scope = 'PERIOD') {
 
   const list = Object.values(picMap).map(p => {
     const complianceRate = p.total > 0 ? Math.round((p.onTime / p.total) * 100) : 0;
-    const winRate = p.total > 0 ? Math.round((p.win / p.total) * 100) : 0;
+    const winRate = formatKeepClosingRate(p.win, p.total);
     return {
       ...p,
       complianceRate,
@@ -4535,7 +4560,7 @@ function renderTab10OLADashboard() {
     const elWinMeta = document.getElementById('tab10WinMeta');
     if (elTotalWin) elTotalWin.innerText = totals.totalWin.toLocaleString('id-ID');
     if (elWinMeta) {
-      const winRate = totals.totalKeep > 0 ? Math.round((totals.totalWin / totals.totalKeep) * 100) : 0;
+      const winRate = formatKeepClosingRate(totals.totalWin, totals.totalKeep);
       elWinMeta.innerText = `Closing rate: ${winRate}% (${totals.totalWin} transaksi deal)`;
     }
   }
@@ -4637,6 +4662,596 @@ function renderTab10OLADashboard() {
   });
 }
 window.renderTab10OLADashboard = renderTab10OLADashboard;
+
+// =========================================================================
+// TAB 14: TOP PERFORMANCE CLOSING RATE CABANG & PIC (NON-MARKETPLACE)
+// Urutan murni Opsi 2: Closing Rate % Tertinggi -> Closing WIN Terbanyak
+// =========================================================================
+let tab14BarChartInstance = null;
+let tab14DonutChartInstance = null;
+let currentTab14Scope = 'PERIOD';
+let currentTab14LeaderboardView = 'BRANCH';
+
+function setTab14LeaderboardView(view) {
+  currentTab14LeaderboardView = view;
+  const btnBranch = document.getElementById('tab14BtnViewBranch');
+  const btnPic = document.getElementById('tab14BtnViewPic');
+  const branchWrapper = document.getElementById('tab14BranchTableWrapper');
+  const picWrapper = document.getElementById('tab14PicTableWrapper');
+  const titleEl = document.getElementById('tab14LeaderboardTitle');
+  const subtitleEl = document.getElementById('tab14LeaderboardSubtitle');
+
+  if (view === 'PIC') {
+    if (btnPic) btnPic.className = 'rounded-lg px-3 py-1.5 text-xs font-bold transition bg-white text-brand-700 shadow-xs cursor-pointer';
+    if (btnBranch) btnBranch.className = 'rounded-lg px-3 py-1.5 text-xs font-semibold transition text-slate-500 hover:text-slate-800 cursor-pointer';
+    if (branchWrapper) branchWrapper.classList.add('hidden');
+    if (picWrapper) picWrapper.classList.remove('hidden');
+    if (titleEl) titleEl.innerHTML = '👤 Leaderboard Closing Rate per PIC Cabang';
+    if (subtitleEl) subtitleEl.innerText = 'Urutan murni berdasarkan Closing Rate tertinggi → Closing WIN terbanyak per PIC Sales (non-Marketplace)';
+  } else {
+    if (btnBranch) btnBranch.className = 'rounded-lg px-3 py-1.5 text-xs font-bold transition bg-white text-brand-700 shadow-xs cursor-pointer';
+    if (btnPic) btnPic.className = 'rounded-lg px-3 py-1.5 text-xs font-semibold transition text-slate-500 hover:text-slate-800 cursor-pointer';
+    if (branchWrapper) branchWrapper.classList.remove('hidden');
+    if (picWrapper) picWrapper.classList.add('hidden');
+    if (titleEl) titleEl.innerHTML = '🏆 Peringkat Closing Rate Cabang Toko';
+    if (subtitleEl) subtitleEl.innerText = 'Urutan peringkat murni berdasarkan Closing Rate tertinggi → Closing WIN terbanyak (Cabang ONLINE dipisah)';
+  }
+}
+window.setTab14LeaderboardView = setTab14LeaderboardView;
+
+function setTab14Scope(scope) {
+  currentTab14Scope = scope;
+  const btnPeriod = document.getElementById('tab14BtnScopePeriod');
+  const btnToday = document.getElementById('tab14BtnScopeToday');
+  if (btnPeriod && btnToday) {
+    if (scope === 'TODAY') {
+      btnToday.className = 'rounded-lg px-3 py-1.5 text-xs font-bold transition bg-white text-brand-700 shadow-xs cursor-pointer';
+      btnPeriod.className = 'rounded-lg px-3 py-1.5 text-xs font-semibold transition text-slate-500 hover:text-slate-800 cursor-pointer';
+    } else {
+      btnPeriod.className = 'rounded-lg px-3 py-1.5 text-xs font-bold transition bg-white text-brand-700 shadow-xs cursor-pointer';
+      btnToday.className = 'rounded-lg px-3 py-1.5 text-xs font-semibold transition text-slate-500 hover:text-slate-800 cursor-pointer';
+    }
+  }
+  renderTab14ClosingRateDashboard();
+}
+window.setTab14Scope = setTab14Scope;
+
+function refreshTab14Data() {
+  if (typeof syncLiveKeepData === 'function') {
+    syncLiveKeepData(() => renderTab14ClosingRateDashboard());
+  } else {
+    loadKeepData(() => renderTab14ClosingRateDashboard());
+  }
+}
+window.refreshTab14Data = refreshTab14Data;
+
+function populateTab14BranchOptions(sourceRows) {
+  const select = document.getElementById('tab14FilterCabang');
+  if (!select) return;
+
+  const currentVal = select.value || 'ALL';
+  const branchCounts = {};
+  let totalValid = 0;
+
+  (sourceRows || []).forEach(r => {
+    if (isMarketplaceKeep(r)) return;
+    let cab = resolveKeepRecordCabang(r);
+    if (!cab || cab === '-' || cab === '""') cab = 'LAINNYA';
+    cab = cab.toUpperCase();
+    branchCounts[cab] = (branchCounts[cab] || 0) + 1;
+    totalValid++;
+  });
+
+  const sortedBranches = Object.keys(branchCounts).sort();
+  let html = `<option value="ALL">Semua Cabang Toko (${totalValid})</option>`;
+  sortedBranches.forEach(b => {
+    html += `<option value="${escapeHtml(b)}">${escapeHtml(b)} (${branchCounts[b]})</option>`;
+  });
+
+  select.innerHTML = html;
+  if (currentVal && (currentVal === 'ALL' || branchCounts[currentVal])) {
+    select.value = currentVal;
+  } else {
+    select.value = 'ALL';
+  }
+}
+
+function getTab14ClosingRateRows(sourceRows, scope = 'PERIOD') {
+  if (!Array.isArray(sourceRows) || sourceRows.length === 0) return [];
+  let rows = sourceRows.filter(r => !isKeepDeletedInGroup(r) && !isMarketplaceKeep(r));
+  if (scope === 'TODAY') {
+    const todayStr = new Date().toDateString();
+    rows = rows.filter(r => {
+      const ts = r['Timestamp'] || r['keep_timestamp'] || r.created_at;
+      const d = parseKeepDateObj(ts);
+      return d ? d.toDateString() === todayStr : false;
+    });
+  }
+  return rows;
+}
+
+function getBranchClosingRateSummary(sourceRows, scope = 'PERIOD') {
+  const rows = getTab14ClosingRateRows(sourceRows, scope);
+  const branchMap = {};
+
+  rows.forEach(r => {
+    let cab = resolveKeepRecordCabang(r);
+    if (!cab || cab === '-' || cab === '""') cab = 'LAINNYA';
+    cab = cab.toUpperCase();
+
+    if (!branchMap[cab]) {
+      branchMap[cab] = {
+        name: cab,
+        total: 0,
+        win: 0,
+        progress: 0,
+        needToCheck: 0,
+        lose: 0,
+        unassign: 0
+      };
+    }
+
+    const b = branchMap[cab];
+    b.total++;
+    if (isKeepUnassigned(r)) b.unassign++;
+
+    const st = resolveEffectiveKeepStatus(r);
+    if (st === 'WIN') b.win++;
+    else if (st === 'NEED TO CHECK') b.needToCheck++;
+    else if (st.includes('PROGRESS')) b.progress++;
+    else if (st === 'LOSE' || st === 'TAKE OUT' || st.includes('CANCEL') || st.includes('BATAL')) b.lose++;
+  });
+
+  const branches = Object.values(branchMap).map(b => {
+    const rateStr = formatKeepClosingRate(b.win, b.total);
+    return {
+      ...b,
+      closingRateStr: rateStr,
+      closingRateNum: parseFloat(rateStr) || 0
+    };
+  });
+
+  // Opsi 2: Urut murni Closing Rate % tertinggi -> Closing WIN terbanyak -> Total Keep terbanyak
+  branches.sort((a, b) => {
+    if (b.closingRateNum !== a.closingRateNum) return b.closingRateNum - a.closingRateNum;
+    if (b.win !== a.win) return b.win - a.win;
+    return b.total - a.total;
+  });
+
+  const totalKeep = rows.length;
+  const totalWin = branches.reduce((acc, b) => acc + b.win, 0);
+  const networkRateStr = formatKeepClosingRate(totalWin, totalKeep);
+
+  return {
+    branches,
+    totals: {
+      totalKeep,
+      totalWin,
+      networkRateStr,
+      networkRateNum: parseFloat(networkRateStr) || 0
+    }
+  };
+}
+window.getBranchClosingRateSummary = getBranchClosingRateSummary;
+
+function getPicClosingRateSummary(sourceRows, scope = 'PERIOD') {
+  const rows = getTab14ClosingRateRows(sourceRows, scope);
+  const picMap = {};
+
+  rows.forEach(r => {
+    const fuName = String(r['Nama Tim Follow Up'] || r['nama_tim_follow_up'] || r['fu_name'] || '').replace(/^["']|["']$/g, '').trim();
+    const rawFU = String(r['Nomor Follow Up'] || r['nomor_follow_up'] || r['Nomor FU'] || r['nomor_fu'] || '').replace(/^["']|["']$/g, '').trim();
+    const cleanDigits = rawFU.replace(/\D/g, '');
+    const unassigned = isKeepUnassigned(r);
+
+    let picKey = 'UNASSIGNED';
+    let picDisplayName = 'Belum Ditugaskan (Unassigned)';
+    if (!unassigned) {
+      if (fuName && fuName !== '-' && fuName !== '""') {
+        picKey = fuName.toUpperCase();
+        picDisplayName = fuName;
+      } else if (cleanDigits.length >= 8) {
+        picKey = cleanDigits;
+        picDisplayName = rawFU;
+      }
+    }
+
+    let cab = resolveKeepRecordCabang(r);
+    if (!cab || cab === '-' || cab === '""') cab = 'LAINNYA';
+    cab = cab.toUpperCase();
+
+    if (!picMap[picKey]) {
+      picMap[picKey] = {
+        key: picKey,
+        name: picDisplayName,
+        phone: rawFU,
+        cabang: cab,
+        isUnassigned: unassigned,
+        total: 0,
+        win: 0,
+        progress: 0,
+        lose: 0
+      };
+    }
+
+    const p = picMap[picKey];
+    p.total++;
+    if (cab !== 'LAINNYA' && p.cabang === 'LAINNYA') p.cabang = cab;
+
+    const st = resolveEffectiveKeepStatus(r);
+    if (st === 'WIN') p.win++;
+    else if (st.includes('PROGRESS')) p.progress++;
+    else if (st === 'LOSE' || st === 'TAKE OUT' || st.includes('CANCEL') || st.includes('BATAL')) p.lose++;
+  });
+
+  const pics = Object.values(picMap).map(p => {
+    const rateStr = formatKeepClosingRate(p.win, p.total);
+    return {
+      ...p,
+      closingRateStr: rateStr,
+      closingRateNum: parseFloat(rateStr) || 0
+    };
+  });
+
+  pics.sort((a, b) => {
+    if (a.isUnassigned && !b.isUnassigned) return 1;
+    if (!a.isUnassigned && b.isUnassigned) return -1;
+    if (b.closingRateNum !== a.closingRateNum) return b.closingRateNum - a.closingRateNum;
+    if (b.win !== a.win) return b.win - a.win;
+    return b.total - a.total;
+  });
+
+  return pics;
+}
+window.getPicClosingRateSummary = getPicClosingRateSummary;
+
+function renderTab14ClosingRateDashboard() {
+  const container = document.getElementById('tabContent14');
+  if (!container) return;
+
+  if (!rawKeepRows || rawKeepRows.length === 0) {
+    if (typeof loadKeepData === 'function') {
+      loadKeepData(() => renderTab14ClosingRateDashboard());
+    }
+    return;
+  }
+
+  const periodSelect = document.getElementById('tab14FilterPeriode');
+  const periodVal = periodSelect ? periodSelect.value : 'ALL';
+
+  let periodRows = rawKeepRows.filter(r => !isMarketplaceKeep(r));
+  if (periodVal !== 'ALL') {
+    periodRows = periodRows.filter(r => String(r['PERIODE'] || '').trim().toLowerCase() === periodVal.toLowerCase());
+  }
+
+  populateTab14BranchOptions(periodRows);
+
+  const branchSelect = document.getElementById('tab14FilterCabang');
+  const selectedBranch = branchSelect ? branchSelect.value : 'ALL';
+
+  let displayRows = periodRows;
+  if (selectedBranch && selectedBranch !== 'ALL') {
+    displayRows = periodRows.filter(r => {
+      let cab = resolveKeepRecordCabang(r);
+      if (!cab || cab === '-' || cab === '""') cab = 'LAINNYA';
+      return cab.toUpperCase() === selectedBranch.toUpperCase();
+    });
+  }
+
+  const badgeDonut = document.getElementById('tab14DonutBranchBadge');
+  const subTitleDonut = document.getElementById('tab14DonutSubTitle');
+  if (selectedBranch !== 'ALL') {
+    if (badgeDonut) { badgeDonut.classList.remove('hidden'); badgeDonut.innerText = selectedBranch; }
+    if (subTitleDonut) subTitleDonut.innerText = `Komposisi keep cabang ${selectedBranch}`;
+  } else {
+    if (badgeDonut) badgeDonut.classList.add('hidden');
+    if (subTitleDonut) subTitleDonut.innerText = 'Distribusi status keep cabang reguler';
+  }
+
+  const kpiRows = getTab14ClosingRateRows(displayRows, currentTab14Scope);
+  let kpiWin = 0, kpiProgress = 0, kpiNeedToCheck = 0, kpiLose = 0, kpiUnassign = 0;
+
+  kpiRows.forEach(r => {
+    if (isKeepUnassigned(r)) kpiUnassign++;
+    const st = resolveEffectiveKeepStatus(r);
+    if (st === 'WIN') kpiWin++;
+    else if (st === 'NEED TO CHECK') kpiNeedToCheck++;
+    else if (st.includes('PROGRESS')) kpiProgress++;
+    else if (st === 'LOSE' || st === 'TAKE OUT' || st.includes('CANCEL') || st.includes('BATAL')) kpiLose++;
+  });
+
+  const kpiTotal = kpiRows.length;
+  const kpiRateStr = formatKeepClosingRate(kpiWin, kpiTotal);
+
+  const setTxt14 = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
+  setTxt14('tab14KpiTotalKeep', kpiTotal.toLocaleString('id-ID'));
+  setTxt14('tab14KpiUnassign', kpiUnassign.toLocaleString('id-ID'));
+  setTxt14('tab14KpiProgress', kpiProgress.toLocaleString('id-ID'));
+  setTxt14('tab14KpiNeedToCheck', kpiNeedToCheck.toLocaleString('id-ID'));
+  setTxt14('tab14KpiWin', kpiWin.toLocaleString('id-ID'));
+  setTxt14('tab14KpiLose', kpiLose.toLocaleString('id-ID'));
+  setTxt14('tab14KpiClosingRate', `${kpiRateStr}%`);
+
+  const { branches, totals } = getBranchClosingRateSummary(periodRows, currentTab14Scope);
+  const picList = getPicClosingRateSummary(displayRows, currentTab14Scope);
+
+  const scopedBranch = selectedBranch !== 'ALL' ? branches.find(b => b.name === selectedBranch) : null;
+  const topRateBranch = scopedBranch || branches[0] || null;
+  const topWinBranch = scopedBranch || ([...branches].sort((a, b) => (b.win - a.win) || (b.closingRateNum - a.closingRateNum))[0] || null);
+  const topPic = picList.find(p => !p.isUnassigned) || picList[0] || null;
+
+  setTxt14('tab14TopBranchName', topRateBranch ? topRateBranch.name : '-');
+  setTxt14('tab14TopBranchMeta', topRateBranch ? `Closing Rate: ${topRateBranch.closingRateStr}% (${topRateBranch.win}/${topRateBranch.total} Deal)` : 'Belum ada data');
+
+  setTxt14('tab14NetworkClosingRate', scopedBranch ? `${scopedBranch.closingRateStr}%` : `${totals.networkRateStr}%`);
+  setTxt14('tab14NetworkClosingMeta', scopedBranch
+    ? `${scopedBranch.win.toLocaleString('id-ID')} dari ${scopedBranch.total.toLocaleString('id-ID')} keep menjadi Closing WIN`
+    : `${totals.totalWin.toLocaleString('id-ID')} dari ${totals.totalKeep.toLocaleString('id-ID')} keep menjadi Closing WIN`);
+
+  setTxt14('tab14TopWinBranchName', topWinBranch ? topWinBranch.name : '-');
+  setTxt14('tab14TopWinBranchMeta', topWinBranch ? `${topWinBranch.win.toLocaleString('id-ID')} Deal (Closing Rate ${topWinBranch.closingRateStr}%)` : '0 Deal');
+
+  setTxt14('tab14TopPicName', topPic ? topPic.name : '-');
+  setTxt14('tab14TopPicMeta', topPic ? `Closing Rate: ${topPic.closingRateStr}% (${topPic.win}/${topPic.total} Deal)` : 'Belum ada data');
+
+  // Render Leaderboard Cabang
+  const tbody = document.getElementById('tab14LeaderboardBody');
+  if (tbody) {
+    const displayBranches = selectedBranch !== 'ALL' ? branches.filter(b => b.name === selectedBranch) : branches;
+    if (displayBranches.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">Tidak ada data cabang untuk filter yang dipilih.</td></tr>`;
+    } else {
+      tbody.innerHTML = displayBranches.map((b, idx) => {
+        const rank = idx + 1;
+        let rankBadge = `<span class="font-bold text-slate-500 font-mono text-xs">#${rank}</span>`;
+        if (rank === 1) rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-black text-xs shadow-2xs">🥇 1</span>`;
+        else if (rank === 2) rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-black text-xs shadow-2xs">🥈 2</span>`;
+        else if (rank === 3) rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-amber-700/10 text-amber-800 font-black text-xs shadow-2xs">🥉 3</span>`;
+
+        const barWidth = Math.min(100, Math.max(0, b.closingRateNum));
+        const barColor = b.closingRateNum >= 40 ? 'bg-emerald-500' : (b.closingRateNum >= 25 ? 'bg-purple-500' : 'bg-amber-500');
+        const textColor = b.closingRateNum >= 40 ? 'text-emerald-700' : (b.closingRateNum >= 25 ? 'text-purple-700' : 'text-amber-700');
+
+        return `
+          <tr class="hover:bg-slate-50/80 transition cursor-pointer select-none" onclick="jumpToKeepWithBranchFilter('${escapeHtml(b.name)}')">
+            <td class="px-4 py-3 text-center align-middle whitespace-nowrap">${rankBadge}</td>
+            <td class="px-4 py-3 text-left align-middle whitespace-nowrap">
+              <span class="inline-flex items-center gap-1 rounded-lg bg-purple-50 border border-purple-200/80 px-2.5 py-1 text-xs font-bold text-purple-800 tracking-tight shadow-2xs">
+                <span class="size-1.5 rounded-full bg-purple-500"></span>
+                <span>${escapeHtml(b.name)}</span>
+              </span>
+            </td>
+            <td class="px-3 py-3 text-center align-middle font-bold text-slate-800 whitespace-nowrap">${b.total.toLocaleString('id-ID')}</td>
+            <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+              <span class="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-xs">${b.win.toLocaleString('id-ID')} Deal</span>
+            </td>
+            <td class="px-3 py-3 text-center align-middle font-semibold text-sky-700 whitespace-nowrap">${b.progress.toLocaleString('id-ID')}</td>
+            <td class="px-3 py-3 text-center align-middle font-semibold text-rose-600 whitespace-nowrap">${b.lose.toLocaleString('id-ID')}</td>
+            <td class="px-3 py-3 text-center align-middle font-semibold text-amber-700 whitespace-nowrap">${b.unassign.toLocaleString('id-ID')}</td>
+            <td class="px-4 py-3 text-left align-middle min-w-[165px]">
+              <div class="flex items-center gap-2">
+                <div class="w-24 bg-slate-100 rounded-full h-2.5 overflow-hidden shrink-0">
+                  <div class="${barColor} h-2.5 rounded-full transition-all duration-300" style="width: ${barWidth}%;"></div>
+                </div>
+                <span class="inline-flex items-center text-xs font-black ${textColor}">${b.closingRateStr}%</span>
+              </div>
+            </td>
+            <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+              <button type="button" class="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:border-brand-500 hover:text-brand-600 hover:bg-brand-50 transition shadow-2xs cursor-pointer" onclick="event.stopPropagation(); jumpToKeepWithBranchFilter('${escapeHtml(b.name)}')">
+                <span>Cek</span>
+                <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5"/></svg>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+  }
+
+  renderTab14PicLeaderboard(picList);
+  renderTab14BarChart(branches, totals.networkRateNum);
+  renderTab14DonutChart({
+    total: kpiTotal,
+    unassign: kpiUnassign,
+    progress: kpiProgress + kpiNeedToCheck,
+    win: kpiWin,
+    lose: kpiLose
+  });
+}
+window.renderTab14ClosingRateDashboard = renderTab14ClosingRateDashboard;
+
+function renderTab14PicLeaderboard(pics) {
+  const tbody = document.getElementById('tab14LeaderboardPicBody');
+  if (!tbody) return;
+
+  if (!pics || pics.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">Tidak ada data PIC follow up untuk filter yang dipilih.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = pics.map((p, idx) => {
+    const rank = idx + 1;
+    let rankBadge = `<span class="font-bold text-slate-500 font-mono text-xs">#${rank}</span>`;
+    if (p.isUnassigned) {
+      rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[11px]">-</span>`;
+    } else if (rank === 1) {
+      rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-black text-xs shadow-2xs">🥇 1</span>`;
+    } else if (rank === 2) {
+      rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-black text-xs shadow-2xs">🥈 2</span>`;
+    } else if (rank === 3) {
+      rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-amber-700/10 text-amber-800 font-black text-xs shadow-2xs">🥉 3</span>`;
+    }
+
+    const barWidth = Math.min(100, Math.max(0, p.closingRateNum));
+    const barColor = p.closingRateNum >= 40 ? 'bg-emerald-500' : (p.closingRateNum >= 25 ? 'bg-purple-500' : 'bg-amber-500');
+    const textColor = p.closingRateNum >= 40 ? 'text-emerald-700' : (p.closingRateNum >= 25 ? 'text-purple-700' : 'text-amber-700');
+    const cleanInitial = p.name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'PIC';
+
+    return `
+      <tr class="hover:bg-slate-50/80 transition cursor-pointer select-none" onclick="jumpToKeepWithPicFilter('${escapeHtml(p.name)}')">
+        <td class="px-4 py-3 text-center align-middle whitespace-nowrap">${rankBadge}</td>
+        <td class="px-4 py-3 text-left align-middle whitespace-nowrap">
+          <div class="flex items-center gap-2.5">
+            <div class="size-8 rounded-full ${p.isUnassigned ? 'bg-amber-100 text-amber-700' : 'bg-purple-50 text-purple-700'} font-bold flex items-center justify-center shrink-0 border border-slate-200 text-xs">
+              ${p.isUnassigned ? '⚠️' : cleanInitial}
+            </div>
+            <div>
+              <div class="font-bold text-slate-900 tracking-tight text-xs">${escapeHtml(p.name)}</div>
+              <div class="text-[10px] text-slate-400 font-mono">${escapeHtml(p.phone || '-')}</div>
+            </div>
+          </div>
+        </td>
+        <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+          <span class="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[11px] font-bold text-slate-700">${escapeHtml(p.cabang)}</span>
+        </td>
+        <td class="px-3 py-3 text-center align-middle font-bold text-slate-800 whitespace-nowrap">${p.total.toLocaleString('id-ID')}</td>
+        <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+          <span class="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-xs">${p.win.toLocaleString('id-ID')} Deal</span>
+        </td>
+        <td class="px-3 py-3 text-center align-middle font-semibold text-sky-700 whitespace-nowrap">${p.progress.toLocaleString('id-ID')}</td>
+        <td class="px-3 py-3 text-center align-middle font-semibold text-rose-600 whitespace-nowrap">${p.lose.toLocaleString('id-ID')}</td>
+        <td class="px-4 py-3 text-left align-middle min-w-[155px]">
+          <div class="flex items-center gap-2">
+            <div class="w-20 bg-slate-100 rounded-full h-2.5 overflow-hidden shrink-0">
+              <div class="${barColor} h-2.5 rounded-full transition-all duration-300" style="width: ${barWidth}%;"></div>
+            </div>
+            <span class="inline-flex items-center text-xs font-black ${textColor}">${p.closingRateStr}%</span>
+          </div>
+        </td>
+        <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+          <button type="button" class="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:border-brand-500 hover:text-brand-600 hover:bg-brand-50 transition shadow-2xs cursor-pointer" onclick="event.stopPropagation(); jumpToKeepWithPicFilter('${escapeHtml(p.name)}')">
+            <span>Cek</span>
+            <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5"/></svg>
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderTab14BarChart(branches, networkRateNum) {
+  const canvas = document.getElementById('tab14ClosingRateChartCanvas');
+  if (!canvas || typeof Chart === 'undefined') return;
+
+  if (tab14BarChartInstance) {
+    try { tab14BarChartInstance.destroy(); } catch (e) {}
+    tab14BarChartInstance = null;
+  }
+
+  const topBranches = (branches || []).slice(0, 15);
+  const labels = topBranches.map(b => b.name);
+  const rateData = topBranches.map(b => b.closingRateNum);
+  const avgLineData = topBranches.map(() => networkRateNum || 0);
+
+  const ctx = canvas.getContext('2d');
+  tab14BarChartInstance = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          type: 'line',
+          label: 'Rata-rata Jaringan (%)',
+          data: avgLineData,
+          borderColor: '#059669',
+          borderWidth: 2,
+          borderDash: [5, 5],
+          pointRadius: 3,
+          pointBackgroundColor: '#059669',
+          fill: false,
+          order: 1
+        },
+        {
+          type: 'bar',
+          label: 'Closing Rate (%)',
+          data: rateData,
+          backgroundColor: '#7c3aed',
+          hoverBackgroundColor: '#6d28d9',
+          borderRadius: 6,
+          borderSkipped: false,
+          barPercentage: 0.65,
+          categoryPercentage: 0.8,
+          order: 2
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#1e293b',
+          padding: 12,
+          cornerRadius: 10,
+          callbacks: {
+            label: function(ctxItem) {
+              if (ctxItem.datasetIndex === 0) {
+                return ` Rata-rata Jaringan: ${Number(ctxItem.raw || 0).toFixed(2)}%`;
+              }
+              const b = topBranches[ctxItem.dataIndex];
+              return b ? ` Closing Rate: ${b.closingRateStr}% (${b.win}/${b.total} Deal)` : '';
+            }
+          }
+        }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { size: 10, weight: '600' }, color: '#64748b', maxRotation: 35 } },
+        y: {
+          beginAtZero: true,
+          suggestedMax: 100,
+          grid: { color: '#f1f5f9', drawBorder: false },
+          ticks: { font: { size: 10 }, color: '#94a3b8', callback: val => `${val}%` }
+        }
+      }
+    }
+  });
+}
+
+function renderTab14DonutChart(keepStatus) {
+  const canvas = document.getElementById('tab14DonutChartCanvas');
+  if (!canvas || typeof Chart === 'undefined') return;
+
+  if (tab14DonutChartInstance) {
+    try { tab14DonutChartInstance.destroy(); } catch (e) {}
+    tab14DonutChartInstance = null;
+  }
+
+  const total = keepStatus ? (keepStatus.total || 0) : 0;
+  const unassign = keepStatus ? (keepStatus.unassign || 0) : 0;
+  const progress = keepStatus ? (keepStatus.progress || 0) : 0;
+  const win = keepStatus ? (keepStatus.win || 0) : 0;
+  const lose = keepStatus ? (keepStatus.lose || 0) : 0;
+
+  const setEl = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val.toLocaleString('id-ID'); };
+  setEl('tab14DonutCenterTotal', total);
+  setEl('tab14DonutStatUnassign', unassign);
+  setEl('tab14DonutStatProgress', progress);
+  setEl('tab14DonutStatWin', win);
+  setEl('tab14DonutStatLose', lose);
+
+  const ctx = canvas.getContext('2d');
+  tab14DonutChartInstance = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: total === 0 ? ['Tidak Ada Data'] : ['Unassign', 'Sedang Di-Follow Up', 'Closing WIN', 'Lose / Cancel'],
+      datasets: [{
+        data: total === 0 ? [1] : [unassign, progress, win, lose],
+        backgroundColor: total === 0 ? ['#e2e8f0'] : ['#f59e0b', '#0284c7', '#10b981', '#f43f5e'],
+        borderWidth: 2,
+        borderColor: '#ffffff',
+        hoverOffset: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      cutout: '72%'
+    }
+  });
+}
 
 function renderTab10BarChart(branches) {
   const canvas = document.getElementById('tab10OlaChartCanvas');
@@ -6175,10 +6790,13 @@ async function pollLatestKeepData() {
         populateKeepSosmedDropdown();
         populateAuditPeriodeDropdown();
         populateTab10PeriodeDropdown();
+        populateTab14PeriodeDropdown();
         keepCurrentPage = 1;
         applyKeepFilters();
         if (typeof currentActiveTab !== 'undefined' && currentActiveTab === 4) {
           renderKeepPage();
+        } else if (typeof currentActiveTab !== 'undefined' && currentActiveTab === 14 && typeof renderTab14ClosingRateDashboard === 'function') {
+          renderTab14ClosingRateDashboard();
         }
       }
     } else if (hasUpdates) {
@@ -13009,7 +13627,7 @@ async function ensureWorkspaceDataForTab(tabIndex) {
   const needsSalesFiles = [1, 2, 3, 5, 6].includes(idx);
   const needsMeta = [1, 2, 7, 8].includes(idx);
   const needsClaims = [5, 6].includes(idx);
-  const needsKeep = [4, 5, 6, 9, 10, 11].includes(idx);
+  const needsKeep = [4, 5, 6, 9, 10, 11, 13, 14].includes(idx);
 
   const tasks = [];
   if (needsMeta) tasks.push(ensureWorkspaceMetaLoaded());
@@ -13038,6 +13656,10 @@ async function ensureWorkspaceDataForTab(tabIndex) {
     try { populateAdminPanel(getMasterSales()); } catch (e) {}
     try { onAdminTargetMonthChange(); } catch (e) {}
     try { renderAdminPhotoTable(); } catch (e) {}
+  } else if (Number(currentActiveTab) === 13 && typeof applyMarketplaceFilters === 'function') {
+    applyMarketplaceFilters();
+  } else if (Number(currentActiveTab) === 14 && typeof renderTab14ClosingRateDashboard === 'function') {
+    renderTab14ClosingRateDashboard();
   }
 }
 window.ensureWorkspaceDataForTab = ensureWorkspaceDataForTab;

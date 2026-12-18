@@ -626,4 +626,25 @@ class MultiSessionSosmedScopeTest extends TestCase
         $resDenied = $this->actingAs($keepOnlyAdmin)->get('/r/b4e9-7c21-3f8a');
         $resDenied->assertOk()->assertDontSee('id="tabContent13"', false);
     }
+
+    public function test_closing_rate_cabang_dashboard_tab_is_separated_and_permission_gated(): void
+    {
+        $this->assertSame(14, \App\Support\WorkspaceUrlCipher::decode('c7a2-8e4f-1b9d'));
+        $this->assertSame('c7a2-8e4f-1b9d', \App\Support\RouteCipher::encode('workspace-sosmed.index', ['tab' => 14]));
+
+        $superadmin = User::factory()->create(['role' => 'superadmin']);
+        $resSuper = $this->actingAs($superadmin)->get('/r/c7a2-8e4f-1b9d');
+        $resSuper->assertOk()
+            ->assertSee('Top Closing Rate Cabang')
+            ->assertSee('Top Performance Closing Rate Cabang')
+            ->assertSee('id="tabContent14"', false);
+
+        // Admin tanpa workspace_closing_rate_cabang tidak merender Tab 14
+        $keepOnlyAdmin = User::factory()->create([
+            'role' => 'admin',
+            'permissions' => ['workspace_format_keep'],
+        ]);
+        $resDenied = $this->actingAs($keepOnlyAdmin)->get('/r/c7a2-8e4f-1b9d');
+        $resDenied->assertOk()->assertDontSee('id="tabContent14"', false);
+    }
 }

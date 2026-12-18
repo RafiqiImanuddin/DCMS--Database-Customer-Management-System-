@@ -43,7 +43,7 @@
   <script>
     function updateSidebarActiveTab(tabIndex) {
         const numTab = parseInt(tabIndex, 10);
-        const isKeepGroup = [3, 4, 5, 6, 10, 11, 12, 13].includes(numTab);
+        const isKeepGroup = [3, 4, 5, 6, 10, 11, 12, 13, 14].includes(numTab);
 
         document.querySelectorAll('.workspace-sidebar-link').forEach(link => {
             const linkTab = parseInt(link.getAttribute('data-tab'), 10);

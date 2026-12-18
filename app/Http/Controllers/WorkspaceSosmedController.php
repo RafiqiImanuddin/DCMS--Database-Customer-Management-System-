@@ -69,6 +69,7 @@ class WorkspaceSosmedController extends Controller
             11 => 'workspace_customer_segmentation',
             12 => 'workspace_auto_fu_h1',
             13 => 'workspace_marketplace',
+            14 => 'workspace_closing_rate_cabang',
         ];
 
         $user = $request->user();

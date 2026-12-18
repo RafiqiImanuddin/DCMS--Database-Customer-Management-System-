@@ -80,6 +80,10 @@
         @include('workspace-sosmed.partials.tab13-marketplace')
     @endif
 
+    @if ($user?->canAccessFeature('workspace_closing_rate_cabang'))
+        @include('workspace-sosmed.partials.tab14-closing-rate-cabang')
+    @endif
+
     @include('workspace-sosmed.partials.modals')
     @include('workspace-sosmed.partials.scripts')
 </div>

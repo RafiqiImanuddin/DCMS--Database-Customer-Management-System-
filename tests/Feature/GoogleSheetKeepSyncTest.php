@@ -360,7 +360,11 @@ class GoogleSheetKeepSyncTest extends TestCase
             ->assertJsonPath('summary.win_by_report_ar', 1)
             ->assertJsonPath('summary.on_progress', 1)
             ->assertJsonPath('summary.closing_rate', 66.67)
-            ->assertJsonPath('summary.closing_rate_formatted', '66.67%');
+            ->assertJsonPath('summary.closing_rate_formatted', '66.67%')
+            ->assertJsonPath('cabang_breakdown.0.cabang', 'SAMPIT')
+            ->assertJsonPath('cabang_breakdown.0.closing_rate_formatted', '100.00%')
+            ->assertJsonPath('cabang_breakdown.1.cabang', 'BJMC')
+            ->assertJsonPath('cabang_breakdown.1.closing_rate_formatted', '0.00%');
 
         // Scope marketplace: hanya 1 keep ONLINE (100.00%)
         $mpRes = $this->actingAs($manager)->getJson(route('api.sosmed.keeps_kpi_summary', [

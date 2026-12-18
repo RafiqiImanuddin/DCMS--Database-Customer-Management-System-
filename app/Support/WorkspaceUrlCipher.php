@@ -25,6 +25,7 @@ class WorkspaceUrlCipher
         11 => '4438-70e4-0461',
         12 => '96f0-d811-d2dd',
         13 => 'b4e9-7c21-3f8a',
+        14 => 'c7a2-8e4f-1b9d',
     ];
 
     public const MODULE_SLUGS = [
@@ -41,6 +42,7 @@ class WorkspaceUrlCipher
         11 => 'customer-segmentation',
         12 => 'auto-fu-h1',
         13 => 'marketplace',
+        14 => 'closing-rate-cabang',
     ];
 
     /**

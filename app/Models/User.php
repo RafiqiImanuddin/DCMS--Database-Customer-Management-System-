@@ -228,6 +228,12 @@ class User extends Authenticatable
                 'category' => 'Workspace Sosmed',
                 'default_roles' => ['admin'],
             ],
+            'workspace_closing_rate_cabang' => [
+                'name' => 'Workspace: Top Closing Rate Cabang',
+                'description' => 'Akses Tab 14: Dashboard peringkat performa cabang & PIC berdasarkan Closing Rate tertinggi (non-Marketplace).',
+                'category' => 'Workspace Sosmed',
+                'default_roles' => ['admin'],
+            ],
             'workspace_tracking_ar' => [
                 'name' => 'Workspace: Tracking AR',
                 'description' => 'Akses Tab 5: Riwayat pelacakan dan konfirmasi pelunasan piutang AR.',
