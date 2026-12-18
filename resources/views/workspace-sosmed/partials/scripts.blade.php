@@ -132,7 +132,7 @@
 
         const headerWrapper = document.getElementById('workspaceHeaderWrapper') || document.querySelector('.workspace-header-wrapper');
         if (headerWrapper) {
-            headerWrapper.style.display = (tabIndex === 4 || tabIndex === 9 || tabIndex === 10 || tabIndex === 11 || tabIndex === 12 || tabIndex === 13) ? 'none' : '';
+            headerWrapper.style.display = (tabIndex === 4 || tabIndex === 9 || tabIndex === 10 || tabIndex === 11 || tabIndex === 12 || tabIndex === 13 || tabIndex === 14) ? 'none' : '';
         }
 
         try {
