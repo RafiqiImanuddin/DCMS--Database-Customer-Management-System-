@@ -647,4 +647,36 @@ class MultiSessionSosmedScopeTest extends TestCase
         $resDenied = $this->actingAs($keepOnlyAdmin)->get('/r/c7a2-8e4f-1b9d');
         $resDenied->assertOk()->assertDontSee('id="tabContent14"', false);
     }
+
+    public function test_baileys_session_sync_tunnel_url_updates_gateway_settings(): void
+    {
+        \App\Models\Setting::set('baileys_bot_api_key', 'dcms-secret-key');
+
+        $this->withHeaders(['X-Api-Key' => 'wrong-key'])
+            ->postJson('/api/baileys-session?action=sync-tunnel-url', [
+                'url' => 'https://demo-tunnel.trycloudflare.com',
+            ])
+            ->assertStatus(401);
+
+        $this->withHeaders(['X-Api-Key' => 'dcms-secret-key'])
+            ->postJson('/api/baileys-session?action=sync-tunnel-url', [
+                'url' => 'http://127.0.0.1:3000',
+            ])
+            ->assertStatus(422);
+
+        $this->withHeaders(['X-Api-Key' => 'dcms-secret-key'])
+            ->postJson('/api/baileys-session?action=sync-tunnel-url', [
+                'url' => 'https://demo-tunnel.trycloudflare.com/',
+                'sync_broadcast' => true,
+            ])
+            ->assertOk()
+            ->assertJson([
+                'success' => true,
+                'baileys_bot_url' => 'https://demo-tunnel.trycloudflare.com',
+                'baileys_broadcast_url' => 'https://demo-tunnel.trycloudflare.com',
+            ]);
+
+        $this->assertSame('https://demo-tunnel.trycloudflare.com', \App\Models\Setting::get('baileys_bot_url'));
+        $this->assertSame('https://demo-tunnel.trycloudflare.com', \App\Models\Setting::get('baileys_broadcast_url'));
+    }
 }

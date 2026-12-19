@@ -1006,6 +1006,38 @@ class WorkspaceSosmedController extends Controller
             ]);
         }
 
+        // 0b. Mode ?action=sync-tunnel-url (POST): sinkronisasi otomatis URL Quick Tunnel saat PC/bot restart
+        if ($request->isMethod('post') && $request->query('action', $request->input('action')) === 'sync-tunnel-url') {
+            $rawUrl = rtrim(trim((string) $request->input('url', '')), '/');
+            if (
+                $rawUrl === ''
+                || strlen($rawUrl) > 255
+                || ! filter_var($rawUrl, FILTER_VALIDATE_URL)
+                || ! str_starts_with(strtolower($rawUrl), 'https://')
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'URL tunnel tidak valid (wajib HTTPS).',
+                ], 422);
+            }
+
+            Setting::set('baileys_bot_url', $rawUrl);
+            $syncBroadcast = $request->boolean('sync_broadcast', true);
+            if ($syncBroadcast) {
+                Setting::set('baileys_broadcast_url', $rawUrl);
+            }
+
+            cache()->forget('baileys_status_cache_v2');
+            cache()->forget('baileys_broadcast_status_cache_v2');
+
+            return response()->json([
+                'success' => true,
+                'baileys_bot_url' => $rawUrl,
+                'baileys_broadcast_url' => $syncBroadcast ? $rawUrl : null,
+                'synced_at' => now()->toIso8601String(),
+            ]);
+        }
+
         [$sessionSettingKey, $savedAtSettingKey] = match ($sessionScope) {
             'default' => ['baileys_auth_session', 'baileys_auth_saved_at'],
             'broadcast' => ['baileys_broadcast_auth_session', 'baileys_broadcast_auth_saved_at'],
