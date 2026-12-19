@@ -54,6 +54,10 @@ const DCMS_API_KEY = process.env.DCMS_API_KEY || 'dcms2026';
 const SESSION_KEY = (process.env.SESSION_KEY || 'default').trim() || 'default';
 const ENABLE_KEEP_LISTENER = process.env.ENABLE_KEEP_LISTENER !== 'false';
 const ENABLE_CRON = process.env.ENABLE_CRON !== 'false';
+const RENDER_EXTERNAL_URL = process.env.RENDER_EXTERNAL_URL || '';
+const ENABLE_EXTRA_SESSIONS = process.env.ENABLE_EXTRA_SESSIONS
+  ? process.env.ENABLE_EXTRA_SESSIONS !== 'false'
+  : (!RENDER_EXTERNAL_URL || SESSION_KEY !== 'default');
 const DCMS_SESSION_ENDPOINT = SESSION_KEY === 'default'
   ? DCMS_SESSION_URL
   : `${DCMS_SESSION_URL}${DCMS_SESSION_URL.includes('?') ? '&' : '?'}session=${encodeURIComponent(SESSION_KEY)}`;
@@ -68,7 +72,6 @@ const TARGET_GROUPS = (process.env.TARGET_GROUPS || '')
   .split(',')
   .map(g => g.trim())
   .filter(Boolean);
-const RENDER_EXTERNAL_URL = process.env.RENDER_EXTERNAL_URL || '';
 
 const logger = pino({ level: 'info' });
 
@@ -2258,7 +2261,7 @@ if (ENABLE_CRON) {
 }
 
 async function bootExtraSessionsFromDCMS() {
-  if (SESSION_KEY === 'default') {
+  if (!ENABLE_EXTRA_SESSIONS) {
     return;
   }
   try {

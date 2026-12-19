@@ -152,7 +152,8 @@ class WatzapService
             'baileys_broadcast_status_cache_v2',
             'baileys_broadcast_phone',
             'Bot Broadcast DCMS',
-            $forceFresh
+            $forceFresh,
+            'broadcast'
         );
     }
 
@@ -595,7 +596,8 @@ class WatzapService
             $url,
             $this->getBaileysBroadcastApiKey(),
             ['baileys_broadcast_auth_session', 'baileys_broadcast_auth_saved_at', 'baileys_broadcast_phone'],
-            ['baileys_broadcast_status_cache_v2', 'baileys_broadcast_phone']
+            ['baileys_broadcast_status_cache_v2', 'baileys_broadcast_phone'],
+            'broadcast'
         );
     }
 
@@ -606,7 +608,7 @@ class WatzapService
      * @param  array<int, string>  $cacheKeys
      * @return array{success: bool, message: string}
      */
-    protected function performResetBaileysSession(string $baileysUrl, string $apiKey, array $settingKeys, array $cacheKeys): array
+    protected function performResetBaileysSession(string $baileysUrl, string $apiKey, array $settingKeys, array $cacheKeys, ?string $sessionKey = null): array
     {
         try {
             foreach ($settingKeys as $settingKey) {
@@ -620,14 +622,19 @@ class WatzapService
         }
 
         try {
+            $payload = [
+                'api_key' => $apiKey,
+            ];
+            if ($sessionKey !== null && $sessionKey !== '') {
+                $payload['session'] = $sessionKey;
+            }
+
             $res = Http::timeout(12)
                 ->withHeaders([
                     'X-Api-Key' => $apiKey,
                     'Content-Type' => 'application/json',
                 ])
-                ->post("{$baileysUrl}/api/reset", [
-                    'api_key' => $apiKey,
-                ]);
+                ->post("{$baileysUrl}/api/reset", $payload);
 
             if ($res->ok()) {
                 $data = $res->json();
@@ -1216,7 +1223,8 @@ class WatzapService
                 $mediaType,
                 $replyTo,
                 $fileData,
-                'BAILEYS_BROADCAST'
+                'BAILEYS_BROADCAST',
+                'broadcast'
             );
         }
 
