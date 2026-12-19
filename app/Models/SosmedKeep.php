@@ -27,6 +27,7 @@ class SosmedKeep extends Model
         'keep_timestamp' => 'datetime',
         'tanggal_input_ar' => 'datetime',
         'fu_h1_sent_at' => 'datetime',
+        'reaction_queue' => 'array',
     ];
 
     protected static function booted(): void

@@ -728,4 +728,140 @@ class MultiSessionSosmedScopeTest extends TestCase
 
         $this->assertSame('6281234567890', $keep->fresh()->nomor_wa);
     }
+
+    public function test_reaction_queue_promotes_second_reactor_when_first_unreacts_and_respects_wa_timestamp_and_win_lock(): void
+    {
+        $keep = \App\Models\SosmedKeep::create([
+            'nama' => 'Siti Aminah',
+            'nomor_wa' => '6285751461412',
+            'barang_keep' => 'Samsung A16',
+            'kode_sosmed' => 'SOSMED 18',
+            'message_id' => 'MSG_RX_QUEUE_001',
+            'status' => 'PENDING',
+        ]);
+
+        // 1. Orang 1 (Tiara) react lebih dulu
+        $this->postJson('/api/fonnte-webhook', [
+            'action' => 'UPDATE_REACTION_FU',
+            'message_id' => 'MSG_RX_QUEUE_001',
+            'nomorFU' => '6285245494446',
+            'sales_name' => 'SDN.SAM.01 - TIARA',
+            'emoji' => '👍',
+            'reaction_timestamp_ms' => 1797645001000,
+        ])->assertOk()->assertJson([
+            'success' => true,
+            'claimed' => true,
+            'pic' => '6285245494446',
+            'status' => 'ON PROGRESS',
+        ]);
+
+        // 2. Orang 2 (Hanna) & Orang 3 (Yudi) ikut react -> masuk antrean #2 & #3
+        $this->postJson('/api/fonnte-webhook', [
+            'action' => 'UPDATE_REACTION_FU',
+            'message_id' => 'MSG_RX_QUEUE_001',
+            'nomorFU' => '6285787141076',
+            'sales_name' => 'SDN.SAM.02 - HANNA',
+            'emoji' => '👍',
+            'reaction_timestamp_ms' => 1797645002000,
+        ])->assertOk()->assertJson([
+            'success' => false,
+            'already_claimed' => true,
+            'queued' => true,
+            'queue_position' => 2,
+        ]);
+
+        $this->postJson('/api/fonnte-webhook', [
+            'action' => 'UPDATE_REACTION_FU',
+            'message_id' => 'MSG_RX_QUEUE_001',
+            'nomorFU' => '6282252046491',
+            'sales_name' => 'YUDI',
+            'emoji' => '❤️',
+            'reaction_timestamp_ms' => 1797645003000,
+        ])->assertOk()->assertJson([
+            'success' => false,
+            'already_claimed' => true,
+            'queued' => true,
+            'queue_position' => 3,
+        ]);
+
+        // 3. Orang 1 (Tiara) cabut reaksi -> otomatis promosi ke Orang 2 (Hanna)
+        $this->postJson('/api/fonnte-webhook', [
+            'action' => 'CLEAR_REACTION_FU',
+            'message_id' => 'MSG_RX_QUEUE_001',
+            'nomorFU' => '6285245494446',
+        ])->assertOk()->assertJson([
+            'success' => true,
+            'unclaimed' => true,
+            'promoted' => true,
+            'pic' => '6285787141076',
+            'pic_name' => 'SDN.SAM.02 - HANNA',
+            'status' => 'ON PROGRESS',
+        ]);
+
+        $keep->refresh();
+        $this->assertSame('6285787141076', $keep->nomor_fu);
+        $this->assertSame('SDN.SAM.02 - HANNA', $keep->nama_tim_follow_up);
+
+        // 4. Orang 3 (Yudi) cabut reaksi selagi Hanna masih pegang -> hanya hapus dari antrean, Hanna tetap aktif
+        $this->postJson('/api/fonnte-webhook', [
+            'action' => 'CLEAR_REACTION_FU',
+            'message_id' => 'MSG_RX_QUEUE_001',
+            'nomorFU' => '6282252046491',
+        ])->assertOk()->assertJson([
+            'success' => true,
+            'unclaimed' => false,
+            'removed_from_queue' => true,
+        ]);
+
+        $this->assertSame('6285787141076', $keep->fresh()->nomor_fu);
+
+        // 5. Orang 2 (Hanna) cabut reaksi dan antrean kosong -> balik ke PENDING & kosong
+        $this->postJson('/api/fonnte-webhook', [
+            'action' => 'CLEAR_REACTION_FU',
+            'message_id' => 'MSG_RX_QUEUE_001',
+            'nomorFU' => '6285787141076',
+        ])->assertOk()->assertJson([
+            'success' => true,
+            'unclaimed' => true,
+            'promoted' => false,
+        ]);
+
+        $keep->refresh();
+        $this->assertNull($keep->nomor_fu);
+        $this->assertSame('PENDING', $keep->status);
+
+        // 6. Tes urutan timestamp WA: Paket B datang lebih dulu (ts=500), disusul Paket A yang klik lebih awal (ts=100)
+        $this->postJson('/api/fonnte-webhook', [
+            'action' => 'UPDATE_REACTION_FU',
+            'message_id' => 'MSG_RX_QUEUE_001',
+            'nomorFU' => '6285787141076',
+            'sales_name' => 'HANNA',
+            'reaction_timestamp_ms' => 1797645005500,
+        ])->assertOk()->assertJson(['claimed' => true]);
+
+        $this->postJson('/api/fonnte-webhook', [
+            'action' => 'UPDATE_REACTION_FU',
+            'message_id' => 'MSG_RX_QUEUE_001',
+            'nomorFU' => '6285245494446',
+            'sales_name' => 'TIARA',
+            'reaction_timestamp_ms' => 1797645005100,
+        ])->assertOk()->assertJson(['claimed' => true, 'pic' => '6285245494446']);
+
+        $this->assertSame('6285245494446', $keep->fresh()->nomor_fu);
+
+        // 7. Jika sudah WIN / ada Report AR, cabut jempol tidak boleh mengubah PIC maupun status
+        $keep->update(['report_ar' => '260330999', 'status' => 'WIN']);
+        $this->postJson('/api/fonnte-webhook', [
+            'action' => 'CLEAR_REACTION_FU',
+            'message_id' => 'MSG_RX_QUEUE_001',
+            'nomorFU' => '6285245494446',
+        ])->assertOk()->assertJson([
+            'success' => false,
+            'protected' => true,
+        ]);
+
+        $keep->refresh();
+        $this->assertSame('6285245494446', $keep->nomor_fu);
+        $this->assertSame('WIN', $keep->status);
+    }
 }

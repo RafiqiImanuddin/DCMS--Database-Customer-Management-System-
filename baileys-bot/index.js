@@ -956,8 +956,9 @@ async function startBaileysSocket(ctx) {
                            (msg.key?.fromMe ? (sock.user?.id || '') : '') || '';
         const emoji = (reactionMsg.text || '').trim();
         const pushName = msg.pushName || '';
+        const reactionTsMs = toReactionTimestampMs(reactionMsg.senderTimestampMs ?? msg.messageTimestamp);
         logger.info(`[Event messages.upsert reaction] Target: ${targetMessageId}, By: ${reactorJid}, Emoji: "${emoji}", PushName: "${pushName}"`);
-        await handleReactionEvent(targetMessageId, remoteJid, reactorJid, emoji, pushName);
+        await handleReactionEvent(targetMessageId, remoteJid, reactorJid, emoji, pushName, reactionTsMs);
         continue;
       }
 
@@ -1176,7 +1177,7 @@ async function startBaileysSocket(ctx) {
   });
 
   sock.ev.on('messages.reaction', async (reactions) => {
-    if (!ENABLE_KEEP_LISTENER) return;
+    if (!canProcessKeepGroup) return;
     if (!Array.isArray(reactions)) return;
 
     for (const r of reactions) {
@@ -1196,6 +1197,7 @@ async function startBaileysSocket(ctx) {
                            r.participant ||
                            (rxKey.fromMe ? (sock.user?.id || '') : '') || '';
         const emoji = (r.reaction?.text || '').trim();
+        const reactionTsMs = toReactionTimestampMs(r.reaction?.senderTimestampMs);
 
         if (!reactorJid) {
           logger.warn(`[Event messages.reaction Ignored] Tidak ada JID pelaku di r.reaction.key untuk pesan ${targetMessageId}`);
@@ -1203,7 +1205,7 @@ async function startBaileysSocket(ctx) {
         }
 
         const cachedName = jidPushNameMap.get(String(reactorJid).replace(/@.+$/, '').split(':')[0]) || '';
-        await handleReactionEvent(targetMessageId, remoteJid, reactorJid, emoji, cachedName);
+        await handleReactionEvent(targetMessageId, remoteJid, reactorJid, emoji, cachedName, reactionTsMs);
       } catch (err) {
         logger.error('[Error Reaksi]', err.message);
       }
@@ -1299,8 +1301,24 @@ async function startBaileysSocket(ctx) {
     return normalizePhoneDigits(rawStr);
   }
 
+  function toReactionTimestampMs(rawTs) {
+    if (!rawTs) return Date.now();
+    if (typeof rawTs === 'number' && Number.isFinite(rawTs)) {
+      return rawTs > 1e12 ? rawTs : (rawTs > 1e9 ? rawTs * 1000 : Date.now());
+    }
+    if (typeof rawTs === 'string' && /^\d+$/.test(rawTs)) {
+      const n = Number(rawTs);
+      return n > 1e12 ? n : (n > 1e9 ? n * 1000 : Date.now());
+    }
+    if (typeof rawTs === 'object' && typeof rawTs.low === 'number' && typeof rawTs.high === 'number') {
+      const ms = (rawTs.high >>> 0) * 4294967296 + (rawTs.low >>> 0);
+      return ms > 1e12 ? ms : Date.now();
+    }
+    return Date.now();
+  }
+
   // Helper pemrosesan reaksi emoji Tim Follow Up
-  async function handleReactionEvent(targetMessageId, remoteJid, reactorJid, emoji, pushName = '') {
+  async function handleReactionEvent(targetMessageId, remoteJid, reactorJid, emoji, pushName = '', reactionTsMs = Date.now()) {
     if (!targetMessageId || !remoteJid) return;
     if (!remoteJid.endsWith('@g.us')) return;
     if (TARGET_GROUPS.length > 0 && !TARGET_GROUPS.includes(remoteJid)) return;
@@ -1342,10 +1360,16 @@ async function startBaileysSocket(ctx) {
         nomorFU: fuPhone,
         sales_name: resolvedPushName,
         emoji: emoji,
+        reaction_timestamp_ms: reactionTsMs,
         group_id: remoteJid
       };
 
       const dcmsRes = await sendToDCMS(payload);
+      const claimStatus = dcmsRes.claimed
+        ? 'BERHASIL'
+        : (dcmsRes.already_claimed
+            ? (dcmsRes.queue_position ? `ANTRE #${dcmsRes.queue_position}` : 'DITOLAK_LATE')
+            : 'GAGAL');
 
       addReactionLog({
         type: 'CLAIM',
@@ -1354,7 +1378,7 @@ async function startBaileysSocket(ctx) {
         emoji: emoji,
         message_id: targetMessageId,
         customer: custPhone,
-        status: dcmsRes.claimed ? 'BERHASIL' : (dcmsRes.already_claimed ? 'DITOLAK_LATE' : 'GAGAL'),
+        status: claimStatus,
         response: dcmsRes.message || JSON.stringify(dcmsRes)
       });
     } else {
@@ -1368,19 +1392,25 @@ async function startBaileysSocket(ctx) {
         message_id: targetMessageId,
         customerPhone: custPhone,
         nomorFU: fuPhone,
+        sales_name: resolvedPushName,
         group_id: remoteJid
       };
 
       const dcmsRes = await sendToDCMS(payload);
+      const unclaimStatus = dcmsRes.promoted
+        ? 'DIALIHKAN'
+        : (dcmsRes.removed_from_queue
+            ? 'HAPUS ANTREAN'
+            : (dcmsRes.unclaimed ? 'BERHASIL' : 'GAGAL'));
 
       addReactionLog({
         type: 'UNCLAIM',
         group: remoteJid.replace('@g.us', ''),
-        sales: fuPhone,
-        emoji: '❌ (Batal)',
+        sales: fuPhone + (resolvedPushName ? ` (${resolvedPushName})` : ''),
+        emoji: dcmsRes.promoted ? '🔄 (Alih PIC)' : '❌ (Batal)',
         message_id: targetMessageId,
         customer: custPhone,
-        status: dcmsRes.unclaimed ? 'BERHASIL' : 'GAGAL',
+        status: unclaimStatus,
         response: dcmsRes.message || JSON.stringify(dcmsRes)
       });
     }

@@ -60,8 +60,20 @@ class SosmedKeepWebhookController extends Controller
             $nomorFU = $request->input('nomorFU') ?? $request->input('nomor_fu');
             $salesName = $request->input('salesName') ?? $request->input('sales_name') ?? $request->input('nama_sales');
             $id = $request->input('id');
+            $emoji = trim((string) ($request->input('emoji') ?? ''));
+            $reactionTimestampMs = $request->input('reaction_timestamp_ms')
+                ?? $request->input('senderTimestampMs')
+                ?? $request->input('reactionTimestampMs');
 
-            return response()->json($this->updateNomorFUByCustomerPhone($custPhone, $nomorFU, $messageId, $salesName, $id));
+            return response()->json($this->updateNomorFUByCustomerPhone(
+                $custPhone,
+                $nomorFU,
+                $messageId,
+                $salesName,
+                $id,
+                $emoji,
+                $reactionTimestampMs
+            ));
         }
 
         // =========================================================================
@@ -975,10 +987,17 @@ class SosmedKeepWebhookController extends Controller
     }
 
     /**
-     * Update Reaction FU Bot Baileys / VPS (Auto-Claim Logika Siapa Cepat Dia Dapat)
+     * Update Reaction FU Bot Baileys / VPS (Auto-Claim Presisi dengan Antrean FIFO)
      */
-    private function updateNomorFUByCustomerPhone(?string $customerPhone, ?string $nomorFU, ?string $messageId = null, ?string $salesName = null, mixed $id = null): array
-    {
+    private function updateNomorFUByCustomerPhone(
+        ?string $customerPhone,
+        ?string $nomorFU,
+        ?string $messageId = null,
+        ?string $salesName = null,
+        mixed $id = null,
+        string $emoji = '',
+        mixed $reactionTimestampMs = null
+    ): array {
         if (! $customerPhone && ! $messageId && ! $id) {
             return ['success' => false, 'message' => 'Parameter pencarian (Nomor Customer, Message ID, atau ID Keep) kosong'];
         }
@@ -990,6 +1009,7 @@ class SosmedKeepWebhookController extends Controller
         $identity = $this->resolveReactorIdentity($nomorFU, $salesName);
         $cleanNomorFU = $identity['phone'];
         $resolvedName = $identity['name'];
+        $incomingNormalizedFU = $this->normalizeFollowUpPhone($cleanNomorFU);
 
         $keep = $this->findTargetKeepForReaction($customerPhone, $messageId, $id);
 
@@ -998,58 +1018,140 @@ class SosmedKeepWebhookController extends Controller
             return ['success' => false, 'message' => "Data transaksi format keep ({$target}) tidak ditemukan di database."];
         }
 
-        // =========================================================================
-        // ATURAN "SIAPA CEPAT DIA DAPAT": Bandingkan menggunakan nomor yang sudah dinormalisasi
-        // =========================================================================
-        $existingNormalizedFU = $this->normalizeFollowUpPhone($keep->nomor_fu ?: $keep->nomor_follow_up);
-        $incomingNormalizedFU = $this->normalizeFollowUpPhone($cleanNomorFU);
+        $hasQueueColumn = \Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'reaction_queue');
+        $incomingTsMs = $this->parseReactionTimestampMs($reactionTimestampMs);
 
-        if (! empty($existingNormalizedFU) && $existingNormalizedFU !== $incomingNormalizedFU) {
-            $holder = $keep->nama_tim_follow_up ?: ($keep->nomor_fu ?: $existingNormalizedFU);
+        return \Illuminate\Support\Facades\DB::transaction(function () use (
+            $keep,
+            $messageId,
+            $cleanNomorFU,
+            $resolvedName,
+            $incomingNormalizedFU,
+            $emoji,
+            $incomingTsMs,
+            $hasQueueColumn
+        ): array {
+            $locked = SosmedKeep::whereKey($keep->id)->lockForUpdate()->first() ?? $keep;
+
+            if (empty($locked->message_id) && ! empty($messageId)) {
+                $locked->message_id = $messageId;
+            }
+
+            $existingNormalizedFU = $this->normalizeFollowUpPhone($locked->nomor_fu ?: $locked->nomor_follow_up);
+            $isProtected = $this->isKeepProtectedFromReactionOverwrite($locked);
+            $queue = $this->buildNormalizedReactionQueue($locked, $incomingTsMs);
+
+            $existingIdx = $this->findReactorIndexInQueue($queue, $incomingNormalizedFU, $resolvedName);
+            if ($existingIdx !== null) {
+                if ($emoji !== '') {
+                    $queue[$existingIdx]['emoji'] = $emoji;
+                }
+                if ($resolvedName) {
+                    $queue[$existingIdx]['name'] = $resolvedName;
+                }
+                if (! empty($cleanNomorFU)) {
+                    $queue[$existingIdx]['phone'] = $cleanNomorFU;
+                }
+            } else {
+                $queue[] = [
+                    'phone' => $cleanNomorFU,
+                    'norm' => $incomingNormalizedFU,
+                    'name' => $resolvedName,
+                    'emoji' => $emoji,
+                    'reacted_at_ms' => $incomingTsMs,
+                ];
+            }
+
+            // Urutkan antrean menaik berdasarkan waktu reaksi (timestamp WA) sehingga pemegang tercepat selalu di indeks 0
+            usort($queue, static function (array $a, array $b): int {
+                return ((int) ($a['reacted_at_ms'] ?? 0)) <=> ((int) ($b['reacted_at_ms'] ?? 0));
+            });
+
+            if ($hasQueueColumn) {
+                $locked->reaction_queue = array_values($queue);
+            }
+
+            // Jika sudah ada Report AR / WIN / LOSE / DIHAPUS GRUP dan sudah punya PIC, jangan ubah pemegang utama
+            if ($isProtected && $existingNormalizedFU !== '') {
+                $locked->save();
+                if ($existingNormalizedFU === $incomingNormalizedFU) {
+                    return [
+                        'success' => true,
+                        'claimed' => true,
+                        'row' => $locked->id,
+                        'customer' => $locked->nomor_wa,
+                        'pic' => $locked->nomor_fu ?: $cleanNomorFU,
+                        'pic_name' => $locked->nama_tim_follow_up,
+                        'status' => $locked->status,
+                        'message' => "Format keep sudah diklaim oleh " . ($locked->nama_tim_follow_up ?: $cleanNomorFU),
+                    ];
+                }
+
+                $holder = $locked->nama_tim_follow_up ?: ($locked->nomor_fu ?: $existingNormalizedFU);
+                $pos = ($this->findReactorIndexInQueue($queue, $incomingNormalizedFU, $resolvedName) ?? 0) + 1;
+
+                return [
+                    'success' => false,
+                    'already_claimed' => true,
+                    'queued' => $hasQueueColumn,
+                    'queue_position' => $pos,
+                    'claimed_by' => $locked->nomor_fu ?: $existingNormalizedFU,
+                    'claimed_by_name' => $locked->nama_tim_follow_up,
+                    'message' => "Format keep ini sudah diklaim lebih dulu oleh {$holder}.",
+                    'row' => $locked->id,
+                    'customer' => $locked->nomor_wa,
+                ];
+            }
+
+            $winner = $queue[0] ?? null;
+            if (! $winner || $winner['norm'] !== $incomingNormalizedFU) {
+                $locked->save();
+                $holder = $locked->nama_tim_follow_up ?: ($winner['name'] ?? ($locked->nomor_fu ?: $existingNormalizedFU));
+                $pos = ($this->findReactorIndexInQueue($queue, $incomingNormalizedFU, $resolvedName) ?? 1) + 1;
+
+                return [
+                    'success' => false,
+                    'already_claimed' => true,
+                    'queued' => true,
+                    'queue_position' => $pos,
+                    'claimed_by' => $locked->nomor_fu ?: ($winner['phone'] ?? $existingNormalizedFU),
+                    'claimed_by_name' => $locked->nama_tim_follow_up ?: ($winner['name'] ?? null),
+                    'message' => "Format keep ini sudah diklaim lebih dulu oleh {$holder} (Masuk antrean #{$pos}).",
+                    'row' => $locked->id,
+                    'customer' => $locked->nomor_wa,
+                ];
+            }
+
+            // Pemenang urutan #1 mengisi (atau mempertahankan) klaim aktif
+            $locked->nomor_fu = $winner['phone'];
+            $locked->nomor_follow_up = $winner['phone'];
+            if (! empty($winner['name'])) {
+                $locked->nama_tim_follow_up = $winner['name'];
+            }
+
+            $currStatus = strtoupper(trim((string) $locked->status));
+            if (empty($currStatus) || in_array($currStatus, ['PENDING', 'BELUM DIINPUT', 'NEW'], true)) {
+                $locked->status = 'ON PROGRESS';
+            }
+            $locked->save();
+
+            $picDisplayName = $locked->nama_tim_follow_up ?: $winner['phone'];
+
             return [
-                'success' => false,
-                'already_claimed' => true,
-                'claimed_by' => $keep->nomor_fu ?: $existingNormalizedFU,
-                'claimed_by_name' => $keep->nama_tim_follow_up,
-                'message' => "Format keep ini sudah diklaim lebih dulu oleh {$holder}.",
-                'row' => $keep->id,
-                'customer' => $keep->nomor_wa,
+                'success' => true,
+                'claimed' => true,
+                'message' => "Format keep berhasil diklaim oleh {$picDisplayName} (Baris ID {$locked->id})",
+                'row' => $locked->id,
+                'customer' => $locked->nomor_wa,
+                'pic' => $winner['phone'],
+                'pic_name' => $locked->nama_tim_follow_up,
+                'status' => $locked->status,
             ];
-        }
-
-        if (empty($keep->message_id) && ! empty($messageId)) {
-            $keep->message_id = $messageId;
-        }
-
-        $keep->nomor_fu = $cleanNomorFU;
-        $keep->nomor_follow_up = $cleanNomorFU;
-        if ($resolvedName) {
-            $keep->nama_tim_follow_up = $resolvedName;
-        }
-
-        // Otomatis ubah status transaksi menjadi 'ON PROGRESS' jika belum closing/lost
-        $currStatus = strtoupper(trim((string) $keep->status));
-        if (empty($currStatus) || in_array($currStatus, ['PENDING', 'BELUM DIINPUT', 'NEW'], true)) {
-            $keep->status = 'ON PROGRESS';
-        }
-        $keep->save();
-
-        $picDisplayName = $keep->nama_tim_follow_up ?: $cleanNomorFU;
-
-        return [
-            'success' => true,
-            'claimed' => true,
-            'message' => "Format keep berhasil diklaim oleh {$picDisplayName} (Baris ID {$keep->id})",
-            'row' => $keep->id,
-            'customer' => $keep->nomor_wa,
-            'pic' => $cleanNomorFU,
-            'pic_name' => $keep->nama_tim_follow_up,
-            'status' => $keep->status,
-        ];
+        });
     }
 
     /**
-     * Clear Reaction FU Bot Baileys / VPS (Batal Jempol)
+     * Clear Reaction FU Bot Baileys / VPS (Batal Jempol & Promosi Antrean ke-2)
      */
     private function clearNomorFUByCustomerPhone(?string $customerPhone, ?string $nomorFU = null, ?string $messageId = null, mixed $id = null, ?string $salesName = null): array
     {
@@ -1063,44 +1165,255 @@ class SosmedKeepWebhookController extends Controller
             return ['success' => false, 'message' => 'Data format keep tidak ditemukan untuk dikosongkan.'];
         }
 
-        // Validasi pembatal dengan normalisasi nomor (08xxx vs 628xxx)
-        if ($nomorFU) {
-            $identity = $this->resolveReactorIdentity($nomorFU, $salesName);
-            $existingNormalizedFU = $this->normalizeFollowUpPhone($keep->nomor_fu ?: $keep->nomor_follow_up);
-            $incomingNormalizedFU = $this->normalizeFollowUpPhone($identity['phone']);
+        $identity = $nomorFU ? $this->resolveReactorIdentity($nomorFU, $salesName) : null;
+        $hasQueueColumn = \Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'reaction_queue');
 
-            $samePerson = ! empty($existingNormalizedFU) && $existingNormalizedFU === $incomingNormalizedFU;
-            $sameNameFallback = ! empty($keep->nama_tim_follow_up)
-                && ! empty($identity['name'])
-                && $this->isWhatsAppLidNumber($existingNormalizedFU)
-                && mb_strtolower(trim((string) $keep->nama_tim_follow_up)) === mb_strtolower(trim((string) $identity['name']));
+        return \Illuminate\Support\Facades\DB::transaction(function () use (
+            $keep,
+            $nomorFU,
+            $identity,
+            $hasQueueColumn
+        ): array {
+            $locked = SosmedKeep::whereKey($keep->id)->lockForUpdate()->first() ?? $keep;
 
-            if (! empty($existingNormalizedFU) && ! $samePerson && ! $sameNameFallback) {
+            $existingNormalizedFU = $this->normalizeFollowUpPhone($locked->nomor_fu ?: $locked->nomor_follow_up);
+            $incomingNormalizedFU = $identity ? $this->normalizeFollowUpPhone($identity['phone']) : '';
+            $incomingName = $identity['name'] ?? null;
+
+            $isSameHolder = $existingNormalizedFU !== '' && $incomingNormalizedFU !== '' && (
+                $existingNormalizedFU === $incomingNormalizedFU
+                || (
+                    ! empty($locked->nama_tim_follow_up)
+                    && ! empty($incomingName)
+                    && $this->isWhatsAppLidNumber($existingNormalizedFU)
+                    && mb_strtolower(trim((string) $locked->nama_tim_follow_up)) === mb_strtolower(trim((string) $incomingName))
+                )
+            );
+
+            $queue = $this->buildNormalizedReactionQueue($locked);
+            $removedFromQueue = false;
+
+            if ($incomingNormalizedFU !== '') {
+                $idx = $this->findReactorIndexInQueue($queue, $incomingNormalizedFU, $incomingName);
+                if ($idx !== null) {
+                    array_splice($queue, $idx, 1);
+                    $queue = array_values($queue);
+                    $removedFromQueue = true;
+                }
+            } elseif ($existingNormalizedFU !== '') {
+                // Jika pembatalan tanpa nomorFU eksplisit, hapus pemegang utama dari urutan 0
+                $idx = $this->findReactorIndexInQueue($queue, $existingNormalizedFU, $locked->nama_tim_follow_up);
+                if ($idx !== null) {
+                    array_splice($queue, $idx, 1);
+                    $queue = array_values($queue);
+                    $removedFromQueue = true;
+                }
+            }
+
+            if ($hasQueueColumn) {
+                $locked->reaction_queue = $queue;
+            }
+
+            if ($this->isKeepProtectedFromReactionOverwrite($locked)) {
+                $locked->save();
+
                 return [
                     'success' => false,
-                    'message' => 'Anda tidak dapat membatalkan klaim follow-up milik sales lain.',
+                    'unclaimed' => false,
+                    'protected' => true,
+                    'row' => $locked->id,
+                    'customer' => $locked->nomor_wa,
+                    'message' => "PIC pada baris ID {$locked->id} tidak diubah karena status sudah {$locked->status} / ber-Report AR.",
                 ];
+            }
+
+            // Jika pelaku yang mencabut reaksi bukan pemegang klaim utama (melainkan pengantre ke-2/3), cukup hapus dari antrean bila terdaftar
+            if ($nomorFU && $existingNormalizedFU !== '' && ! $isSameHolder) {
+                if (! $removedFromQueue) {
+                    return [
+                        'success' => false,
+                        'message' => 'Anda tidak dapat membatalkan klaim follow-up milik sales lain.',
+                    ];
+                }
+
+                $locked->save();
+                $holder = $locked->nama_tim_follow_up ?: ($locked->nomor_fu ?: $existingNormalizedFU);
+                $actorLabel = $incomingName ?: ($identity['phone'] ?? $nomorFU);
+
+                return [
+                    'success' => true,
+                    'unclaimed' => false,
+                    'removed_from_queue' => true,
+                    'row' => $locked->id,
+                    'customer' => $locked->nomor_wa,
+                    'message' => "{$actorLabel} dihapus dari antrean; klaim tetap dipegang oleh {$holder}.",
+                ];
+            }
+
+            $prevPIC = $locked->nama_tim_follow_up ?: ($locked->nomor_follow_up ?: $locked->nomor_fu);
+            $nextCandidate = $queue[0] ?? null;
+
+            if ($nextCandidate && ! empty($nextCandidate['phone'])) {
+                $resolvedNext = $this->resolveReactorIdentity($nextCandidate['phone'], $nextCandidate['name'] ?? null);
+                $nextPhone = $resolvedNext['phone'];
+                $nextName = $resolvedNext['name'] ?: ($nextCandidate['name'] ?? null);
+
+                $locked->nomor_fu = $nextPhone;
+                $locked->nomor_follow_up = $nextPhone;
+                $locked->nama_tim_follow_up = $nextName;
+
+                $currStatus = strtoupper(trim((string) $locked->status));
+                if (empty($currStatus) || in_array($currStatus, ['PENDING', 'BELUM DIINPUT', 'NEW'], true)) {
+                    $locked->status = 'ON PROGRESS';
+                }
+
+                // Perbarui data kandidat #1 yang sudah dipromosikan di antrean
+                $queue[0]['phone'] = $nextPhone;
+                $queue[0]['norm'] = $this->normalizeFollowUpPhone($nextPhone);
+                $queue[0]['name'] = $nextName;
+                if ($hasQueueColumn) {
+                    $locked->reaction_queue = $queue;
+                }
+                $locked->save();
+
+                $nextDisplay = $nextName ?: $nextPhone;
+
+                return [
+                    'success' => true,
+                    'unclaimed' => true,
+                    'promoted' => true,
+                    'pic' => $nextPhone,
+                    'pic_name' => $nextName,
+                    'status' => $locked->status,
+                    'message' => "Klaim {$prevPIC} dibatalkan; otomatis dialihkan ke {$nextDisplay} (Antrean #2) pada baris ID {$locked->id}.",
+                    'row' => $locked->id,
+                    'customer' => $locked->nomor_wa,
+                ];
+            }
+
+            $locked->nomor_fu = null;
+            $locked->nomor_follow_up = null;
+            $locked->nama_tim_follow_up = null;
+
+            if (strtoupper(trim((string) $locked->status)) === 'ON PROGRESS') {
+                $locked->status = 'PENDING';
+            }
+            $locked->save();
+
+            return [
+                'success' => true,
+                'unclaimed' => true,
+                'promoted' => false,
+                'message' => "Klaim follow up oleh {$prevPIC} pada baris ID {$locked->id} berhasil dibatalkan.",
+                'row' => $locked->id,
+                'customer' => $locked->nomor_wa,
+            ];
+        });
+    }
+
+    /**
+     * Cek apakah baris Format Keep sudah terkunci (WIN/LOSE/DIHAPUS GRUP atau punya Report AR valid).
+     */
+    private function isKeepProtectedFromReactionOverwrite(SosmedKeep $keep): bool
+    {
+        if (SosmedKeep::hasValidReportAr($keep->report_ar)) {
+            return true;
+        }
+
+        $status = strtoupper(trim((string) $keep->status));
+
+        return in_array($status, array_merge(['WIN', 'LOSE', 'TAKE OUT'], SosmedKeep::DELETED_STATUSES), true);
+    }
+
+    /**
+     * Normalisasi timestamp reaksi (epoch milidetik) dari sinyal WhatsApp / Baileys.
+     */
+    private function parseReactionTimestampMs(mixed $rawTs): int
+    {
+        $nowMs = now()->getTimestampMs();
+        if (is_numeric($rawTs)) {
+            $num = (int) $rawTs;
+            if ($num > 1_000_000_000_000) {
+                return $num;
+            }
+            if ($num > 1_000_000_000) {
+                return $num * 1000;
             }
         }
 
-        $prevPIC = $keep->nama_tim_follow_up ?: ($keep->nomor_follow_up ?: $keep->nomor_fu);
-        $keep->nomor_fu = null;
-        $keep->nomor_follow_up = null;
-        $keep->nama_tim_follow_up = null;
+        return $nowMs;
+    }
 
-        // Jika statusnya saat ini ON PROGRESS, kembalikan menjadi PENDING
-        if (strtoupper(trim((string) $keep->status)) === 'ON PROGRESS') {
-            $keep->status = 'PENDING';
+    /**
+     * Muat antrean reaksi dari SosmedKeep sekaligus seeding pemegang lama bila kolom reaction_queue belum terisi.
+     *
+     * @return array<int, array{phone: string, norm: string, name: ?string, emoji: string, reacted_at_ms: int}>
+     */
+    private function buildNormalizedReactionQueue(SosmedKeep $keep, ?int $incomingTsMs = null): array
+    {
+        $rawQueue = is_array($keep->reaction_queue) ? $keep->reaction_queue : [];
+        $normalized = [];
+
+        foreach ($rawQueue as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $phone = trim((string) ($item['phone'] ?? ''));
+            $norm = $this->normalizeFollowUpPhone($item['norm'] ?? $phone);
+            if ($phone === '' && $norm === '') {
+                continue;
+            }
+            $normalized[] = [
+                'phone' => $phone !== '' ? $phone : $norm,
+                'norm' => $norm,
+                'name' => ! empty($item['name']) ? (string) $item['name'] : null,
+                'emoji' => (string) ($item['emoji'] ?? ''),
+                'reacted_at_ms' => (int) ($item['reacted_at_ms'] ?? now()->getTimestampMs()),
+            ];
         }
-        $keep->save();
 
-        return [
-            'success' => true,
-            'unclaimed' => true,
-            'message' => "Klaim follow up oleh {$prevPIC} pada baris ID {$keep->id} berhasil dibatalkan.",
-            'row' => $keep->id,
-            'customer' => $keep->nomor_wa,
-        ];
+        $holderPhone = trim((string) ($keep->nomor_fu ?: $keep->nomor_follow_up));
+        $holderNorm = $this->normalizeFollowUpPhone($holderPhone);
+        if ($holderNorm !== '' && $this->findReactorIndexInQueue($normalized, $holderNorm, $keep->nama_tim_follow_up) === null) {
+            $baseTs = $keep->updated_at ? $keep->updated_at->getTimestampMs() : now()->getTimestampMs();
+            $seedTs = $incomingTsMs !== null ? min($baseTs, $incomingTsMs - 1) : $baseTs;
+            array_unshift($normalized, [
+                'phone' => $holderPhone !== '' ? $holderPhone : $holderNorm,
+                'norm' => $holderNorm,
+                'name' => $keep->nama_tim_follow_up ? trim((string) $keep->nama_tim_follow_up) : null,
+                'emoji' => '',
+                'reacted_at_ms' => $seedTs,
+            ]);
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * Cari indeks pelaku reaksi di dalam antrean berdasarkan nomor ternormalisasi (atau fallback nama LID).
+     *
+     * @param  array<int, array<string, mixed>>  $queue
+     */
+    private function findReactorIndexInQueue(array $queue, string $targetNorm, ?string $targetName = null): ?int
+    {
+        foreach ($queue as $idx => $entry) {
+            $entryNorm = (string) ($entry['norm'] ?? '');
+            if ($targetNorm !== '' && $entryNorm === $targetNorm) {
+                return $idx;
+            }
+
+            if (
+                $targetName !== null
+                && trim($targetName) !== ''
+                && ! empty($entry['name'])
+                && ($this->isWhatsAppLidNumber($entryNorm) || $this->isWhatsAppLidNumber($targetNorm))
+                && mb_strtolower(trim((string) $entry['name'])) === mb_strtolower(trim($targetName))
+            ) {
+                return $idx;
+            }
+        }
+
+        return null;
     }
 
     /**
