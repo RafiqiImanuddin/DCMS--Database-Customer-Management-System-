@@ -6682,13 +6682,13 @@ async function pollLatestKeepData() {
         const numId = parseInt(upItem.id, 10);
         const match = (rawKeepRows || []).find(r => parseInt(r.id, 10) === numId);
         if (match) {
-          if (upItem.nomor_wa !== undefined) match['Nomor WA'] = upItem.nomor_wa;
-          if (upItem.nomor_follow_up) match['Nomor Follow Up'] = upItem.nomor_follow_up;
-          if (upItem.nama_tim_follow_up) match['Nama Tim Follow Up'] = upItem.nama_tim_follow_up;
-          if (upItem.nomor_fu) match['Nomor FU'] = upItem.nomor_fu;
-          if (upItem.status) match['Status'] = upItem.status;
-          if (upItem.feedback_tim_fu) match['Feedback Tim FU'] = upItem.feedback_tim_fu;
-          if (upItem.report_ar) match['REPORT AR'] = upItem.report_ar;
+          if (upItem.nomor_wa !== undefined) match['Nomor WA'] = upItem.nomor_wa ?? '';
+          if (upItem.nomor_follow_up !== undefined) match['Nomor Follow Up'] = upItem.nomor_follow_up ?? '';
+          if (upItem.nama_tim_follow_up !== undefined) match['Nama Tim Follow Up'] = upItem.nama_tim_follow_up ?? '';
+          if (upItem.nomor_fu !== undefined) match['Nomor FU'] = upItem.nomor_fu ?? '';
+          if (upItem.status !== undefined) match['Status'] = upItem.status ?? 'PENDING';
+          if (upItem.feedback_tim_fu !== undefined) match['Feedback Tim FU'] = upItem.feedback_tim_fu ?? '';
+          if (upItem.report_ar !== undefined) match['REPORT AR'] = upItem.report_ar ?? '';
           hasUpdates = true;
         }
       });
@@ -6817,8 +6817,12 @@ async function pollLatestKeepData() {
     } else if (hasUpdates) {
       cachedOmniKeepsMap = null;
       applyKeepFilters();
-      if (typeof currentActiveTab !== 'undefined' && currentActiveTab === 4) {
-        renderKeepPage();
+      if (typeof applyMarketplaceFilters === 'function') {
+        applyMarketplaceFilters();
+      }
+      rerenderAllKeepTables();
+      if (typeof currentActiveTab !== 'undefined' && currentActiveTab === 14 && typeof renderTab14ClosingRateDashboard === 'function') {
+        renderTab14ClosingRateDashboard();
       }
     }
   } catch (err) {
