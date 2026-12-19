@@ -16,11 +16,16 @@ class KeepKpiSummaryService
     }
 
     /**
-     * Resolusi status efektif tunggal berdasarkan status kolom dan validitas Report AR.
+     * Resolusi status efektif tunggal berdasarkan status kolom, validitas Report AR, dan keterisian Tim Follow Up.
      */
-    public function resolveEffectiveStatus(?string $status, ?string $reportAr): string
-    {
-        return SosmedKeep::resolveAutoStatusFromReportAr($status, $reportAr);
+    public function resolveEffectiveStatus(
+        ?string $status,
+        ?string $reportAr,
+        ?string $namaTimFu = null,
+        ?string $nomorFu = null,
+        ?string $nomorFollowUp = null
+    ): string {
+        return SosmedKeep::resolveAutoStatus($status, $reportAr, $namaTimFu, $nomorFu, $nomorFollowUp);
     }
 
     /**
@@ -251,7 +256,13 @@ class KeepKpiSummaryService
             }
 
             $rawStatusUpper = strtoupper(trim((string) ($row->status ?? '')));
-            $effectiveStatus = $this->resolveEffectiveStatus($row->status ?? null, $row->report_ar ?? null);
+            $effectiveStatus = $this->resolveEffectiveStatus(
+                $row->status ?? null,
+                $row->report_ar ?? null,
+                $row->nama_tim_follow_up ?? null,
+                $row->nomor_fu ?? null,
+                $row->nomor_follow_up ?? null
+            );
             $bucket = $this->classifyBucket($effectiveStatus);
 
             if ($bucket === 'DELETED') {

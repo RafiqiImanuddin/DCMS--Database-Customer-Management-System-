@@ -33,9 +33,13 @@ class SosmedKeep extends Model
     protected static function booted(): void
     {
         static::saving(function (SosmedKeep $keep): void {
-            if (self::hasValidReportAr($keep->report_ar)) {
-                $keep->status = self::resolveAutoStatusFromReportAr($keep->status, $keep->report_ar);
-            }
+            $keep->status = self::resolveAutoStatus(
+                $keep->status,
+                $keep->report_ar,
+                $keep->nama_tim_follow_up,
+                $keep->nomor_fu,
+                $keep->nomor_follow_up
+            );
 
             if (! Schema::hasColumn($keep->getTable(), 'kode_sosmed_norm')) {
                 return;
@@ -90,6 +94,58 @@ class SosmedKeep extends Model
         }
 
         return 'WIN';
+    }
+
+    /**
+     * Cek apakah data Tim Follow Up (nama atau nomor WA minimal 8 digit) sudah terisi valid.
+     */
+    public static function hasAssignedFollowUpData(?string $namaTimFu, ?string $nomorFu = null, ?string $nomorFollowUp = null): bool
+    {
+        $name = trim((string) $namaTimFu);
+        if ($name !== '' && ! in_array(strtoupper($name), ['-', '—', '--', '""', 'NULL', 'N/A', 'NA'], true)) {
+            return true;
+        }
+
+        foreach ([$nomorFu, $nomorFollowUp] as $rawPhone) {
+            $digits = preg_replace('/\D/', '', (string) $rawPhone) ?: '';
+            if (strlen($digits) >= 8) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Cek apakah status masih berstatus menunggu / belum diproses.
+     */
+    public static function isPendingUnprocessedStatus(?string $status): bool
+    {
+        $norm = strtoupper(trim((string) $status));
+
+        return $norm === ''
+            || in_array($norm, ['PENDING', 'BELUM DIINPUT', 'BELUM DI-CLAIM', 'NEW', 'UNASSIGN'], true);
+    }
+
+    /**
+     * Resolusi status otomatis terpadu:
+     * - Report AR valid -> WIN (tetap hormati status final/khusus)
+     * - Tim Follow Up terisi pada status PENDING/kosong -> ON PROGRESS
+     */
+    public static function resolveAutoStatus(
+        ?string $currentStatus,
+        ?string $reportAr = null,
+        ?string $namaTimFu = null,
+        ?string $nomorFu = null,
+        ?string $nomorFollowUp = null,
+        bool $forceManualAr = false
+    ): string {
+        $resolved = self::resolveAutoStatusFromReportAr($currentStatus, $reportAr, $forceManualAr);
+        if (self::isPendingUnprocessedStatus($resolved) && self::hasAssignedFollowUpData($namaTimFu, $nomorFu, $nomorFollowUp)) {
+            return 'ON PROGRESS';
+        }
+
+        return $resolved;
     }
 
     /**

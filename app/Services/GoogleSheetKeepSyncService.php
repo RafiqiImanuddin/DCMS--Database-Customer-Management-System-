@@ -505,9 +505,12 @@ class GoogleSheetKeepSyncService
 
             if ($matched === null) {
                 $insertRow = $row;
-                $insertRow['status'] = \App\Models\SosmedKeep::resolveAutoStatusFromReportAr(
+                $insertRow['status'] = \App\Models\SosmedKeep::resolveAutoStatus(
                     $insertRow['status'] ?? null,
-                    $insertRow['report_ar'] ?? null
+                    $insertRow['report_ar'] ?? null,
+                    $insertRow['nama_tim_follow_up'] ?? null,
+                    $insertRow['nomor_fu'] ?? null,
+                    $insertRow['nomor_follow_up'] ?? null
                 );
                 $insertRow['created_at'] = $now;
                 $insertRow['updated_at'] = $now;
@@ -669,15 +672,28 @@ class GoogleSheetKeepSyncService
             }
         }
 
-        // Sinkronisasi Status (Spreadsheet = patokan utama, kecuali label DIHAPUS GRUP di DCMS)
+        // Sinkronisasi Status (Spreadsheet = patokan utama, kecuali label DIHAPUS GRUP di DCMS;
+        // otomatis promosikan ke WIN jika Report AR valid, dan ke ON PROGRESS jika Tim Follow Up terisi saat masih PENDING)
         if (! $isProtectedDeleted) {
             $sheetStatus = strtoupper(trim((string) ($sheetRow['status'] ?? '')));
             $rawTargetStatus = $sheetStatus !== '' ? $sheetStatus : ($existingStatus !== '' ? $existingStatus : 'PENDING');
             $effectiveReportAr = (string) ($updates['report_ar'] ?? $existing->report_ar ?? '');
-            $targetStatus = \App\Models\SosmedKeep::resolveAutoStatusFromReportAr($rawTargetStatus, $effectiveReportAr);
+            $effectiveFuName = (string) ($updates['nama_tim_follow_up'] ?? $existing->nama_tim_follow_up ?? '');
+            $effectiveNomorFu = (string) ($updates['nomor_fu'] ?? $existing->nomor_fu ?? '');
+            $effectiveNomorFollowUp = (string) ($updates['nomor_follow_up'] ?? $existing->nomor_follow_up ?? '');
 
-            // Jangan turunkan status DCMS jika sheet masih kosong; tetap promosikan ke WIN jika Report AR valid tersedia
-            if ($targetStatus !== $existingStatus && ($sheetStatus !== '' || $existingStatus === '' || \App\Models\SosmedKeep::hasValidReportAr($effectiveReportAr))) {
+            $hasValidAr = \App\Models\SosmedKeep::hasValidReportAr($effectiveReportAr);
+            $hasAssignedFu = \App\Models\SosmedKeep::hasAssignedFollowUpData($effectiveFuName, $effectiveNomorFu, $effectiveNomorFollowUp);
+            $targetStatus = \App\Models\SosmedKeep::resolveAutoStatus(
+                $rawTargetStatus,
+                $effectiveReportAr,
+                $effectiveFuName,
+                $effectiveNomorFu,
+                $effectiveNomorFollowUp
+            );
+
+            // Jangan turunkan status DCMS jika sheet masih kosong; tetap promosikan ke WIN / ON PROGRESS bila syarat terpenuhi
+            if ($targetStatus !== $existingStatus && ($sheetStatus !== '' || $existingStatus === '' || $hasValidAr || $hasAssignedFu)) {
                 $updates['status'] = $targetStatus;
             }
         }

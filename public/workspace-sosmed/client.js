@@ -3150,6 +3150,13 @@ function resolveEffectiveKeepStatus(r) {
   if (hasValidReportAR(r)) {
     return 'WIN';
   }
+  if (
+    (!rawSt || rawSt === 'PENDING' || rawSt === 'BELUM DIINPUT' || rawSt === 'BELUM DI-CLAIM' || rawSt === 'NEW' || rawSt === 'UNASSIGN') &&
+    typeof isKeepUnassigned === 'function' &&
+    !isKeepUnassigned(r)
+  ) {
+    return 'ON PROGRESS';
+  }
   return rawSt || 'PENDING';
 }
 window.resolveEffectiveKeepStatus = resolveEffectiveKeepStatus;

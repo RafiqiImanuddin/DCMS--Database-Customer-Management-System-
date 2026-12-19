@@ -864,4 +864,70 @@ class MultiSessionSosmedScopeTest extends TestCase
         $this->assertSame('6285245494446', $keep->nomor_fu);
         $this->assertSame('WIN', $keep->status);
     }
+
+    public function test_filled_follow_up_team_automatically_sets_status_on_progress_across_save_assign_and_kpi(): void
+    {
+        // 1. Auto-promote via model save (sistem/import/webhook) ketika status masih PENDING atau kosong
+        $autoKeep = \App\Models\SosmedKeep::create([
+            'nama' => 'MuhammadHrry',
+            'nomor_wa' => '6285751461412',
+            'barang_keep' => 'XIAOMI POCO X8 PRO',
+            'kode_sosmed' => 'SOSMED 22',
+            'nama_tim_follow_up' => 'FL.SDNC.03 - SITI HA',
+            'nomor_fu' => '6285787141076',
+            'status' => 'PENDING',
+        ]);
+        $this->assertSame('ON PROGRESS', $autoKeep->status);
+
+        // Status khusus (DOUBLE KEEP, WIN, LOSE, NEED TO CHECK) tidak tertimpa walau Tim FU terisi
+        $doubleKeep = \App\Models\SosmedKeep::create([
+            'nama' => 'MuhammadHrry',
+            'nomor_wa' => '6285751461412',
+            'barang_keep' => 'XIAOMI POCO X8 PRO 5G',
+            'kode_sosmed' => 'SOSMED 5',
+            'nama_tim_follow_up' => 'FL.PLHC.08 - FIDIA RA',
+            'nomor_fu' => '6285126991456',
+            'status' => 'DOUBLE KEEP',
+        ]);
+        $this->assertSame('DOUBLE KEEP', $doubleKeep->status);
+
+        // 2. Assign manual via /api/assign-keep-fu dari status UNASSIGN/PENDING otomatis menjadi ON PROGRESS
+        $pendingKeep = \App\Models\SosmedKeep::create([
+            'nama' => 'Rina Kartika',
+            'nomor_wa' => '6281233445566',
+            'barang_keep' => 'Samsung A55',
+            'kode_sosmed' => 'SOSMED 5',
+            'status' => 'UNASSIGN',
+        ]);
+        $superadmin = User::factory()->create(['role' => 'superadmin']);
+        $this->actingAs($superadmin)
+            ->postJson('/api/assign-keep-fu', [
+                'id' => $pendingKeep->id,
+                'nama_fu' => 'SC.BJM.01 - RINA',
+                'nomor_fu' => '081299887766',
+            ])
+            ->assertOk()
+            ->assertJson([
+                'success' => true,
+                'status' => 'ON PROGRESS',
+            ]);
+        $this->assertSame('ON PROGRESS', $pendingKeep->fresh()->status);
+
+        // 3. Row lama di DB yang statusnya masih PENDING tapi Tim FU sudah terisi tetap terhitung ON PROGRESS di KPI Summary
+        \Illuminate\Support\Facades\DB::table('sosmed_keeps')->insert([
+            'nama' => 'Legacy Pending Row',
+            'nomor_wa' => '6281999888777',
+            'barang_keep' => 'iPhone 13',
+            'kode_sosmed' => 'SOSMED 5',
+            'nama_tim_follow_up' => 'FL.SDNC.03 - SITI HA',
+            'nomor_fu' => '6285787141076',
+            'status' => 'PENDING',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $summary = app(\App\Services\KeepKpiSummaryService::class)->buildSummary($superadmin, ['scope' => 'regular']);
+        $this->assertSame(0, $summary['summary']['pending']);
+        $this->assertSame(3, $summary['summary']['on_progress']);
+    }
 }
