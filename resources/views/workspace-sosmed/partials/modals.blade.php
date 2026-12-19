@@ -554,6 +554,47 @@
         </div>
     </div>
 
+    <!-- Modal: Edit Nomor HP Konsumen Format Keep -->
+    <div id="keepEditPhoneModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4" style="display:none;" onclick="if(event.target===this) closeKeepEditPhoneModal()">
+        <div class="w-full max-w-md rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xl transition-all" onclick="event.stopPropagation()">
+            <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                <div class="flex items-center gap-3">
+                    <div class="grid size-10 place-items-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200/60">
+                        <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 0 0 2.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 0 1-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 0 0-1.091-.852H4.5A2.25 2.25 0 0 0 2.25 4.5v2.25Z"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-black text-slate-900">Edit Nomor HP Konsumen</h3>
+                        <p class="text-xs text-slate-500">Perbaiki atau lengkapi nomor WhatsApp pelanggan pada transaksi keep ini</p>
+                    </div>
+                </div>
+                <button type="button" class="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition cursor-pointer" onclick="closeKeepEditPhoneModal()">✕</button>
+            </div>
+
+            <div class="mt-4 space-y-4">
+                <div class="rounded-xl border border-slate-200/80 bg-slate-50 p-3.5 space-y-1">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Customer</span>
+                        <span id="keepEditPhoneOldLabel" class="text-xs font-semibold text-slate-500 font-mono">-</span>
+                    </div>
+                    <div id="keepEditPhoneCustName" class="text-sm font-bold text-slate-900">-</div>
+                    <div id="keepEditPhoneBarang" class="text-xs text-slate-600 truncate">-</div>
+                </div>
+
+                <div>
+                    <label for="keepEditPhoneField" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Nomor HP / WhatsApp Baru</label>
+                    <input type="text" id="keepEditPhoneField" inputmode="tel" class="dcms-input py-2.5 px-3.5 text-sm font-mono font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-sans placeholder:font-normal" placeholder="Contoh: 081234567890 atau 6281234567890" onkeydown="if(event.key==='Enter'){event.preventDefault();submitKeepEditPhoneModal();}">
+                    <p id="keepEditPhoneError" class="hidden mt-1.5 text-[11px] font-semibold text-rose-600"></p>
+                    <p class="mt-1.5 text-[11px] text-slate-400">Nomor awalan 08 otomatis diformat ke 628 saat disimpan ke database.</p>
+                </div>
+            </div>
+
+            <div class="mt-6 flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
+                <button type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 hover:border-slate-300 cursor-pointer" onclick="closeKeepEditPhoneModal()">Batal</button>
+                <button type="button" id="btnSubmitKeepEditPhone" class="dcms-primary-button px-5 py-2.5 text-xs font-bold cursor-pointer" onclick="submitKeepEditPhoneModal()">Simpan Nomor HP</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal: Quick Update Status Keep (Selaras DCMS Tailwind) -->
     <div id="keepStatusModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4" style="display:none;" onclick="if(event.target===this) closeKeepStatusModal()">
         <div class="w-full max-w-sm rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xl transition-all" onclick="event.stopPropagation()">

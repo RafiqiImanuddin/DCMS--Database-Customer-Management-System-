@@ -679,4 +679,53 @@ class MultiSessionSosmedScopeTest extends TestCase
         $this->assertSame('https://demo-tunnel.trycloudflare.com', \App\Models\Setting::get('baileys_bot_url'));
         $this->assertSame('https://demo-tunnel.trycloudflare.com', \App\Models\Setting::get('baileys_broadcast_url'));
     }
+
+    public function test_update_keep_phone_normalizes_number_and_enforces_scope_and_guest_restrictions(): void
+    {
+        $keep = \App\Models\SosmedKeep::create([
+            'nama' => 'Budi Santoso',
+            'nomor_wa' => '628111000222',
+            'barang_keep' => 'iPhone 15',
+            'kode_sosmed' => 'SOSMED 17',
+            'status' => 'PENDING',
+        ]);
+
+        // Guest tidak boleh mengubah nomor HP konsumen
+        $guest = User::factory()->create(['role' => 'guest']);
+        $this->actingAs($guest)
+            ->postJson('/api/update-keep-phone', ['id' => $keep->id, 'nomor_wa' => '081234567890'])
+            ->assertStatus(403);
+
+        // Admin lain (kode berbeda) tidak boleh mengubah
+        $otherAdmin = User::factory()->create([
+            'role' => 'admin',
+            'kode_sosmed_norm' => 'SOSMED 22',
+            'permissions' => ['workspace_format_keep'],
+        ]);
+        $this->actingAs($otherAdmin)
+            ->postJson('/api/update-keep-phone', ['id' => $keep->id, 'nomor_wa' => '081234567890'])
+            ->assertStatus(403);
+
+        // Format nomor tidak valid ditolak (422)
+        $ownerAdmin = User::factory()->create([
+            'role' => 'admin',
+            'kode_sosmed_norm' => 'SOSMED 17',
+            'permissions' => ['workspace_format_keep'],
+        ]);
+        $this->actingAs($ownerAdmin)
+            ->postJson('/api/update-keep-phone', ['id' => $keep->id, 'nomor_wa' => '1234'])
+            ->assertStatus(422);
+
+        // Admin pemilik (atau Manager) berhasil edit & menormalkan nomor 08 -> 628
+        $this->actingAs($ownerAdmin)
+            ->postJson('/api/update-keep-phone', ['id' => $keep->id, 'nomor_wa' => '0812-3456-7890'])
+            ->assertOk()
+            ->assertJson([
+                'success' => true,
+                'id' => $keep->id,
+                'nomor_wa' => '6281234567890',
+            ]);
+
+        $this->assertSame('6281234567890', $keep->fresh()->nomor_wa);
+    }
 }

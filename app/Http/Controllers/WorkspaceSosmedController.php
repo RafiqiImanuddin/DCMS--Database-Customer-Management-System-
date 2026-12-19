@@ -542,6 +542,69 @@ class WorkspaceSosmedController extends Controller
         ]);
     }
 
+    /**
+     * Memperbarui nomor HP / WhatsApp konsumen pada data Format Keep tertentu.
+     */
+    public function updateKeepPhone(Request $request, WatzapService $watzapService): JsonResponse
+    {
+        $actor = $request->user();
+        if (! $actor || $actor->isGuest()) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Akses ditolak: Akun Guest tidak dapat mengubah nomor HP konsumen.',
+            ], 403);
+        }
+
+        $id = $request->input('id');
+        $rawPhone = trim((string) ($request->input('nomor_wa') ?? $request->input('nomorWA') ?? $request->input('phone', '')));
+
+        if (! $id) {
+            return response()->json([
+                'success' => false,
+                'error' => 'ID transaksi Format Keep wajib disertakan.',
+            ], 422);
+        }
+
+        $cleanDigits = preg_replace('/\D/', '', $rawPhone) ?? '';
+        $normalizedPhone = $watzapService->normalizePhone($cleanDigits) ?? '';
+        if ($normalizedPhone === '') {
+            $normalizedPhone = $cleanDigits;
+        }
+
+        if ($normalizedPhone === '' || strlen($normalizedPhone) < 8 || strlen($normalizedPhone) > 16) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Format nomor HP tidak valid (minimal 8 digit, contoh: 081234567890 atau 6281234567890).',
+            ], 422);
+        }
+
+        $keep = \App\Models\SosmedKeep::find($id);
+        if (! $keep) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Data Format Keep tidak ditemukan.',
+            ], 404);
+        }
+
+        if (! $keep->isAccessibleBy($actor)) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Akses ditolak: Anda hanya dapat mengubah nomor HP Format Keep milik kode admin sosmed Anda.',
+            ], 403);
+        }
+
+        $keep->nomor_wa = $normalizedPhone;
+        $keep->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Nomor HP konsumen berhasil diperbarui!',
+            'id' => $keep->id,
+            'nomor_wa' => $keep->nomor_wa,
+            'nomorWA' => $keep->nomor_wa,
+        ]);
+    }
+
     public function assignKeepFU(Request $request): JsonResponse
     {
         $id = $request->input('id');

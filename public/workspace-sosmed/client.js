@@ -5919,12 +5919,19 @@ function renderKeepPage() {
         </div>
         <div class="min-w-0">
           <div class="font-bold text-slate-900 text-xs truncate max-w-[160px]" title="${custName}">${custName}</div>
-          ${(normWA && normWA.length >= 8 && !window.IS_GUEST) ? `
-            <a href="https://wa.me/${normWA}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 transition" title="Hubungi customer di WhatsApp">
-              <span class="size-1.5 rounded-full bg-emerald-500"></span>
-              <span>${displayWA}</span>
-            </a>
-          ` : `<span class="text-[11px] text-slate-500 font-mono">${displayWA || '-'}</span>`}
+          <div class="flex items-center gap-1.5">
+            ${(normWA && normWA.length >= 8 && !window.IS_GUEST) ? `
+              <a href="https://wa.me/${normWA}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 transition" title="Hubungi customer di WhatsApp">
+                <span class="size-1.5 rounded-full bg-emerald-500"></span>
+                <span>${displayWA}</span>
+              </a>
+            ` : `<span class="text-[11px] text-slate-500 font-mono">${displayWA || '-'}</span>`}
+            ${!window.IS_GUEST ? `
+              <button type="button" class="text-slate-400 hover:text-brand-600 transition cursor-pointer p-0.5 rounded shrink-0" onclick="event.stopPropagation(); openKeepEditPhoneModal(${keepRowIdx})" title="Edit nomor HP konsumen">
+                <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125"/></svg>
+              </button>
+            ` : ''}
+          </div>
         </div>
       </div>
     `;
@@ -6291,12 +6298,19 @@ function renderMarketplacePage() {
         </div>
         <div class="min-w-0">
           <div class="font-bold text-slate-900 text-xs truncate max-w-[160px]" title="${escapeHtml(custName)}">${escapeHtml(custName)}</div>
-          ${(normWA && normWA.length >= 8 && !window.IS_GUEST) ? `
-            <a href="https://wa.me/${normWA}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 transition">
-              <span class="size-1.5 rounded-full bg-emerald-500"></span>
-              <span>${displayWA}</span>
-            </a>
-          ` : `<span class="text-[11px] text-slate-500 font-mono">${displayWA || '-'}</span>`}
+          <div class="flex items-center gap-1.5">
+            ${(normWA && normWA.length >= 8 && !window.IS_GUEST) ? `
+              <a href="https://wa.me/${normWA}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 transition">
+                <span class="size-1.5 rounded-full bg-emerald-500"></span>
+                <span>${displayWA}</span>
+              </a>
+            ` : `<span class="text-[11px] text-slate-500 font-mono">${displayWA || '-'}</span>`}
+            ${!window.IS_GUEST ? `
+              <button type="button" class="text-slate-400 hover:text-brand-600 transition cursor-pointer p-0.5 rounded shrink-0" onclick="event.stopPropagation(); openKeepEditPhoneModal(${refArg})" title="Edit nomor HP konsumen">
+                <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125"/></svg>
+              </button>
+            ` : ''}
+          </div>
         </div>
       </div>
     `;
@@ -6668,6 +6682,7 @@ async function pollLatestKeepData() {
         const numId = parseInt(upItem.id, 10);
         const match = (rawKeepRows || []).find(r => parseInt(r.id, 10) === numId);
         if (match) {
+          if (upItem.nomor_wa !== undefined) match['Nomor WA'] = upItem.nomor_wa;
           if (upItem.nomor_follow_up) match['Nomor Follow Up'] = upItem.nomor_follow_up;
           if (upItem.nama_tim_follow_up) match['Nama Tim Follow Up'] = upItem.nama_tim_follow_up;
           if (upItem.nomor_fu) match['Nomor FU'] = upItem.nomor_fu;
@@ -6991,6 +7006,143 @@ function submitKeepInputARModal() {
 window.openKeepInputARModal = openKeepInputARModal;
 window.closeKeepInputARModal = closeKeepInputARModal;
 window.submitKeepInputARModal = submitKeepInputARModal;
+
+let currentKeepEditPhoneContext = null;
+
+function openKeepEditPhoneModal(keepIndex) {
+  const row = resolveKeepRowRef(keepIndex);
+  if (!row) return;
+  const rawWA = String(row['Nomor WA'] || '').replace(/\D/g, '');
+  currentKeepEditPhoneContext = { keepIndex, rawWA, row };
+
+  const modal = document.getElementById('keepEditPhoneModal');
+  if (!modal) return;
+  const custNameEl = document.getElementById('keepEditPhoneCustName');
+  const oldLabelEl = document.getElementById('keepEditPhoneOldLabel');
+  const barangEl = document.getElementById('keepEditPhoneBarang');
+  const field = document.getElementById('keepEditPhoneField');
+  const errEl = document.getElementById('keepEditPhoneError');
+
+  if (custNameEl) custNameEl.innerText = row['Nama'] || '-';
+  if (oldLabelEl) oldLabelEl.innerText = rawWA ? `Lama: ${formatPhoneDisplay(rawWA)}` : 'Belum ada nomor';
+  if (barangEl) barangEl.innerText = row['Barang Keep'] ? `Barang: ${row['Barang Keep']}` : '-';
+  if (errEl) {
+    errEl.innerText = '';
+    errEl.classList.add('hidden');
+  }
+  if (field) {
+    field.value = rawWA || '';
+    field.classList.remove('border-rose-500');
+    setTimeout(() => {
+      field.focus();
+      field.select();
+    }, 60);
+  }
+  modal.style.display = 'flex';
+}
+
+function closeKeepEditPhoneModal() {
+  const modal = document.getElementById('keepEditPhoneModal');
+  if (modal) modal.style.display = 'none';
+  currentKeepEditPhoneContext = null;
+}
+
+async function submitKeepEditPhoneModal() {
+  if (!currentKeepEditPhoneContext) return;
+  const field = document.getElementById('keepEditPhoneField');
+  const errEl = document.getElementById('keepEditPhoneError');
+  const submitBtn = document.getElementById('btnSubmitKeepEditPhone');
+
+  const rawInput = field ? field.value.trim() : '';
+  let digits = rawInput.replace(/\D/g, '');
+  if (digits.startsWith('08')) {
+    digits = '628' + digits.slice(2);
+  } else if (digits.startsWith('8') && digits.length <= 13) {
+    digits = '62' + digits;
+  }
+
+  if (!digits || digits.length < 8 || digits.length > 16) {
+    if (errEl) {
+      errEl.innerText = 'Masukkan nomor HP yang valid (minimal 8 digit, contoh: 081234567890).';
+      errEl.classList.remove('hidden');
+    }
+    if (field) {
+      field.focus();
+      field.classList.add('border-rose-500');
+      setTimeout(() => field.classList.remove('border-rose-500'), 1800);
+    }
+    return;
+  }
+
+  const { row } = currentKeepEditPhoneContext;
+  const keepId = row ? row.id : null;
+  if (!keepId) {
+    if (errEl) {
+      errEl.innerText = 'ID baris Format Keep tidak ditemukan. Silakan muat ulang halaman.';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  const prevPhone = row['Nomor WA'] || '';
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.innerText = 'Menyimpan...';
+  }
+
+  try {
+    const res = await fetch('/api/update-keep-phone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: keepId,
+        nomor_wa: digits
+      }),
+      signal: AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined
+    });
+
+    const result = await res.json().catch(() => ({}));
+    if (!res.ok || !result.success) {
+      const msg = (result && (result.error || result.message)) || `Gagal memperbarui nomor HP (HTTP ${res.status}).`;
+      if (errEl) {
+        errEl.innerText = msg;
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+
+    const savedPhone = result.nomor_wa || digits;
+    row['Nomor WA'] = savedPhone;
+    if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
+      rawKeepRows.forEach(k => {
+        if (k && parseInt(k.id, 10) === parseInt(keepId, 10)) {
+          k['Nomor WA'] = savedPhone;
+        }
+      });
+    }
+
+    rerenderAllKeepTables();
+    closeKeepEditPhoneModal();
+    if (typeof showSaveToast === 'function') {
+      showSaveToast(`Nomor HP konsumen diperbarui menjadi ${formatPhoneDisplay(savedPhone)}`);
+    }
+  } catch (err) {
+    row['Nomor WA'] = prevPhone;
+    if (errEl) {
+      errEl.innerText = err?.message || 'Koneksi ke server gagal. Silakan coba lagi.';
+      errEl.classList.remove('hidden');
+    }
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerText = 'Simpan Nomor HP';
+    }
+  }
+}
+
+window.openKeepEditPhoneModal = openKeepEditPhoneModal;
+window.closeKeepEditPhoneModal = closeKeepEditPhoneModal;
+window.submitKeepEditPhoneModal = submitKeepEditPhoneModal;
 
 function openARDetailModalFromKeep(keepIndex) {
   const row = resolveKeepRowRef(keepIndex);
