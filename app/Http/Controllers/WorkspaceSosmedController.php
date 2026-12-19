@@ -947,7 +947,12 @@ class WorkspaceSosmedController extends Controller
      */
     public function baileysSession(Request $request, WatzapService $watzapService): JsonResponse
     {
-        $rawScope = strtolower(trim((string) $request->query('session', $request->input('session', 'default'))));
+        $querySession = $request->query('session');
+        $bodySession = $request->input('session');
+        $rawScope = is_string($querySession) && trim($querySession) !== ''
+            ? $querySession
+            : (is_string($bodySession) && trim($bodySession) !== '' ? $bodySession : 'default');
+        $rawScope = strtolower(trim($rawScope));
         $sessionScope = preg_replace('/[^a-z0-9_-]/', '', $rawScope) ?: 'default';
 
         $providedKey = (string) ($request->header('X-Api-Key') ?? $request->header('X-API-KEY') ?? $request->query('key') ?? $request->input('key'));
@@ -1506,13 +1511,14 @@ class WorkspaceSosmedController extends Controller
             $mediaUrl = null;
             $mediaType = null;
 
-            if (! empty($p['hasMedia']) || ! empty($p['media'])) {
-                if (is_array($p['media']) && ! empty($p['media']['url'])) {
-                    $mediaUrl = (string) $p['media']['url'];
-                } elseif (is_array($p['media']) && ! empty($p['media']['filename'])) {
-                    $mediaUrl = '/api/watzap-media?file=default/'.$p['media']['filename'];
-                } elseif (is_string($p['media'])) {
-                    $mediaUrl = $p['media'];
+            $pMedia = $p['media'] ?? null;
+            if (! empty($p['hasMedia']) || ! empty($pMedia)) {
+                if (is_array($pMedia) && ! empty($pMedia['url'])) {
+                    $mediaUrl = (string) $pMedia['url'];
+                } elseif (is_array($pMedia) && ! empty($pMedia['filename'])) {
+                    $mediaUrl = '/api/watzap-media?file=default/'.$pMedia['filename'];
+                } elseif (is_string($pMedia)) {
+                    $mediaUrl = $pMedia;
                 } else {
                     $mediaUrl = '/api/watzap-media?file=default/'.$messageId.'.jpeg';
                 }

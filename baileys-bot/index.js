@@ -87,11 +87,8 @@ function normalizeSessionKey(rawKey) {
 }
 
 function buildSessionEndpoint(sessionKey) {
-  if (sessionKey === 'default') {
-    return DCMS_SESSION_URL;
-  }
   const sep = DCMS_SESSION_URL.includes('?') ? '&' : '?';
-  return `${DCMS_SESSION_URL}${sep}session=${encodeURIComponent(sessionKey)}`;
+  return `${DCMS_SESSION_URL}${sep}session=${encodeURIComponent(sessionKey || 'default')}`;
 }
 
 function resolveSessionAuthDir(sessionKey) {
@@ -1436,40 +1433,66 @@ async function startBaileysSocket(ctx) {
 // ==============================================================================
 // 4. FORWARDER HTTP KE WEBHOOK DCMS
 // ==============================================================================
-// 4A. Forwarder Reaksi Format Keep (Tab 4)
+// 4A. Forwarder Reaksi Format Keep (Tab 4) dengan retry 1x untuk error/timeout sementara
 async function sendToDCMS(payload) {
-  try {
-    const res = await axios.post(DCMS_WEBHOOK_URL, payload, {
-      headers: {
-        'Content-Type': 'application/json',
-        'X-API-KEY': DCMS_API_KEY
-      },
-      timeout: 12000
-    });
-    return res.data || { success: true };
-  } catch (err) {
-    const errorMsg = err.response?.data?.message || err.message;
-    logger.error(`[DCMS Webhook Gagal] ${errorMsg}`);
-    return { success: false, message: `Koneksi DCMS Gagal: ${errorMsg}` };
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await axios.post(DCMS_WEBHOOK_URL, payload, {
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-KEY': DCMS_API_KEY
+        },
+        timeout: 18000
+      });
+      return res.data || { success: true };
+    } catch (err) {
+      const status = err.response?.status;
+      const retryable = !status || status >= 500 || status === 429;
+      if (attempt < 2 && retryable) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      const errorMsg = err.response?.data?.message || err.message;
+      logger.error(`[DCMS Webhook Gagal] ${errorMsg}`);
+      return { success: false, message: `Koneksi DCMS Gagal: ${errorMsg}` };
+    }
   }
 }
 
-// 4B. Forwarder Chat Personal Masuk (Inbox Tab 9)
-async function sendToDCMSInbox(payload) {
-  try {
-    const res = await axios.post(DCMS_INBOX_WEBHOOK_URL, payload, {
+// 4B. Forwarder Chat Personal Masuk (Inbox Tab 9) melalui antrean terbatas (anti-flood cPanel saat reconnect)
+const INBOX_MAX_CONCURRENCY = 2;
+const inboxPostQueue = [];
+let inboxActiveWorkers = 0;
+
+function runNextInboxPost() {
+  while (inboxActiveWorkers < INBOX_MAX_CONCURRENCY && inboxPostQueue.length > 0) {
+    const job = inboxPostQueue.shift();
+    inboxActiveWorkers++;
+    axios.post(DCMS_INBOX_WEBHOOK_URL, job.payload, {
       headers: {
         'Content-Type': 'application/json',
         'X-API-KEY': DCMS_API_KEY
       },
-      timeout: 12000
-    });
-    return res.data || { success: true };
-  } catch (err) {
-    const errorMsg = err.response?.data?.message || err.message;
-    logger.error(`[DCMS Inbox Webhook Gagal] ${errorMsg}`);
-    return { success: false, message: `Koneksi DCMS Inbox Gagal: ${errorMsg}` };
+      timeout: 20000
+    })
+      .then((res) => job.resolve(res.data || { success: true }))
+      .catch((err) => {
+        const errorMsg = err.response?.data?.message || err.message;
+        logger.error(`[DCMS Inbox Webhook Gagal] ${errorMsg}`);
+        job.resolve({ success: false, message: `Koneksi DCMS Inbox Gagal: ${errorMsg}` });
+      })
+      .finally(() => {
+        inboxActiveWorkers--;
+        runNextInboxPost();
+      });
   }
+}
+
+function sendToDCMSInbox(payload) {
+  return new Promise((resolve) => {
+    inboxPostQueue.push({ payload, resolve });
+    runNextInboxPost();
+  });
 }
 
 // ==============================================================================
