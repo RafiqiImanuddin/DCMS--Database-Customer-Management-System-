@@ -930,4 +930,71 @@ class MultiSessionSosmedScopeTest extends TestCase
         $this->assertSame(0, $summary['summary']['pending']);
         $this->assertSame(3, $summary['summary']['on_progress']);
     }
+
+    public function test_updating_feedback_or_ar_by_id_does_not_overwrite_other_keeps_with_same_phone(): void
+    {
+        $superadmin = User::factory()->create(['role' => 'superadmin']);
+
+        $keepOlder = \App\Models\SosmedKeep::create([
+            'nama' => 'Riduan',
+            'nomor_wa' => '6283123441010',
+            'barang_keep' => 'xiaomi 17T 12/512GB (xs)',
+            'kode_sosmed' => 'SOSMED 17',
+            'nama_tim_follow_up' => 'BJM.SC.009 - MUHA',
+            'status' => 'ON PROGRESS',
+            'feedback_tim_fu' => 'Masih menunggu kabar Senin',
+        ]);
+
+        $keepNewer = \App\Models\SosmedKeep::create([
+            'nama' => 'Riduan',
+            'nomor_wa' => '6283123441010',
+            'barang_keep' => 'Kredit Xiaomi 17T Pro',
+            'kode_sosmed' => 'SOSMED 15',
+            'nama_tim_follow_up' => 'BJM.SC.014 - JUMIATI',
+            'status' => 'ON PROGRESS',
+            'feedback_tim_fu' => '',
+        ]);
+
+        // Update feedback & status di keepNewer saja
+        $this->actingAs($superadmin)
+            ->postJson('/api/update-keep-status', [
+                'id' => $keepNewer->id,
+                'nomorWA' => '6283123441010',
+                'status' => 'LOSE',
+                'feedback' => 'Limit kredivo hanya 3 juta',
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true, 'id' => $keepNewer->id, 'status' => 'LOSE']);
+
+        $this->assertSame('Limit kredivo hanya 3 juta', $keepNewer->fresh()->feedback_tim_fu);
+        $this->assertSame('LOSE', $keepNewer->fresh()->status);
+        $this->assertSame('Masih menunggu kabar Senin', $keepOlder->fresh()->feedback_tim_fu);
+        $this->assertSame('ON PROGRESS', $keepOlder->fresh()->status);
+
+        // Update Report AR di keepOlder saja
+        $this->actingAs($superadmin)
+            ->postJson('/api/update-report-ar', [
+                'id' => $keepOlder->id,
+                'nomorWA' => '6283123441010',
+                'arDoc' => '260339999',
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true, 'id' => $keepOlder->id]);
+
+        $this->assertSame('260339999', $keepOlder->fresh()->report_ar);
+        $this->assertNull($keepNewer->fresh()->report_ar);
+
+        // ID tidak ditemukan tidak boleh fallback menimpa baris lain dengan nomor WA sama
+        $this->actingAs($superadmin)
+            ->postJson('/api/update-keep-status', [
+                'id' => 999999,
+                'nomorWA' => '6283123441010',
+                'status' => 'WIN',
+                'feedback' => 'Salah sasaran',
+            ])
+            ->assertStatus(404);
+
+        $this->assertSame('LOSE', $keepNewer->fresh()->status);
+        $this->assertSame('Limit kredivo hanya 3 juta', $keepNewer->fresh()->feedback_tim_fu);
+    }
 }

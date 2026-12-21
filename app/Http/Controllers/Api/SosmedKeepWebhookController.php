@@ -670,9 +670,7 @@ class SosmedKeepWebhookController extends Controller
         $keep = null;
         if ($id) {
             $keep = SosmedKeep::find($id);
-        }
-
-        if (! $keep && $targetPhone) {
+        } elseif ($targetPhone) {
             $cleanPhone = preg_replace('/\D/', '', (string) $targetPhone);
             if ($cleanPhone !== '') {
                 $last9 = substr($cleanPhone, -9);
@@ -714,9 +712,7 @@ class SosmedKeepWebhookController extends Controller
         $keep = null;
         if ($id) {
             $keep = SosmedKeep::find($id);
-        }
-
-        if (! $keep && $targetPhone) {
+        } elseif ($targetPhone) {
             $cleanPhone = preg_replace('/\D/', '', (string) $targetPhone);
             if ($cleanPhone !== '') {
                 $last9 = substr($cleanPhone, -9);

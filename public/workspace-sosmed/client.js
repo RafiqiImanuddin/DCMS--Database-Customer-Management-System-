@@ -6901,14 +6901,15 @@ async function saveKeepFeedbackInline(inputEl, rawWA, keepRowIdx) {
 
   if (newFeedback === oldFeedback) return;
 
-  // Optimistic update in-memory
+  // Optimistic update in-memory (hanya untuk baris keep ini berdasarkan ID, bukan semua baris dengan nomor WA sama)
+  const keepId = row ? (row.id ?? null) : null;
   if (row) {
     row['Feedback Tim FU'] = newFeedback;
   }
   const cleanWA = String(rawWA || '').replace(/\D/g, '');
-  if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
+  if (keepId !== null && typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
     rawKeepRows.forEach(k => {
-      if (String(k['Nomor WA'] || '').replace(/\D/g, '') === cleanWA) {
+      if (k && String(k.id) === String(keepId)) {
         k['Feedback Tim FU'] = newFeedback;
       }
     });
@@ -6921,9 +6922,8 @@ async function saveKeepFeedbackInline(inputEl, rawWA, keepRowIdx) {
   }, 1200);
 
   // Sync ke database SQL & Google Apps Script
-  const keepId = row ? row.id : null;
   try {
-    await fetch('/api/update-keep-status', {
+    const res = await fetch('/api/update-keep-status', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
@@ -6936,8 +6936,25 @@ async function saveKeepFeedbackInline(inputEl, rawWA, keepRowIdx) {
         feedbackTimFU: newFeedback
       })
     });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
   } catch (err) {
     console.warn('Gagal sync feedback ke backend:', err);
+    if (row) {
+      row['Feedback Tim FU'] = oldFeedback;
+    }
+    if (keepId !== null && typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
+      rawKeepRows.forEach(k => {
+        if (k && String(k.id) === String(keepId)) {
+          k['Feedback Tim FU'] = oldFeedback;
+        }
+      });
+    }
+    inputEl.value = oldFeedback;
+    if (typeof showSaveToast === 'function') {
+      showSaveToast('⚠️ Gagal menyimpan feedback ke database. Perubahan dikembalikan.');
+    }
   }
 }
 window.saveKeepFeedbackInline = saveKeepFeedbackInline;
@@ -6998,7 +7015,7 @@ function submitKeepInputARModal() {
 
   if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
     rawKeepRows.forEach(k => {
-      if ((keepId && k.id === keepId) || (rawWA && String(k['Nomor WA'] || '').replace(/\D/g, '') === rawWA)) {
+      if (keepId !== null && keepId !== undefined ? String(k.id) === String(keepId) : (k === row)) {
         k['REPORT AR'] = cleanAR;
         k['Status'] = resolveEffectiveKeepStatus(k);
       }
@@ -8401,21 +8418,23 @@ function handleTableKeepStatusChange(selectEl, rawWA, auditRowIdx) {
     tr.className = getAuditRowClassByKeepStatus(newVal, arSt);
   }
 
-  // 2. Perbarui state memori seketika (0ms)
-  if (filteredAuditARList[auditRowIdx] && filteredAuditARList[auditRowIdx].keep) {
-    filteredAuditARList[auditRowIdx].keep['Status'] = newVal;
+  // 2. Perbarui state memori seketika (0ms) — hanya untuk baris Keep yang bersangkutan (by ID)
+  const targetKeep = (filteredAuditARList[auditRowIdx] && filteredAuditARList[auditRowIdx].keep) ? filteredAuditARList[auditRowIdx].keep : null;
+  const keepId = targetKeep ? (targetKeep.id ?? null) : null;
+  if (targetKeep) {
+    targetKeep['Status'] = newVal;
   }
   const cleanWA = String(rawWA).replace(/\D/g, '');
   if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
     rawKeepRows.forEach(k => {
-      if (String(k['Nomor WA'] || '').replace(/\D/g, '') === cleanWA) {
+      if (keepId !== null ? String(k.id) === String(keepId) : (k === targetKeep)) {
         k['Status'] = newVal;
       }
     });
   }
   if (typeof rawAuditARList !== 'undefined' && Array.isArray(rawAuditARList)) {
     rawAuditARList.forEach(a => {
-      if (a.keep && String(a.keep['Nomor WA'] || '').replace(/\D/g, '') === cleanWA) {
+      if (a.keep && (keepId !== null ? String(a.keep.id) === String(keepId) : (a.keep === targetKeep))) {
         a.keep['Status'] = newVal;
       }
     });
@@ -8424,17 +8443,24 @@ function handleTableKeepStatusChange(selectEl, rawWA, auditRowIdx) {
   const toastLabel = newVal ? `ke "${newVal}"` : 'dikosongkan';
   showSaveToast(`⚡ Status keep WA ${formatPhoneDisplay(rawWA)} diubah ${toastLabel}! (Tersimpan di background)`);
 
-  // 3. Kirim ke Google Sheets di background (Rollback otomatis jika gagal)
+  // 3. Kirim ke Database DCMS di background (Rollback otomatis jika gagal)
   triggerBackgroundKeepStatusSync(rawWA, newVal, oldVal, (err) => {
-    alert(`⚠️ Gagal menyimpan status ke Google Sheets:\n${err.message}\nStatus dikembalikan ke sebelumnya.`);
+    alert(`⚠️ Gagal menyimpan status ke database:\n${err.message}\nStatus dikembalikan ke sebelumnya.`);
     selectEl.value = oldVal;
     selectEl.setAttribute('data-prev', oldVal);
     selectEl.className = originalClass;
     if (tr) tr.className = originalRowClass;
-    if (filteredAuditARList[auditRowIdx] && filteredAuditARList[auditRowIdx].keep) {
-      filteredAuditARList[auditRowIdx].keep['Status'] = oldVal;
+    if (targetKeep) {
+      targetKeep['Status'] = oldVal;
     }
-  });
+    if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
+      rawKeepRows.forEach(k => {
+        if (keepId !== null ? String(k.id) === String(keepId) : (k === targetKeep)) {
+          k['Status'] = oldVal;
+        }
+      });
+    }
+  }, keepId);
 }
 
 function handleModalKeepStatusChange(selectEl, rawWA) {
@@ -8449,20 +8475,21 @@ function handleModalKeepStatusChange(selectEl, rawWA) {
   selectEl.setAttribute('data-prev', newVal);
   selectEl.className = `select-status-keep ${getKeepStatusClass(newVal)}`;
 
+  const keepId = currentModalKeep ? (currentModalKeep.id ?? null) : null;
   if (currentModalKeep) {
     currentModalKeep['Status'] = newVal;
   }
   const cleanWA = String(rawWA).replace(/\D/g, '');
   if (typeof rawAuditARList !== 'undefined' && Array.isArray(rawAuditARList)) {
     rawAuditARList.forEach(a => {
-      if (a.keep && String(a.keep['Nomor WA'] || '').replace(/\D/g, '') === cleanWA) {
+      if (a.keep && (keepId !== null ? String(a.keep.id) === String(keepId) : (a.keep === currentModalKeep))) {
         a.keep['Status'] = newVal;
       }
     });
   }
   if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
     rawKeepRows.forEach(k => {
-      if (String(k['Nomor WA'] || '').replace(/\D/g, '') === cleanWA) {
+      if (keepId !== null ? String(k.id) === String(keepId) : (k === currentModalKeep)) {
         k['Status'] = newVal;
       }
     });
@@ -8473,19 +8500,26 @@ function handleModalKeepStatusChange(selectEl, rawWA) {
     renderAuditPage();
   }
 
-  // 2. Kirim ke Google Sheets di background
+  // 2. Kirim ke Database DCMS di background
   triggerBackgroundKeepStatusSync(rawWA, newVal, oldVal, (err) => {
-    alert(`⚠️ Gagal menyimpan status ke Google Sheets:\n${err.message}\nStatus dikembalikan ke sebelumnya.`);
+    alert(`⚠️ Gagal menyimpan status ke database:\n${err.message}\nStatus dikembalikan ke sebelumnya.`);
     selectEl.value = oldVal;
     selectEl.setAttribute('data-prev', oldVal);
     selectEl.className = originalClass;
     if (currentModalKeep) {
       currentModalKeep['Status'] = oldVal;
     }
+    if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
+      rawKeepRows.forEach(k => {
+        if (keepId !== null ? String(k.id) === String(keepId) : (k === currentModalKeep)) {
+          k['Status'] = oldVal;
+        }
+      });
+    }
     if (typeof renderAuditPage === 'function') {
       renderAuditPage();
     }
-  });
+  }, keepId);
 }
 
 // ==========================================================================
@@ -8520,12 +8554,14 @@ function saveInlineAuditReportAR(inputEl, rawWA, auditRowIdx) {
     return;
   }
 
-  // 1. Optimistic Update Local Memory (0ms)
+  // 1. Optimistic Update Local Memory (0ms) — hanya baris Keep terkait (by ID)
   const cleanWA = String(rawWA).replace(/\D/g, '');
+  const targetKeep = filteredAuditARList[auditRowIdx] ? filteredAuditARList[auditRowIdx].keep : null;
+  const keepId = targetKeep ? (targetKeep.id ?? null) : null;
   if (filteredAuditARList[auditRowIdx]) {
     filteredAuditARList[auditRowIdx].reportARDoc = newAR;
-    if (filteredAuditARList[auditRowIdx].keep) {
-      filteredAuditARList[auditRowIdx].keep['REPORT AR'] = newAR;
+    if (targetKeep) {
+      targetKeep['REPORT AR'] = newAR;
     }
     if (newAR && typeof docMap !== 'undefined' && docMap.has(newAR)) {
       filteredAuditARList[auditRowIdx].reportARItems = docMap.get(newAR);
@@ -8536,7 +8572,7 @@ function saveInlineAuditReportAR(inputEl, rawWA, auditRowIdx) {
 
   if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
     rawKeepRows.forEach(k => {
-      if (String(k['Nomor WA'] || '').replace(/\D/g, '') === cleanWA) {
+      if (keepId !== null ? String(k.id) === String(keepId) : (k === targetKeep)) {
         k['REPORT AR'] = newAR;
       }
     });
@@ -8545,17 +8581,24 @@ function saveInlineAuditReportAR(inputEl, rawWA, auditRowIdx) {
   // 2. Render ulang baris seketika agar status badge langsung update (0ms)
   renderAuditPage();
 
-  // 3. Simpan ke Google Sheets di background (non-blocking)
+  // 3. Simpan ke Database DCMS di background (non-blocking)
   triggerBackgroundReportARSync(rawWA, newAR, oldAR, () => {
     // Rollback jika error
     if (filteredAuditARList[auditRowIdx]) {
       filteredAuditARList[auditRowIdx].reportARDoc = oldAR;
-      if (filteredAuditARList[auditRowIdx].keep) {
-        filteredAuditARList[auditRowIdx].keep['REPORT AR'] = oldAR;
+      if (targetKeep) {
+        targetKeep['REPORT AR'] = oldAR;
       }
     }
+    if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
+      rawKeepRows.forEach(k => {
+        if (keepId !== null ? String(k.id) === String(keepId) : (k === targetKeep)) {
+          k['REPORT AR'] = oldAR;
+        }
+      });
+    }
     renderAuditPage();
-  });
+  }, keepId);
 }
 
 function cancelInlineAuditReportAR(inputEl, oldAR, auditRowIdx) {
@@ -8604,7 +8647,7 @@ function saveInlineKeepReportAR(inputEl, rawWA, keepRowIdx) {
 
   if (typeof rawKeepRows !== 'undefined' && Array.isArray(rawKeepRows)) {
     rawKeepRows.forEach(k => {
-      if ((targetRow && targetRow.id && k.id === targetRow.id) || (cleanWA && String(k['Nomor WA'] || '').replace(/\D/g, '') === cleanWA)) {
+      if (targetRow && targetRow.id !== null && targetRow.id !== undefined ? String(k.id) === String(targetRow.id) : (k === targetRow)) {
         k['REPORT AR'] = newAR;
         if (hasValidReportAR(k)) {
           k['Status'] = resolveEffectiveKeepStatus(k);
@@ -8615,7 +8658,7 @@ function saveInlineKeepReportAR(inputEl, rawWA, keepRowIdx) {
 
   if (typeof rawAuditARList !== 'undefined' && Array.isArray(rawAuditARList)) {
     rawAuditARList.forEach(a => {
-      if (a.keep && String(a.keep['Nomor WA'] || '').replace(/\D/g, '') === cleanWA) {
+      if (a.keep && (targetRow && targetRow.id !== null && targetRow.id !== undefined ? String(a.keep.id) === String(targetRow.id) : (a.keep === targetRow))) {
         a.reportARDoc = newAR;
         a.keep['REPORT AR'] = newAR;
         if (hasValidReportAR(a.keep)) {
@@ -15698,13 +15741,17 @@ function getOmniKeepsForPic(pic, picKeepsMap, allowDeepScan = false) {
       if (matchKeepToPic(r, pic)) {
         const custWA = cleanPhoneDigits(r['Nomor WA'] || r.nomor_wa || '');
         const barang = (r['Barang Keep'] || r.barang_keep || '-').trim();
-        const dedupeKey = custWA + '_' + barang;
+        const keepId = r.id ?? null;
+        const cardKey = keepId !== null && keepId !== undefined && String(keepId) !== '' ? ('id_' + String(keepId).replace(/[^a-zA-Z0-9_-]/g, '')) : custWA;
+        const dedupeKey = keepId !== null && keepId !== undefined ? ('id_' + keepId) : (custWA + '_' + barang);
         if (!seenCust.has(dedupeKey)) {
           seenCust.add(dedupeKey);
           const status = (r['Status'] || r.status || 'BELUM DIINPUT').trim() || 'BELUM DIINPUT';
           const feedback = (r['Feedback Tim FU'] || r.feedback_tim_fu || '').trim();
           const isPending = (!feedback || feedback === '-' || feedback === '""') || status === 'BELUM DIINPUT' || !status;
           collected.push({
+            keepId: keepId,
+            cardKey: cardKey,
             customerWA: custWA,
             customerName: (r['Nama'] || r.nama || 'Customer').trim(),
             barang: barang,
@@ -15747,6 +15794,9 @@ function getIndexedOmniKeeps() {
     if (!key) return;
     if (!picKeepsMap[key]) picKeepsMap[key] = [];
     const exists = picKeepsMap[key].some(function(k) {
+      if (item.keepId !== null && item.keepId !== undefined && k.keepId !== null && k.keepId !== undefined) {
+        return String(k.keepId) === String(item.keepId);
+      }
       return k.customerWA === item.customerWA && k.barang === item.barang;
     });
     if (!exists) picKeepsMap[key].push(item);
@@ -15799,7 +15849,12 @@ function getIndexedOmniKeeps() {
     const reportAR = (r['REPORT AR'] || r['Report AR'] || r.report_ar || r['AR'] || '').trim();
     const isPending = (!feedback || feedback === '-' || feedback === '""') || status === 'BELUM DIINPUT' || !status;
 
+    const keepId = r.id ?? null;
+    const cardKey = keepId !== null && keepId !== undefined && String(keepId) !== '' ? ('id_' + String(keepId).replace(/[^a-zA-Z0-9_-]/g, '')) : customerWA;
+
     const keepItem = {
+      keepId: keepId,
+      cardKey: cardKey,
       customerWA: customerWA,
       customerName: customerName,
       barang: barang,
@@ -18444,14 +18499,16 @@ function renderOmniKeepPanel(pic) {
     }
 
     // Default: item pertama (idx === 0) dibuka, sisanya ditutup agar tampilan awal super clean & rapi
+    const cardKey = k.cardKey || (k.keepId !== null && k.keepId !== undefined ? ('id_' + k.keepId) : k.customerWA);
+    const keepIdArg = (k.keepId !== null && k.keepId !== undefined && String(k.keepId) !== '') ? JSON.stringify(k.keepId) : 'null';
     window.omniExpandedKeepCards = window.omniExpandedKeepCards || {};
-    const isOpen = (typeof window.omniExpandedKeepCards[k.customerWA] === 'boolean')
-      ? window.omniExpandedKeepCards[k.customerWA]
+    const isOpen = (typeof window.omniExpandedKeepCards[cardKey] === 'boolean')
+      ? window.omniExpandedKeepCards[cardKey]
       : (idx === 0);
 
-    return '<div class="bg-white rounded-xl border border-slate-200/90 shadow-xs hover:border-slate-300 hover:shadow-sm transition overflow-hidden" id="keepCard_' + k.customerWA + '">' +
+    return '<div class="bg-white rounded-xl border border-slate-200/90 shadow-xs hover:border-slate-300 hover:shadow-sm transition overflow-hidden" id="keepCard_' + cardKey + '">' +
       // Collapsible Header: Selalu tampil ringkas dan rapi
-      '<div class="p-2.5 cursor-pointer select-none bg-white hover:bg-slate-50/80 transition flex items-start justify-between gap-1.5" onclick="toggleOmniKeepCard(\'' + k.customerWA + '\')">' +
+      '<div class="p-2.5 cursor-pointer select-none bg-white hover:bg-slate-50/80 transition flex items-start justify-between gap-1.5" onclick="toggleOmniKeepCard(\'' + cardKey + '\')">' +
         '<div class="min-w-0 flex-1">' +
           '<div class="flex items-center gap-1.5 flex-wrap">' +
             '<span class="text-xs font-extrabold text-slate-900 truncate max-w-[130px]" title="' + escapeHtml(k.customerName) + '">' + escapeHtml(k.customerName) + '</span>' +
@@ -18467,13 +18524,13 @@ function renderOmniKeepPanel(pic) {
         '<div class="flex flex-col items-end gap-1 shrink-0">' +
           '<span class="text-[10px] font-mono font-semibold text-slate-500 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded-md" title="Tanggal Keep">' + dateFormatted + '</span>' +
           '<div class="p-0.5 text-slate-400 hover:text-slate-600">' +
-            '<svg id="keepChevron_' + k.customerWA + '" class="omni-keep-chevron w-4 h-4 transition-transform duration-200" style="transform:' + (isOpen ? 'rotate(180deg)' : 'rotate(0deg)') + ';" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>' +
+            '<svg id="keepChevron_' + cardKey + '" class="omni-keep-chevron w-4 h-4 transition-transform duration-200" style="transform:' + (isOpen ? 'rotate(180deg)' : 'rotate(0deg)') + ';" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>' +
           '</div>' +
         '</div>' +
       '</div>' +
 
       // Collapsible Detail Body: Ditampilkan saat di-expand
-      '<div id="keepBody_' + k.customerWA + '" class="omni-keep-card-body px-3 pb-3 pt-1 border-t border-slate-100 space-y-2 bg-slate-50/40" data-customer-wa="' + k.customerWA + '" style="display:' + (isOpen ? 'block' : 'none') + ';">' +
+      '<div id="keepBody_' + cardKey + '" class="omni-keep-card-body px-3 pb-3 pt-1 border-t border-slate-100 space-y-2 bg-slate-50/40" data-customer-wa="' + cardKey + '" style="display:' + (isOpen ? 'block' : 'none') + ';">' +
         // Chat WA link
         '<div class="flex items-center justify-between text-[11px] pt-1">' +
           '<a href="https://wa.me/' + k.customerWA + '" target="_blank" class="inline-flex items-center gap-1 font-semibold text-emerald-600 hover:text-emerald-700 hover:underline" title="Buka Chat WhatsApp Customer">' +
@@ -18505,22 +18562,22 @@ function renderOmniKeepPanel(pic) {
           '<div class="grid grid-cols-2 gap-1.5">' +
             '<div>' +
               '<label class="block text-[9px] font-extrabold text-slate-500 uppercase tracking-wider mb-0.5">Status (Kolom V)</label>' +
-              '<select class="w-full text-[11px] font-bold py-1 px-1.5 bg-white border border-slate-200 rounded-lg shadow-2xs focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-slate-800 transition" id="omniStatusSelect_' + k.customerWA + '">' +
+              '<select class="w-full text-[11px] font-bold py-1 px-1.5 bg-white border border-slate-200 rounded-lg shadow-2xs focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-slate-800 transition" id="omniStatusSelect_' + cardKey + '">' +
                 optMarkup +
               '</select>' +
             '</div>' +
             '<div>' +
               '<label class="block text-[9px] font-extrabold text-slate-500 uppercase tracking-wider mb-0.5">Report AR (Kolom N)</label>' +
-              '<input type="text" class="w-full text-[11px] py-1 px-1.5 bg-white border border-slate-200 rounded-lg shadow-2xs focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 placeholder:text-slate-300 text-slate-800 transition" id="omniReportARInp_' + k.customerWA + '" value="' + escapeHtml(k.reportAR || '') + '" placeholder="No Dokumen AR..." />' +
+              '<input type="text" class="w-full text-[11px] py-1 px-1.5 bg-white border border-slate-200 rounded-lg shadow-2xs focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 placeholder:text-slate-300 text-slate-800 transition" id="omniReportARInp_' + cardKey + '" value="' + escapeHtml(k.reportAR || '') + '" placeholder="No Dokumen AR..." />' +
             '</div>' +
           '</div>' +
 
           '<div>' +
             '<label class="block text-[9px] font-extrabold text-slate-500 uppercase tracking-wider mb-0.5">Feedback Tim FU (Kolom W)</label>' +
-            '<textarea rows="2" class="w-full text-[11px] py-1 px-2 bg-white border border-slate-200 rounded-lg shadow-2xs focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 placeholder:text-slate-300 text-slate-800 transition resize-y" id="omniFeedbackInp_' + k.customerWA + '" placeholder="Tulis feedback PIC FU...">' + escapeHtml(k.feedback || '') + '</textarea>' +
+            '<textarea rows="2" class="w-full text-[11px] py-1 px-2 bg-white border border-slate-200 rounded-lg shadow-2xs focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 placeholder:text-slate-300 text-slate-800 transition resize-y" id="omniFeedbackInp_' + cardKey + '" placeholder="Tulis feedback PIC FU...">' + escapeHtml(k.feedback || '') + '</textarea>' +
           '</div>' +
 
-          '<button type="button" class="w-full py-1.5 px-3 rounded-lg text-[11px] font-bold text-white bg-slate-900 hover:bg-slate-800 active:scale-[0.99] shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer" id="btnSaveKeep_' + k.customerWA + '" onclick="saveSingleKeepFeedback(\'' + k.customerWA + '\', \'' + pic.key + '\')">' +
+          '<button type="button" class="w-full py-1.5 px-3 rounded-lg text-[11px] font-bold text-white bg-slate-900 hover:bg-slate-800 active:scale-[0.99] shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer" id="btnSaveKeep_' + cardKey + '" onclick="saveSingleKeepFeedback(\'' + k.customerWA + '\', \'' + pic.key + '\', ' + keepIdArg + ', \'' + cardKey + '\')">' +
             '<svg class="w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>' +
             '<span>Simpan Feedback & AR</span>' +
           '</button>' +
@@ -18584,11 +18641,12 @@ async function refreshOmniKeepPanelData() {
 }
 window.refreshOmniKeepPanelData = refreshOmniKeepPanelData;
 
-async function saveSingleKeepFeedback(customerWA, picKey) {
-  const statusEl = document.getElementById('omniStatusSelect_' + customerWA);
-  const feedbackEl = document.getElementById('omniFeedbackInp_' + customerWA);
-  const arEl = document.getElementById('omniReportARInp_' + customerWA);
-  const saveBtn = document.getElementById('btnSaveKeep_' + customerWA);
+async function saveSingleKeepFeedback(customerWA, picKey, keepId = null, cardKey = null) {
+  const domKey = cardKey || customerWA;
+  const statusEl = document.getElementById('omniStatusSelect_' + domKey);
+  const feedbackEl = document.getElementById('omniFeedbackInp_' + domKey);
+  const arEl = document.getElementById('omniReportARInp_' + domKey);
+  const saveBtn = document.getElementById('btnSaveKeep_' + domKey);
   if (!statusEl || !feedbackEl) return;
 
   const newStatus = statusEl.value;
@@ -18598,16 +18656,22 @@ async function saveSingleKeepFeedback(customerWA, picKey) {
   let matchedRow = null;
   if (Array.isArray(rawKeepRows)) {
     for (let i = 0; i < rawKeepRows.length; i++) {
-      const rowWA = cleanPhoneDigits(rawKeepRows[i]['Nomor WA'] || '');
-      if (rowWA === customerWA) {
-        rawKeepRows[i]['Status'] = newStatus;
-        rawKeepRows[i]['Feedback Tim FU'] = newFeedback;
-        rawKeepRows[i]['REPORT AR'] = newReportAR;
-        matchedRow = rawKeepRows[i];
+      const r = rawKeepRows[i];
+      const matches = (keepId !== null && keepId !== undefined && String(keepId) !== '')
+        ? (r && String(r.id) === String(keepId))
+        : (cleanPhoneDigits(r['Nomor WA'] || '') === customerWA);
+      if (matches) {
+        r['Status'] = newStatus;
+        r['Feedback Tim FU'] = newFeedback;
+        r['REPORT AR'] = newReportAR;
+        matchedRow = r;
         break;
       }
     }
   }
+  const effectiveKeepId = keepId !== null && keepId !== undefined && String(keepId) !== ''
+    ? keepId
+    : (matchedRow ? (matchedRow.id ?? null) : null);
 
   const threads = getOmniThreads();
   if (!threads[picKey]) threads[picKey] = [];
@@ -18627,11 +18691,14 @@ async function saveSingleKeepFeedback(customerWA, picKey) {
     saveBtn.className = 'w-full py-1.5 px-3 rounded-lg text-[11px] font-bold text-white bg-emerald-600 active:scale-[0.99] shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer';
   }
 
-  // Update in-memory 2-day keep cache (0ms)
+  // Update in-memory 2-day keep cache (0ms) — hanya item terkait (by keepId)
   const keepsMap = getIndexedOmniKeeps();
   Object.keys(keepsMap).forEach(function(k) {
     (keepsMap[k] || []).forEach(function(item) {
-      if (item.customerWA === customerWA) {
+      const matches = (effectiveKeepId !== null && item.keepId !== null && item.keepId !== undefined)
+        ? (String(item.keepId) === String(effectiveKeepId))
+        : (item.customerWA === customerWA);
+      if (matches) {
         item.status = newStatus;
         item.feedback = newFeedback;
         item.reportAR = newReportAR;
@@ -18648,6 +18715,7 @@ async function saveSingleKeepFeedback(customerWA, picKey) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          id: effectiveKeepId,
           nomorWA: customerWA,
           status: newStatus,
           feedback: newFeedback,
@@ -18671,6 +18739,7 @@ async function saveSingleKeepFeedback(customerWA, picKey) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            id: effectiveKeepId,
             nomorWA: customerWA,
             arDoc: newReportAR
           })

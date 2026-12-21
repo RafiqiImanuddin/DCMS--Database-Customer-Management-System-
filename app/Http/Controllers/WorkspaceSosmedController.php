@@ -460,13 +460,18 @@ class WorkspaceSosmedController extends Controller
         $keep = null;
         if ($id) {
             $keep = \App\Models\SosmedKeep::find($id);
-        }
-
-        if (! $keep && $cleanPhone !== '') {
+        } elseif ($cleanPhone !== '') {
             $keep = \App\Models\SosmedKeep::where(function ($q) use ($cleanPhone, $last9) {
                 $q->where('nomor_wa', $cleanPhone)
                     ->orWhere('nomor_wa', 'like', "%{$last9}");
             })->latest('id')->first();
+        }
+
+        if ($id && ! $keep) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Data Format Keep dengan ID tersebut tidak ditemukan.',
+            ], 404);
         }
 
         if ($keep) {
@@ -487,7 +492,7 @@ class WorkspaceSosmedController extends Controller
             'message' => 'Status keep berhasil diperbarui di database SQL!',
             'id' => $keep ? $keep->id : $id,
             'nomorWA' => $keep ? $keep->nomor_wa : $nomorWA,
-            'status' => $status,
+            'status' => $keep ? $keep->status : $status,
             'mysql_updated' => (bool) $keep,
         ]);
     }
@@ -510,13 +515,18 @@ class WorkspaceSosmedController extends Controller
         $keep = null;
         if ($id) {
             $keep = \App\Models\SosmedKeep::find($id);
-        }
-
-        if (! $keep && $cleanPhone !== '') {
+        } elseif ($cleanPhone !== '') {
             $keep = \App\Models\SosmedKeep::where(function ($q) use ($cleanPhone, $last9) {
                 $q->where('nomor_wa', $cleanPhone)
                     ->orWhere('nomor_wa', 'like', "%{$last9}");
             })->latest('id')->first();
+        }
+
+        if ($id && ! $keep) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Data Format Keep dengan ID tersebut tidak ditemukan.',
+            ], 404);
         }
 
         if ($keep) {
@@ -635,13 +645,18 @@ class WorkspaceSosmedController extends Controller
         $keep = null;
         if ($id) {
             $keep = \App\Models\SosmedKeep::find($id);
-        }
-
-        if (! $keep && $cleanCustPhone !== '') {
+        } elseif ($cleanCustPhone !== '') {
             $keep = \App\Models\SosmedKeep::where(function ($q) use ($cleanCustPhone, $last9) {
                 $q->where('nomor_wa', $cleanCustPhone)
                     ->orWhere('nomor_wa', 'like', "%{$last9}");
             })->latest('id')->first();
+        }
+
+        if ($id && ! $keep) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Data Format Keep dengan ID tersebut tidak ditemukan.',
+            ], 404);
         }
 
         if ($keep) {
