@@ -90,7 +90,10 @@
                         <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0z"/></svg>
                     </div>
                 </div>
-                <div class="mt-2 text-2xl font-black text-slate-900" id="keepTotalCount">0</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-slate-900" id="keepTotalCount">0</div>
+                    <span class="inline-flex items-center rounded-md bg-brand-50 border border-brand-200 px-1.5 py-0.5 text-[11px] font-bold text-brand-700" id="keepTotalRatio">0.00%</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-slate-500">Total data transaksi</div>
             </div>
 
@@ -102,7 +105,10 @@
                         <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z"/></svg>
                     </div>
                 </div>
-                <div class="mt-2 text-2xl font-black text-amber-700" id="keepUnassignCount">0</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-amber-700" id="keepUnassignCount">0</div>
+                    <span class="inline-flex items-center rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[11px] font-bold text-amber-700" id="keepUnassignRatio">0.00%</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-amber-600 font-semibold">Belum di-claim FU</div>
             </div>
 
@@ -114,7 +120,10 @@
                         <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
                     </div>
                 </div>
-                <div class="mt-2 text-2xl font-black text-emerald-700" id="keepWinCount">0</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-emerald-700" id="keepWinCount">0</div>
+                    <span class="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700" id="keepWinRatio">0.00%</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-slate-500">Transaksi closing deal</div>
             </div>
 
@@ -126,7 +135,10 @@
                         <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
                     </div>
                 </div>
-                <div class="mt-2 text-2xl font-black text-orange-700" id="keepNeedToCheckCount">0</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-orange-700" id="keepNeedToCheckCount">0</div>
+                    <span class="inline-flex items-center rounded-md bg-orange-50 border border-orange-200 px-1.5 py-0.5 text-[11px] font-bold text-orange-700" id="keepNeedToCheckRatio">0.00%</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-orange-600 font-semibold">Perlu kroscek admin</div>
             </div>
 
@@ -138,7 +150,10 @@
                         <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                     </div>
                 </div>
-                <div class="mt-2 text-2xl font-black text-sky-600" id="keepProgressCount">0</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-sky-600" id="keepProgressCount">0</div>
+                    <span class="inline-flex items-center rounded-md bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[11px] font-bold text-sky-700" id="keepProgressRatio">0.00%</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-slate-500">Sedang ditindaklanjuti</div>
             </div>
 
@@ -150,7 +165,10 @@
                         <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m9.75 9.75 4.5 4.5m0-4.5-4.5 4.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
                     </div>
                 </div>
-                <div class="mt-2 text-2xl font-black text-rose-600" id="keepLoseCount">0</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-rose-600" id="keepLoseCount">0</div>
+                    <span class="inline-flex items-center rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[11px] font-bold text-rose-700" id="keepLoseRatio">0.00%</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-slate-500">Batal / tidak respon</div>
             </div>
 
@@ -162,7 +180,10 @@
                         <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941"/></svg>
                     </div>
                 </div>
-                <div class="mt-2 text-2xl font-black text-purple-700" id="keepClosingRate">0.00%</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-purple-700" id="keepClosingRate">0.00%</div>
+                    <span class="inline-flex items-center rounded-md bg-purple-50 border border-purple-200 px-1.5 py-0.5 text-[11px] font-bold text-purple-700" id="keepClosingRateFraction">0/0</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-slate-500">Rasio keberhasilan WIN</div>
             </div>
         </div>

@@ -56,43 +56,64 @@
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
             <div class="dcms-card p-4 border-l-4 border-l-orange-500 cursor-pointer hover:shadow-md transition select-none" onclick="filterMarketplaceByQuick('ALL', 'ALL')">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Online</div>
-                <div class="mt-2 text-2xl font-black text-slate-900" id="mpTotalCount">0</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-slate-900" id="mpTotalCount">0</div>
+                    <span class="inline-flex items-center rounded-md bg-orange-50 border border-orange-200 px-1.5 py-0.5 text-[11px] font-bold text-orange-700" id="mpTotalRatio">0.00%</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-slate-500">Order cabang ONLINE</div>
             </div>
 
             <div class="dcms-card p-4 border-l-4 border-l-amber-500 cursor-pointer hover:shadow-md transition select-none" onclick="filterMarketplaceByQuick('SHOPEE', 'ALL')">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-orange-700">Shopee</div>
-                <div class="mt-2 text-2xl font-black text-orange-600" id="mpShopeeCount">0</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-orange-600" id="mpShopeeCount">0</div>
+                    <span class="inline-flex items-center rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[11px] font-bold text-amber-700" id="mpShopeeRatio">0.00%</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-orange-600/90 font-semibold">Order via Shopee</div>
             </div>
 
             <div class="dcms-card p-4 border-l-4 border-l-emerald-500 cursor-pointer hover:shadow-md transition select-none" onclick="filterMarketplaceByQuick('TOKOPEDIA', 'ALL')">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Tokopedia</div>
-                <div class="mt-2 text-2xl font-black text-emerald-600" id="mpTokopediaCount">0</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-emerald-600" id="mpTokopediaCount">0</div>
+                    <span class="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700" id="mpTokopediaRatio">0.00%</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-emerald-600/90 font-semibold">Order via Tokopedia</div>
             </div>
 
             <div class="dcms-card p-4 border-l-4 border-l-slate-700 cursor-pointer hover:shadow-md transition select-none" onclick="filterMarketplaceByQuick('TIKTOK', 'ALL')">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-slate-700">TikTok Shop</div>
-                <div class="mt-2 text-2xl font-black text-slate-800" id="mpTiktokCount">0</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-slate-800" id="mpTiktokCount">0</div>
+                    <span class="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[11px] font-bold text-slate-700" id="mpTiktokRatio">0.00%</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-slate-500 font-semibold">Order via TikTok</div>
             </div>
 
             <div class="dcms-card p-4 border-l-4 border-l-sky-500 cursor-pointer hover:shadow-md transition select-none" onclick="filterMarketplaceByQuick('ALL', 'ON PROGRESS')">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-sky-700">On Progress</div>
-                <div class="mt-2 text-2xl font-black text-sky-600" id="mpProgressCount">0</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-sky-600" id="mpProgressCount">0</div>
+                    <span class="inline-flex items-center rounded-md bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[11px] font-bold text-sky-700" id="mpProgressRatio">0.00%</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-slate-500">Sedang diproses</div>
             </div>
 
             <div class="dcms-card p-4 border-l-4 border-l-green-600 cursor-pointer hover:shadow-md transition select-none" onclick="filterMarketplaceByQuick('ALL', 'WIN')">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-green-700">Closing WIN</div>
-                <div class="mt-2 text-2xl font-black text-green-700" id="mpWinCount">0</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-green-700" id="mpWinCount">0</div>
+                    <span class="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700" id="mpWinRatio">0.00%</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-slate-500">Order selesai / cair</div>
             </div>
 
             <div class="dcms-card p-4 border-l-4 border-l-purple-500 cursor-pointer hover:shadow-md transition select-none" onclick="filterMarketplaceByQuick('ALL', 'WIN')">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-purple-800">Closing Rate</div>
-                <div class="mt-2 text-2xl font-black text-purple-700" id="mpClosingRate">0.00%</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-2xl font-black text-purple-700" id="mpClosingRate">0.00%</div>
+                    <span class="inline-flex items-center rounded-md bg-purple-50 border border-purple-200 px-1.5 py-0.5 text-[11px] font-bold text-purple-700" id="mpClosingRateFraction">0/0</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-slate-500" id="mpUnassignSub">Unassign: 0</div>
             </div>
         </div>

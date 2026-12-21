@@ -3167,6 +3167,31 @@ function formatKeepClosingRate(winCount, totalCount) {
 }
 window.formatKeepClosingRate = formatKeepClosingRate;
 
+function setKeepKpiBannerMetrics(idMap, counts) {
+  const total = counts.total || 0;
+  const setText = (id, text) => {
+    if (!id) return;
+    const el = document.getElementById(id);
+    if (el) el.innerText = text;
+  };
+  const ratioPct = (part) => `${formatKeepClosingRate(part, total)}%`;
+
+  setText(idMap.totalCount, total.toLocaleString('id-ID'));
+  setText(idMap.totalRatio, ratioPct(total));
+  setText(idMap.unassignCount, (counts.unassign || 0).toLocaleString('id-ID'));
+  setText(idMap.unassignRatio, ratioPct(counts.unassign || 0));
+  setText(idMap.winCount, (counts.win || 0).toLocaleString('id-ID'));
+  setText(idMap.winRatio, ratioPct(counts.win || 0));
+  setText(idMap.needToCheckCount, (counts.needToCheck || 0).toLocaleString('id-ID'));
+  setText(idMap.needToCheckRatio, ratioPct(counts.needToCheck || 0));
+  setText(idMap.progressCount, (counts.progress || 0).toLocaleString('id-ID'));
+  setText(idMap.progressRatio, ratioPct(counts.progress || 0));
+  setText(idMap.loseCount, (counts.lose || 0).toLocaleString('id-ID'));
+  setText(idMap.loseRatio, ratioPct(counts.lose || 0));
+  setText(idMap.closingRate, ratioPct(counts.win || 0));
+  setText(idMap.closingRateFraction, `${(counts.win || 0).toLocaleString('id-ID')}/${total.toLocaleString('id-ID')}`);
+}
+
 function updateKeepActiveCardStyle(currentStatus) {
   const cards = {
     'ALL': document.getElementById('cardKeepTotal'),
@@ -3299,15 +3324,30 @@ function applyKeepFilters() {
   });
 
   const total = kpiRows.length;
-  const closingRate = formatKeepClosingRate(winCount, total);
 
-  if (document.getElementById('keepTotalCount')) document.getElementById('keepTotalCount').innerText = total.toLocaleString('id-ID');
-  if (document.getElementById('keepUnassignCount')) document.getElementById('keepUnassignCount').innerText = unassignCount.toLocaleString('id-ID');
-  if (document.getElementById('keepWinCount')) document.getElementById('keepWinCount').innerText = winCount.toLocaleString('id-ID');
-  if (document.getElementById('keepNeedToCheckCount')) document.getElementById('keepNeedToCheckCount').innerText = needToCheckCount.toLocaleString('id-ID');
-  if (document.getElementById('keepProgressCount')) document.getElementById('keepProgressCount').innerText = progressCount.toLocaleString('id-ID');
-  if (document.getElementById('keepLoseCount')) document.getElementById('keepLoseCount').innerText = loseCount.toLocaleString('id-ID');
-  if (document.getElementById('keepClosingRate')) document.getElementById('keepClosingRate').innerText = `${closingRate}%`;
+  setKeepKpiBannerMetrics({
+    totalCount: 'keepTotalCount',
+    totalRatio: 'keepTotalRatio',
+    unassignCount: 'keepUnassignCount',
+    unassignRatio: 'keepUnassignRatio',
+    winCount: 'keepWinCount',
+    winRatio: 'keepWinRatio',
+    needToCheckCount: 'keepNeedToCheckCount',
+    needToCheckRatio: 'keepNeedToCheckRatio',
+    progressCount: 'keepProgressCount',
+    progressRatio: 'keepProgressRatio',
+    loseCount: 'keepLoseCount',
+    loseRatio: 'keepLoseRatio',
+    closingRate: 'keepClosingRate',
+    closingRateFraction: 'keepClosingRateFraction',
+  }, {
+    total,
+    unassign: unassignCount,
+    win: winCount,
+    needToCheck: needToCheckCount,
+    progress: progressCount,
+    lose: loseCount,
+  });
 
   // Render / Update Dashboard Top Performance OLA / SLA Cabang (tanpa baris yang dihapus dari grup)
   if (typeof renderBranchOLADashboard === 'function') {
@@ -4506,23 +4546,30 @@ function renderTab10OLADashboard() {
   });
 
   const tab10Total = tab10KpiRows.length;
-  const tab10ClosingRate = formatKeepClosingRate(tab10Win, tab10Total);
 
-  const elKpiTotal = document.getElementById('tab10KpiTotalKeep');
-  const elKpiUnassign = document.getElementById('tab10KpiUnassign');
-  const elKpiProgress = document.getElementById('tab10KpiProgress');
-  const elKpiNeedToCheck = document.getElementById('tab10KpiNeedToCheck');
-  const elKpiWin = document.getElementById('tab10KpiWin');
-  const elKpiLose = document.getElementById('tab10KpiLose');
-  const elKpiRate = document.getElementById('tab10KpiClosingRate');
-
-  if (elKpiTotal) elKpiTotal.innerText = tab10Total.toLocaleString('id-ID');
-  if (elKpiUnassign) elKpiUnassign.innerText = tab10Unassign.toLocaleString('id-ID');
-  if (elKpiProgress) elKpiProgress.innerText = tab10Progress.toLocaleString('id-ID');
-  if (elKpiNeedToCheck) elKpiNeedToCheck.innerText = tab10NeedToCheck.toLocaleString('id-ID');
-  if (elKpiWin) elKpiWin.innerText = tab10Win.toLocaleString('id-ID');
-  if (elKpiLose) elKpiLose.innerText = tab10Lose.toLocaleString('id-ID');
-  if (elKpiRate) elKpiRate.innerText = `${tab10ClosingRate}%`;
+  setKeepKpiBannerMetrics({
+    totalCount: 'tab10KpiTotalKeep',
+    totalRatio: 'tab10KpiTotalRatio',
+    unassignCount: 'tab10KpiUnassign',
+    unassignRatio: 'tab10KpiUnassignRatio',
+    winCount: 'tab10KpiWin',
+    winRatio: 'tab10KpiWinRatio',
+    needToCheckCount: 'tab10KpiNeedToCheck',
+    needToCheckRatio: 'tab10KpiNeedToCheckRatio',
+    progressCount: 'tab10KpiProgress',
+    progressRatio: 'tab10KpiProgressRatio',
+    loseCount: 'tab10KpiLose',
+    loseRatio: 'tab10KpiLoseRatio',
+    closingRate: 'tab10KpiClosingRate',
+    closingRateFraction: 'tab10KpiClosingRateFraction',
+  }, {
+    total: tab10Total,
+    unassign: tab10Unassign,
+    win: tab10Win,
+    needToCheck: tab10NeedToCheck,
+    progress: tab10Progress,
+    lose: tab10Lose,
+  });
 
   // 1. Update 4 Metric KPI Cards OLA
   const { branches, totals } = getBranchOLASummary(periodRows, currentTab10Scope);
@@ -4968,16 +5015,30 @@ function renderTab14ClosingRateDashboard() {
   });
 
   const kpiTotal = kpiRows.length;
-  const kpiRateStr = formatKeepClosingRate(kpiWin, kpiTotal);
 
-  const setTxt14 = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
-  setTxt14('tab14KpiTotalKeep', kpiTotal.toLocaleString('id-ID'));
-  setTxt14('tab14KpiUnassign', kpiUnassign.toLocaleString('id-ID'));
-  setTxt14('tab14KpiProgress', kpiProgress.toLocaleString('id-ID'));
-  setTxt14('tab14KpiNeedToCheck', kpiNeedToCheck.toLocaleString('id-ID'));
-  setTxt14('tab14KpiWin', kpiWin.toLocaleString('id-ID'));
-  setTxt14('tab14KpiLose', kpiLose.toLocaleString('id-ID'));
-  setTxt14('tab14KpiClosingRate', `${kpiRateStr}%`);
+  setKeepKpiBannerMetrics({
+    totalCount: 'tab14KpiTotalKeep',
+    totalRatio: 'tab14KpiTotalRatio',
+    unassignCount: 'tab14KpiUnassign',
+    unassignRatio: 'tab14KpiUnassignRatio',
+    winCount: 'tab14KpiWin',
+    winRatio: 'tab14KpiWinRatio',
+    needToCheckCount: 'tab14KpiNeedToCheck',
+    needToCheckRatio: 'tab14KpiNeedToCheckRatio',
+    progressCount: 'tab14KpiProgress',
+    progressRatio: 'tab14KpiProgressRatio',
+    loseCount: 'tab14KpiLose',
+    loseRatio: 'tab14KpiLoseRatio',
+    closingRate: 'tab14KpiClosingRate',
+    closingRateFraction: 'tab14KpiClosingRateFraction',
+  }, {
+    total: kpiTotal,
+    unassign: kpiUnassign,
+    win: kpiWin,
+    needToCheck: kpiNeedToCheck,
+    progress: kpiProgress,
+    lose: kpiLose,
+  });
 
   const { branches, totals } = getBranchClosingRateSummary(periodRows, currentTab14Scope);
   const picList = getPicClosingRateSummary(displayRows, currentTab14Scope);
@@ -6182,13 +6243,20 @@ function applyMarketplaceFilters() {
 
   const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val; };
   setTxt('mpTotalCount', totalMp.toLocaleString('id-ID'));
+  setTxt('mpTotalRatio', `${formatKeepClosingRate(totalMp, totalMp)}%`);
   setTxt('mpShopeeCount', shopeeCount.toLocaleString('id-ID'));
+  setTxt('mpShopeeRatio', `${formatKeepClosingRate(shopeeCount, totalMp)}%`);
   setTxt('mpTokopediaCount', tokopediaCount.toLocaleString('id-ID'));
+  setTxt('mpTokopediaRatio', `${formatKeepClosingRate(tokopediaCount, totalMp)}%`);
   setTxt('mpTiktokCount', tiktokCount.toLocaleString('id-ID'));
+  setTxt('mpTiktokRatio', `${formatKeepClosingRate(tiktokCount, totalMp)}%`);
   setTxt('mpProgressCount', progressCount.toLocaleString('id-ID'));
+  setTxt('mpProgressRatio', `${formatKeepClosingRate(progressCount, activeDenom)}%`);
   setTxt('mpWinCount', winCount.toLocaleString('id-ID'));
+  setTxt('mpWinRatio', `${formatKeepClosingRate(winCount, activeDenom)}%`);
   setTxt('mpClosingRate', `${closingRateMp}%`);
-  setTxt('mpUnassignSub', `Unassign: ${unassignCount.toLocaleString('id-ID')}`);
+  setTxt('mpClosingRateFraction', `${winCount.toLocaleString('id-ID')}/${activeDenom.toLocaleString('id-ID')}`);
+  setTxt('mpUnassignSub', `Unassign: ${unassignCount.toLocaleString('id-ID')} (${formatKeepClosingRate(unassignCount, activeDenom)}%)`);
 
   if (statusVal === 'ALL') {
     filteredMarketplaceRows = channelFiltered;
