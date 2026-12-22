@@ -1812,15 +1812,13 @@ function resetFu12TemplateDefault() {
             document.getElementById('fu12TplHeader').value = FU12_DEFAULTS.header;
             document.getElementById('fu12TplItem').value = FU12_DEFAULTS.item;
             document.getElementById('fu12TplFooter').value = FU12_DEFAULTS.footer;
+            if (document.getElementById('fu12GreetingCustomer')) document.getElementById('fu12GreetingCustomer').value = FU12_DEFAULTS.greeting;
+
+            if (typeof onFu12SettingChange === 'function') onFu12SettingChange();
+            if (typeof testFu12SpintextPreview === 'function') testFu12SpintextPreview();
             if (typeof updateFu12LivePreview === 'function') updateFu12LivePreview();
         }
     });
-}
-    document.getElementById('fu12GreetingCustomer').value = FU12_DEFAULTS.greeting;
-
-    onFu12SettingChange();
-    testFu12SpintextPreview();
-    updateFu12LivePreview();
 }
 
 let fu12PreviewMode = 'single'; // 'single' or 'digest'
