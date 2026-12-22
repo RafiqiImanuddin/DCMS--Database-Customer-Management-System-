@@ -1154,30 +1154,57 @@ class WorkspaceSosmedController extends Controller
             ]);
         }
 
-        // 2. POST: Simpan atau perbarui snapshot sesi auth ke database DCMS
+        // 2. POST: Simpan atau perbarui snapshot sesi auth ke database DCMS (mendukung mode full & incremental diff)
         if ($request->isMethod('post')) {
             $session = $request->input('session');
+            $isIncremental = $request->boolean('incremental', false);
+            $deletedFiles = (array) $request->input('deleted', []);
 
-            if (! is_array($session) || empty($session['creds.json'])) {
+            if (! is_array($session)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Payload sesi tidak valid. File creds.json wajib disertakan.',
+                    'message' => 'Payload sesi tidak valid.',
                 ], 422);
             }
 
             // Sanitasi nama file untuk keamanan (mencegah directory traversal)
-            $cleanSession = [];
+            $cleanUpdates = [];
             foreach ($session as $fileName => $fileContent) {
                 $baseName = basename((string) $fileName);
                 if (preg_match('/^[a-zA-Z0-9_\-\.]+$/', $baseName) && is_string($fileContent)) {
-                    $cleanSession[$baseName] = $fileContent;
+                    $cleanUpdates[$baseName] = $fileContent;
+                }
+            }
+
+            $cleanSession = $cleanUpdates;
+            if ($isIncremental) {
+                $existingRaw = (string) Setting::get($sessionSettingKey, '');
+                $existingSession = $existingRaw !== '' ? json_decode($existingRaw, true) : null;
+                if (! is_array($existingSession) || empty($existingSession['creds.json'])) {
+                    if (empty($cleanUpdates['creds.json'])) {
+                        return response()->json([
+                            'success' => false,
+                            'full_sync_required' => true,
+                            'message' => 'Snapshot penuh belum tersedia, diperlukan sinkronisasi awal.',
+                        ], 422);
+                    }
+                    $cleanSession = $cleanUpdates;
+                } else {
+                    $cleanSession = array_merge($existingSession, $cleanUpdates);
+                    foreach ($deletedFiles as $delName) {
+                        $delBase = basename((string) $delName);
+                        if ($delBase !== '' && $delBase !== 'creds.json') {
+                            unset($cleanSession[$delBase]);
+                        }
+                    }
                 }
             }
 
             if (empty($cleanSession['creds.json'])) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Sanitasi gagal: creds.json tidak valid.',
+                    'full_sync_required' => true,
+                    'message' => 'Payload sesi tidak valid. File creds.json wajib disertakan.',
                 ], 422);
             }
 
@@ -1186,6 +1213,8 @@ class WorkspaceSosmedController extends Controller
 
             return response()->json([
                 'success' => true,
+                'incremental' => $isIncremental,
+                'updated_count' => count($cleanUpdates),
                 'count' => count($cleanSession),
                 'saved_at' => now()->toIso8601String(),
                 'message' => 'Sesi auth Baileys berhasil disimpan ke database DCMS.',

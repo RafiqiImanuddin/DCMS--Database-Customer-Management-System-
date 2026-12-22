@@ -14,6 +14,7 @@ const axios = require('axios');
 const qrcode = require('qrcode');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const pino = require('pino');
 
 // Baileys v7+ menggunakan ESM, dimuat secara dinamis via import() saat startup
@@ -115,6 +116,7 @@ function getOrCreateSession(rawKey) {
       isSessionRestoredFromDCMS: false,
       lastSessionPushedAt: null,
       lastSessionPushedMs: null,
+      lastPushedFileHashes: new Map(),
       pushSessionTimeout: null,
       isPushingSession: false,
       isStartingSocket: false,
@@ -387,12 +389,17 @@ async function pullSessionFromDCMS(ctx) {
 
       if (fileNames.length > 0 && sessionFiles['creds.json']) {
         await fs.promises.mkdir(ctx.authDir, { recursive: true });
+        if (!(ctx.lastPushedFileHashes instanceof Map)) {
+          ctx.lastPushedFileHashes = new Map();
+        }
+        ctx.lastPushedFileHashes.clear();
 
         for (let i = 0; i < fileNames.length; i++) {
           const fileName = path.basename(fileNames[i]);
           const content = sessionFiles[fileNames[i]];
           if (typeof content === 'string') {
             await fs.promises.writeFile(path.join(ctx.authDir, fileName), content, 'utf8');
+            ctx.lastPushedFileHashes.set(fileName, hashSessionContent(content));
           }
           if ((i + 1) % 100 === 0) {
             await yieldToEventLoop();
@@ -412,10 +419,15 @@ async function pullSessionFromDCMS(ctx) {
   return false;
 }
 
-const SESSION_PUSH_MIN_INTERVAL_MS = 45000;
+const SESSION_PUSH_MIN_INTERVAL_MS = Math.max(60000, Number(process.env.SESSION_PUSH_MIN_INTERVAL_MS || 600000));
+const MAX_INBOX_MEDIA_BYTES = Math.max(256 * 1024, Number(process.env.MAX_INBOX_MEDIA_BYTES || (1536 * 1024)));
+
+function hashSessionContent(content) {
+  return crypto.createHash('sha256').update(String(content)).digest('hex');
+}
 
 /**
- * Menyimpan snapshot seluruh file auth Baileys per sesi ke database DCMS secara berkala tanpa memblokir event loop.
+ * Menyimpan perubahan file auth Baileys secara incremental (hemat bandwidth hingga ~90%) ke database DCMS.
  */
 function schedulePushSessionToDCMS(ctx) {
   if (ctx.pushSessionTimeout) {
@@ -423,10 +435,13 @@ function schedulePushSessionToDCMS(ctx) {
   }
 
   const nowMs = Date.now();
+  const isFirstPush = !ctx.lastSessionPushedMs || !(ctx.lastPushedFileHashes instanceof Map) || ctx.lastPushedFileHashes.size === 0;
   const elapsedMs = ctx.lastSessionPushedMs ? (nowMs - ctx.lastSessionPushedMs) : SESSION_PUSH_MIN_INTERVAL_MS;
-  const delayMs = elapsedMs < SESSION_PUSH_MIN_INTERVAL_MS
-    ? Math.max(2500, SESSION_PUSH_MIN_INTERVAL_MS - elapsedMs)
-    : 2500;
+  const delayMs = isFirstPush
+    ? 3000
+    : (elapsedMs < SESSION_PUSH_MIN_INTERVAL_MS
+        ? Math.max(5000, SESSION_PUSH_MIN_INTERVAL_MS - elapsedMs)
+        : 5000);
 
   ctx.pushSessionTimeout = setTimeout(async () => {
     if (ctx.isPushingSession || ctx.isDestroyed) return;
@@ -437,38 +452,82 @@ function schedulePushSessionToDCMS(ctx) {
       const credsPath = path.join(ctx.authDir, 'creds.json');
       if (!fs.existsSync(credsPath)) return;
 
-      const files = await fs.promises.readdir(ctx.authDir);
-      const sessionPayload = {};
+      if (!(ctx.lastPushedFileHashes instanceof Map)) {
+        ctx.lastPushedFileHashes = new Map();
+      }
 
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        if (file.endsWith('.json')) {
-          const filePath = path.join(ctx.authDir, file);
-          sessionPayload[file] = await fs.promises.readFile(filePath, 'utf8');
+      const files = await fs.promises.readdir(ctx.authDir);
+      const jsonFiles = files.filter((f) => f.endsWith('.json'));
+      const jsonSet = new Set(jsonFiles);
+      const useIncremental = ctx.lastPushedFileHashes.size > 0;
+
+      const changedPayload = {};
+      const nextHashes = new Map();
+
+      for (let i = 0; i < jsonFiles.length; i++) {
+        const file = jsonFiles[i];
+        const filePath = path.join(ctx.authDir, file);
+        const content = await fs.promises.readFile(filePath, 'utf8');
+        const h = hashSessionContent(content);
+        nextHashes.set(file, h);
+
+        if (!useIncremental || ctx.lastPushedFileHashes.get(file) !== h) {
+          changedPayload[file] = content;
         }
         if ((i + 1) % 100 === 0) {
           await yieldToEventLoop();
         }
       }
 
-      if (!sessionPayload['creds.json']) return;
+      const deletedFiles = useIncremental
+        ? Array.from(ctx.lastPushedFileHashes.keys()).filter((oldFile) => !jsonSet.has(oldFile) && oldFile !== 'creds.json')
+        : [];
 
-      const res = await axios.post(ctx.dcmsSessionEndpoint, {
-        session: sessionPayload
-      }, {
-        headers: {
-          'X-Api-Key': DCMS_API_KEY,
-          'Content-Type': 'application/json'
-        },
-        timeout: 25000,
-        maxContentLength: 50 * 1024 * 1024,
-        maxBodyLength: 50 * 1024 * 1024
-      });
+      const changedCount = Object.keys(changedPayload).length;
+      if (useIncremental && changedCount === 0 && deletedFiles.length === 0) {
+        return;
+      }
+      if (!useIncremental && !changedPayload['creds.json']) return;
+
+      const sendSnapshot = async (payloadObj, incrementalFlag, delList) => {
+        return axios.post(ctx.dcmsSessionEndpoint, {
+          session: payloadObj,
+          incremental: incrementalFlag,
+          deleted: delList
+        }, {
+          headers: {
+            'X-Api-Key': DCMS_API_KEY,
+            'Content-Type': 'application/json'
+          },
+          timeout: 25000,
+          maxContentLength: 50 * 1024 * 1024,
+          maxBodyLength: 50 * 1024 * 1024
+        });
+      };
+
+      let res;
+      try {
+        res = await sendSnapshot(changedPayload, useIncremental, deletedFiles);
+      } catch (postErr) {
+        if (useIncremental && postErr.response?.status === 422 && postErr.response?.data?.full_sync_required) {
+          const fullPayload = {};
+          for (let i = 0; i < jsonFiles.length; i++) {
+            const f = jsonFiles[i];
+            fullPayload[f] = await fs.promises.readFile(path.join(ctx.authDir, f), 'utf8');
+            if ((i + 1) % 100 === 0) await yieldToEventLoop();
+          }
+          res = await sendSnapshot(fullPayload, false, []);
+        } else {
+          throw postErr;
+        }
+      }
 
       if (res.data && res.data.success) {
+        ctx.lastPushedFileHashes = nextHashes;
         ctx.lastSessionPushedMs = Date.now();
         ctx.lastSessionPushedAt = new Date().toISOString();
-        logger.info(`[Auto-Save:${ctx.key}] ☁️ Sesi auth WhatsApp dicadangkan ke DCMS (${res.data.count} file).`);
+        const modeLabel = res.data.incremental ? `diff ${changedCount}/${res.data.count}` : `full ${res.data.count}`;
+        logger.info(`[Auto-Save:${ctx.key}] ☁️ Sesi auth WhatsApp dicadangkan ke DCMS (${modeLabel} file).`);
       }
     } catch (err) {
       logger.warn(`[Auto-Save:${ctx.key}] Gagal mencadangkan sesi ke DCMS: ${err.message}`);
@@ -896,7 +955,7 @@ async function startBaileysSocket(ctx) {
         logger.info(`[Inbox DM ${isFromMe ? 'Keluar (HP/Web/DCMS)' : 'Masuk'}] ${isFromMe ? 'Ke' : 'Dari'} ${senderName} (${contactPhone}): ${(text || '[' + (mediaType || 'Pesan') + ']').substring(0, 50)}`);
 
         let downloadedMedia = null;
-        if (downloadMediaMessage && ['image', 'document', 'sticker', 'video'].includes(mediaType)) {
+        if (downloadMediaMessage && ['image', 'document', 'sticker'].includes(mediaType)) {
           try {
             const mediaBuf = await downloadMediaMessage(
               msg,
@@ -904,7 +963,7 @@ async function startBaileysSocket(ctx) {
               {},
               { logger, reuploadRequest: sock.updateMediaMessage }
             );
-            if (Buffer.isBuffer(mediaBuf) && mediaBuf.length > 0 && mediaBuf.length <= 5 * 1024 * 1024) {
+            if (Buffer.isBuffer(mediaBuf) && mediaBuf.length > 0 && mediaBuf.length <= MAX_INBOX_MEDIA_BYTES) {
               const fallbackMime = mediaType === 'document' ? 'application/octet-stream' : (mediaType === 'video' ? 'video/mp4' : 'image/jpeg');
               const resolvedMime = dmContent.mimetype || fallbackMime;
               const extFromMime = (resolvedMime.split('/')[1] || '').split(';')[0].replace(/[^a-z0-9]/gi, '') || (mediaType === 'document' ? 'bin' : 'jpg');

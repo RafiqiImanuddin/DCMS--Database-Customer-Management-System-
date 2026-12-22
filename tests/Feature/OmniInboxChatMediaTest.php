@@ -54,6 +54,7 @@ class OmniInboxChatMediaTest extends TestCase
             'raw' => '',
         ]);
         $mockWatzap->method('resolvePhoneOrLid')->willReturnArgument(0);
+        $mockWatzap->method('getBaileysApiKey')->willReturn('dcms2026');
         $mockWatzap->method('getDeviceStatus')->willReturn([
             'configured' => true,
             'status' => 'Online',
@@ -339,5 +340,51 @@ class OmniInboxChatMediaTest extends TestCase
             'phone' => '6281234567890',
             'message' => 'Test',
         ])->assertForbidden();
+    }
+
+    public function test_baileys_session_supports_incremental_merge_and_deletion(): void
+    {
+        $headers = ['X-Api-Key' => 'dcms2026'];
+
+        // 1. Incremental without existing DB snapshot must ask for full_sync_required
+        $emptyInc = $this->postJson('/api/baileys-session?session=default', [
+            'incremental' => true,
+            'session' => ['pre-key-1.json' => '{"k":1}'],
+        ], $headers);
+        $emptyInc->assertStatus(422)->assertJson(['full_sync_required' => true]);
+
+        // 2. Full initial upload succeeds
+        $this->postJson('/api/baileys-session?session=default', [
+            'incremental' => false,
+            'session' => [
+                'creds.json' => '{"me":"62851"}',
+                'pre-key-1.json' => '{"k":1}',
+                'session-old.json' => '{"s":1}',
+            ],
+        ], $headers)->assertOk()->assertJson(['success' => true, 'count' => 3]);
+
+        // 3. Incremental update modifies 1 key, adds 1 key, and prunes 1 old key without losing creds.json
+        $this->postJson('/api/baileys-session?session=default', [
+            'incremental' => true,
+            'session' => [
+                'pre-key-1.json' => '{"k":2}',
+                'sender-key-2.json' => '{"sk":2}',
+            ],
+            'deleted' => ['session-old.json', 'creds.json'], // creds.json must be protected from delete
+        ], $headers)->assertOk()->assertJson([
+            'success' => true,
+            'incremental' => true,
+            'updated_count' => 2,
+            'count' => 3,
+        ]);
+
+        // 4. Verify restored snapshot merges properly
+        $restored = $this->getJson('/api/baileys-session?session=default', $headers)
+            ->assertOk()
+            ->json('session');
+        $this->assertEquals('{"me":"62851"}', $restored['creds.json']);
+        $this->assertEquals('{"k":2}', $restored['pre-key-1.json']);
+        $this->assertEquals('{"sk":2}', $restored['sender-key-2.json']);
+        $this->assertArrayNotHasKey('session-old.json', $restored);
     }
 }
