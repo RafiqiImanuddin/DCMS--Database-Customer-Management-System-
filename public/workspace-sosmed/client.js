@@ -12238,6 +12238,21 @@ function claimAllFilteredMissingAR() {
 }
 
 function claimModalSelectedItems(btnElement = null) {
+  if (currentModalCheckedItems.size === 0) {
+    alert('Silakan centang minimal 1 item produk yang ingin dimasukkan ke Klaim Cabang.');
+    return;
+  }
+
+  const items = Array.from(currentModalCheckedItems).map(idx => currentModalRows[idx]).filter(Boolean);
+  const auditItem = {
+    doc: currentModalDoc,
+    items: currentModalRows,
+    keep: currentModalKeep
+  };
+  addSingleARToClaims(auditItem, items);
+  closeARDetailModal();
+}
+
 // Evidence Image Handlers (Dukungan Beberapa Evidence per Baris & Carousel Modal)
 let currentEvidenceModalIndex = 0;
 
