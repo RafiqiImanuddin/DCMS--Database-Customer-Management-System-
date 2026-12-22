@@ -15567,7 +15567,7 @@ function setOmniChatResolved(key, isResolved) {
       body: JSON.stringify({
         phone: normKey,
         isResolved: Boolean(isResolved),
-        resolvedBy: 'Admin'
+        resolvedBy: window.DCMS_USER_NAME || 'Admin'
       })
     }).catch(function(err) {
       console.warn('Gagal sinkron status resolve ke PostgreSQL:', err);
@@ -18033,7 +18033,9 @@ async function pollWatzapIncomingMessages() {
           timestamp: ts,
           status: msg.status || 'sent',
           mediaUrl: incomingMediaUrl,
-          messageType: msg.messageType || (incomingMediaUrl ? 'image' : 'text'),
+          mediaType: msg.media_type || msg.mediaType || null,
+          messageType: msg.messageType || msg.media_type || (incomingMediaUrl ? 'image' : 'text'),
+          filename: msg.filename || null,
           replyTo: replyToObj
         };
         threads[picKey].push(newMsgObj);
@@ -18238,7 +18240,9 @@ async function syncOmniChatsFromWhatsApp(isManual) {
             timestamp: ts,
             status: 'sent',
             mediaUrl: incomingMediaUrl,
-            messageType: msg.messageType || (incomingMediaUrl ? 'image' : 'text'),
+            mediaType: msg.media_type || msg.mediaType || null,
+            messageType: msg.messageType || msg.media_type || (incomingMediaUrl ? 'image' : 'text'),
+            filename: msg.filename || null,
             replyTo: replyToObj
           });
           addedCount++;
@@ -18268,7 +18272,7 @@ async function syncOmniChatsFromWhatsApp(isManual) {
         Swal.fire({
           icon: 'success',
           title: 'Sinkronisasi Selesai!',
-          text: 'Berhasil menyinkronkan chat WhatsApp WAHA VPS (' + allChats.length + ' percakapan).',
+          text: 'Berhasil menyinkronkan chat WhatsApp Gateway (' + allChats.length + ' percakapan).',
           timer: 2000,
           showConfirmButton: false,
           toast: true,
@@ -18373,6 +18377,8 @@ function renderOmniLeadsOutboundPanel(pic, container) {
   const messageSnippet = d.messageText || (pic.messages && pic.messages.length > 0 ? (pic.messages[0].text || pic.messages[0].message || '') : '-');
   const mediaUrl = d.mediaUrl || '';
 
+  const broadcastReportsUrl = escapeHtml(window.BROADCAST_REPORTS_URL || '/r/05d7-989f-827f');
+
   container.innerHTML =
     '<div class="p-3 border-b border-slate-200 bg-white space-y-1 shrink-0">' +
       '<div class="flex items-center justify-between gap-1.5">' +
@@ -18380,7 +18386,7 @@ function renderOmniLeadsOutboundPanel(pic, container) {
           '<span class="text-xs font-black text-slate-900 tracking-tight">Leads Outbound Detail</span>' +
           '<span class="omni-badge-outbound">OUTBOUND</span>' +
         '</div>' +
-        '<a href="/broadcast-reports" class="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-0.5" title="Buka Halaman Laporan Broadcast">' +
+        '<a href="' + broadcastReportsUrl + '" class="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-0.5" title="Buka Halaman Laporan Broadcast">' +
           '<span>Laporan</span>' +
           '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>' +
         '</a>' +
@@ -18465,7 +18471,7 @@ function renderOmniLeadsOutboundPanel(pic, container) {
           (mediaUrl ? (
             '<div class="pt-2 border-t border-slate-100">' +
               '<div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5">Lampiran Poster</div>' +
-              '<div class="relative rounded-lg overflow-hidden border border-slate-200 max-h-36 bg-slate-900/5 group cursor-pointer" onclick="handleOmniAvatarClick(event, \'' + escapeHtml(mediaUrl) + '\')">' +
+              '<div class="relative rounded-lg overflow-hidden border border-slate-200 max-h-36 bg-slate-900/5 group cursor-pointer" onclick="openOmniImageModal(\'' + escapeHtml(mediaUrl) + '\')">' +
                 '<img src="' + escapeHtml(mediaUrl) + '" class="w-full object-cover max-h-36 hover:scale-105 transition duration-300" alt="Poster Broadcast" />' +
                 '<div class="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-[10.5px] font-bold">' +
                   'Klik untuk perbesar' +
@@ -18489,7 +18495,7 @@ function renderOmniLeadsOutboundPanel(pic, container) {
           '<div class="text-xs font-black text-indigo-950">Laporan Broadcast</div>' +
           '<div class="text-[10px] text-indigo-700/80">Pantau performa delivery & read rate</div>' +
         '</div>' +
-        '<a href="/broadcast-reports" class="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10.5px] font-bold transition shadow-xs shrink-0 flex items-center gap-1 cursor-pointer">' +
+        '<a href="' + broadcastReportsUrl + '" class="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10.5px] font-bold transition shadow-xs shrink-0 flex items-center gap-1 cursor-pointer">' +
           '<span>Lihat Laporan</span>' +
           '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>' +
         '</a>' +
@@ -18525,6 +18531,9 @@ function renderOmniKeepPanel(pic) {
   const resolvedCount = resolvedKeeps.length;
 
   const statusOptions = [
+    'ON PROGRESS',
+    'PENDING',
+    'NEED TO CHECK',
     'WIN',
     'LOSE',
     'BELUM DIINPUT',
@@ -18532,7 +18541,8 @@ function renderOmniKeepPanel(pic) {
     'ON PROGRESS LOW',
     'ON PROGRESS MEDIUM',
     'ON PROGRESS HOT',
-    'TAKE OUT'
+    'TAKE OUT',
+    'DIHAPUS GRUP'
   ];
 
   const emptyMarkup = 
@@ -18547,22 +18557,26 @@ function renderOmniKeepPanel(pic) {
     '</div>';
 
   const cardsMarkup = displayKeeps.length === 0 ? emptyMarkup : displayKeeps.map(function(k, idx) {
-    const curStatus = k.status || 'BELUM DIINPUT';
-    const optMarkup = statusOptions.map(function(opt) {
-      return '<option value="' + opt + '" ' + (opt === curStatus ? 'selected' : '') + '>' + opt + '</option>';
+    const curStatus = String(k.status || 'BELUM DIINPUT').trim() || 'BELUM DIINPUT';
+    const curStatusUpper = curStatus.toUpperCase();
+    const rowOptions = statusOptions.includes(curStatusUpper) ? statusOptions : [curStatusUpper, ...statusOptions];
+    const optMarkup = rowOptions.map(function(opt) {
+      return '<option value="' + escapeHtml(opt) + '" ' + (opt === curStatusUpper ? 'selected' : '') + '>' + escapeHtml(opt) + '</option>';
     }).join('');
     const dateFormatted = k.timestamp ? k.timestamp.split(' ')[0] : '-';
 
     let statusBadgeClass = 'bg-slate-100 text-slate-600 border-slate-200';
-    if (curStatus === 'WIN') {
+    if (curStatusUpper === 'WIN') {
       statusBadgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200/80';
-    } else if (curStatus.startsWith('ON PROGRESS')) {
+    } else if (curStatusUpper.startsWith('ON PROGRESS')) {
       statusBadgeClass = 'bg-amber-50 text-amber-700 border-amber-200/80';
-    } else if (curStatus === 'BELUM DIINPUT' || curStatus === 'PENDING') {
+    } else if (curStatusUpper === 'NEED TO CHECK') {
+      statusBadgeClass = 'bg-orange-50 text-orange-700 border-orange-200/80';
+    } else if (curStatusUpper === 'BELUM DIINPUT' || curStatusUpper === 'PENDING') {
       statusBadgeClass = 'bg-rose-50 text-rose-600 border-rose-200/80';
-    } else if (curStatus === 'DOUBLE KEEP') {
+    } else if (curStatusUpper === 'DOUBLE KEEP') {
       statusBadgeClass = 'bg-purple-50 text-purple-700 border-purple-200/80';
-    } else if (curStatus === 'LOSE' || curStatus === 'TAKE OUT') {
+    } else if (curStatusUpper === 'LOSE' || curStatusUpper === 'TAKE OUT' || curStatusUpper === 'DIHAPUS GRUP') {
       statusBadgeClass = 'bg-slate-100 text-slate-500 border-slate-200';
     }
 

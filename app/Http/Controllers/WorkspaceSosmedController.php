@@ -847,6 +847,10 @@ class WorkspaceSosmedController extends Controller
 
     public function watzapSend(Request $request, WatzapService $watzapService): JsonResponse
     {
+        if ($denied = $this->denyIfGuest($request)) {
+            return $denied;
+        }
+
         $rawPhone = $request->input('phone') ?: $request->input('phone_no');
         $message = trim((string) $request->input('message', ''));
 
@@ -990,6 +994,10 @@ class WorkspaceSosmedController extends Controller
      */
     public function watzapSubscribe(Request $request, WatzapService $watzapService): JsonResponse
     {
+        if ($denied = $this->denyIfGuest($request)) {
+            return $denied;
+        }
+
         $phone = $request->input('phone');
         if ($phone && $watzapService->isBaileysEnabled()) {
             try {
@@ -1254,12 +1262,24 @@ class WorkspaceSosmedController extends Controller
                 $lastBroadcastSync = (int) cache()->get('broadcast_inbox_sync_ts', 0);
                 if ((time() - $lastBroadcastSync) >= 10 || $forceSync) {
                     cache()->put('broadcast_inbox_sync_ts', time(), 60);
-                    $recentBroadcasts = BroadcastReport::where('status', 'sent')
+                    $broadcastQuery = BroadcastReport::where('status', 'sent')
                         ->where('created_at', '>=', now()->subDays(3))
                         ->with(['prediction', 'batch'])
                         ->latest('id')
-                        ->take(50)
-                        ->get();
+                        ->take(50);
+
+                    if (($actor = $request->user()) && ! $actor->canViewAllOperationalData()) {
+                        $actorNorm = $actor->normalizedKodeSosmed();
+                        $broadcastQuery->where(function ($q) use ($actor, $actorNorm): void {
+                            $q->where('user_id', $actor->id);
+                            if ($actorNorm !== '') {
+                                $q->orWhereHas('prediction', fn ($pq) => $pq->where('kode_sosmed_norm', $actorNorm));
+                            }
+                        });
+                    }
+
+                    $recentBroadcasts = $broadcastQuery->get();
+                    $deletedPhoneMap = $this->getOmniDeletedPhoneMap();
 
                     if ($recentBroadcasts->isNotEmpty()) {
                         $existingIds = array_column($messages, 'messageId');
@@ -1280,6 +1300,13 @@ class WorkspaceSosmedController extends Controller
                                 continue;
                             }
 
+                            $bTimestamp = $br->sent_at ? ($br->sent_at->timestamp * 1000) : ($br->created_at ? ($br->created_at->timestamp * 1000) : (time() * 1000));
+                            $last9Key = substr($cleanP, -9);
+                            $deletedAtMs = max((int) ($deletedPhoneMap[$cleanP] ?? 0), (int) ($deletedPhoneMap[$last9Key] ?? 0));
+                            if ($deletedAtMs > 0 && $bTimestamp <= $deletedAtMs) {
+                                continue;
+                            }
+
                             $custName = $br->prediction?->customer_vendor_name;
                             if (preg_match('/hallo\s+kaka?\s+([A-Za-z0-9\s\.\-_]+?)\s+kami\s+dari/i', (string) $br->message, $nm)) {
                                 $custName = trim($nm[1]);
@@ -1287,7 +1314,6 @@ class WorkspaceSosmedController extends Controller
                                 $custName = 'Customer '.$cleanP;
                             }
 
-                            $bTimestamp = $br->sent_at ? ($br->sent_at->timestamp * 1000) : (time() * 1000);
                             $batchTitle = $br->batch?->title ?: 'Test Baileys Broadcast';
                             $custCode = $br->customer_vendor_code ?: ($br->prediction?->customer_vendor_code ?? '-');
                             $custCabang = $br->prediction?->cabang ?? '-';
@@ -1475,6 +1501,7 @@ class WorkspaceSosmedController extends Controller
                 'total' => count($filtered),
                 'typing' => $activeTyping,
                 'online' => $activeOnline,
+                'resolvedChats' => $this->resolveOmniResolvedMap(),
             ]);
         }
 
@@ -1620,21 +1647,46 @@ class WorkspaceSosmedController extends Controller
             $rawText = trim((string) ($p['body'] ?? ''));
             $mediaUrl = null;
             $mediaType = null;
+            $mediaFilename = null;
+            $mediaFileSize = null;
 
             $pMedia = $p['media'] ?? null;
             if (! empty($p['hasMedia']) || ! empty($pMedia)) {
-                if (is_array($pMedia) && ! empty($pMedia['url'])) {
+                if (is_array($pMedia) && ! empty($pMedia['base64'])) {
+                    $rawDecoded = base64_decode((string) $pMedia['base64'], true);
+                    if ($rawDecoded !== false && strlen($rawDecoded) > 0 && strlen($rawDecoded) <= 5 * 1024 * 1024) {
+                        $mimeType = trim((string) ($pMedia['mimetype'] ?? 'application/octet-stream')) ?: 'application/octet-stream';
+                        $mediaFilename = trim((string) ($pMedia['filename'] ?? ($messageId.'.bin')));
+                        $mediaFileSize = strlen($rawDecoded);
+                        $media = BroadcastMedia::create([
+                            'user_id' => null,
+                            'filename' => $mediaFilename,
+                            'mime_type' => $mimeType,
+                            'file_size' => $mediaFileSize,
+                            'data' => base64_encode($rawDecoded),
+                        ]);
+                        $mediaUrl = route('broadcasts.media.show', [
+                            'media' => $media->id,
+                            'filename' => $mediaFilename,
+                        ], true);
+                    }
+                } elseif (is_array($pMedia) && ! empty($pMedia['url'])) {
                     $mediaUrl = (string) $pMedia['url'];
+                    $mediaFilename = ! empty($pMedia['filename']) ? (string) $pMedia['filename'] : null;
                 } elseif (is_array($pMedia) && ! empty($pMedia['filename'])) {
-                    $mediaUrl = '/api/watzap-media?file=default/'.$pMedia['filename'];
+                    $mediaFilename = (string) $pMedia['filename'];
+                    $mediaUrl = '/api/watzap-media?file=default/'.$mediaFilename;
                 } elseif (is_string($pMedia)) {
                     $mediaUrl = $pMedia;
-                } else {
+                }
+
+                if ($mediaUrl === null) {
                     $mediaUrl = '/api/watzap-media?file=default/'.$messageId.'.jpeg';
                 }
+
                 $mediaType = trim((string) ($p['mediaType'] ?? 'image')) ?: 'image';
                 if ($rawText === '') {
-                    $rawText = '[Foto/Gambar]';
+                    $rawText = $mediaType === 'document' ? '[Dokumen]' : '[Foto/Gambar]';
                 }
             } elseif (! empty($p['mediaType'])) {
                 $mediaType = trim((string) $p['mediaType']);
@@ -1720,6 +1772,8 @@ class WorkspaceSosmedController extends Controller
                 'message' => $rawText,
                 'media_url' => $mediaUrl,
                 'media_type' => $mediaType,
+                'filename' => $mediaFilename,
+                'file_size' => $mediaFileSize,
                 'reply_to' => $replyTo,
                 'timestamp' => now()->toIso8601String(),
                 'status' => $isFromMe ? 'sent' : 'received',
@@ -1922,29 +1976,14 @@ class WorkspaceSosmedController extends Controller
         $localFile = $this->storagePath.DIRECTORY_SEPARATOR.'omni_resolved_chats.json';
 
         if ($request->isMethod('get')) {
-            $resolvedMap = [];
-            try {
-                $chats = WhatsAppChat::where('is_resolved', true)->get(['phone_number', 'resolved_at', 'resolved_by']);
-                foreach ($chats as $c) {
-                    $phone = $c->phone_number;
-                    if ($phone) {
-                        $resolvedMap[$phone] = [
-                            'isResolved' => true,
-                            'resolvedAt' => $c->resolved_at ? $c->resolved_at->getTimestampMs() : (time() * 1000),
-                            'resolvedBy' => $c->resolved_by ?: 'Admin',
-                        ];
-                    }
-                }
-            } catch (\Throwable) {
-                if (File::exists($localFile)) {
-                    $resolvedMap = json_decode(File::get($localFile), true) ?: [];
-                }
-            }
-
             return response()->json([
                 'success' => true,
-                'resolvedChats' => $resolvedMap,
+                'resolvedChats' => $this->resolveOmniResolvedMap(),
             ]);
+        }
+
+        if ($denied = $this->denyIfGuest($request)) {
+            return $denied;
         }
 
         // Mode POST: Toggle status resolved chat
@@ -2005,6 +2044,10 @@ class WorkspaceSosmedController extends Controller
 
     public function deleteOmniChats(Request $request): JsonResponse
     {
+        if ($denied = $this->denyIfGuest($request)) {
+            return $denied;
+        }
+
         $phones = (array) $request->input('phones', []);
         if (empty($phones)) {
             return response()->json(['success' => false, 'message' => 'Tidak ada nomor yang dipilih'], 422);
@@ -2019,7 +2062,22 @@ class WorkspaceSosmedController extends Controller
             return response()->json(['success' => false, 'message' => 'Nomor tidak valid'], 422);
         }
 
-        $phoneMap = array_flip($cleanPhones);
+        $expandedPhones = [];
+        foreach ($cleanPhones as $cp) {
+            $expandedPhones[$cp] = true;
+            if (str_starts_with($cp, '08')) {
+                $expandedPhones['62'.substr($cp, 1)] = true;
+            } elseif (str_starts_with($cp, '628')) {
+                $expandedPhones['0'.substr($cp, 2)] = true;
+            }
+            if (strlen($cp) >= 9) {
+                $expandedPhones[substr($cp, -9)] = true;
+            }
+        }
+        $phoneMap = $expandedPhones;
+
+        // Catat timestamp penghapusan per nomor agar sync BroadcastReport lama tidak memunculkan chat terhapus kembali
+        $this->recordOmniDeletedPhones(array_keys($expandedPhones));
 
         // 1. Hapus dari watzap_messages.json
         try {
@@ -2028,7 +2086,11 @@ class WorkspaceSosmedController extends Controller
                 $messages = json_decode(File::get($msgFile), true) ?? [];
                 $filtered = array_values(array_filter($messages, function ($m) use ($phoneMap) {
                     $p = preg_replace('/\D/', '', (string) ($m['phone'] ?? ''));
-                    return !isset($phoneMap[$p]);
+                    if ($p === '') {
+                        return true;
+                    }
+                    $last9 = strlen($p) >= 9 ? substr($p, -9) : '';
+                    return ! isset($phoneMap[$p]) && ($last9 === '' || ! isset($phoneMap[$last9]));
                 }));
                 @File::put($msgFile, json_encode($filtered, JSON_PRETTY_PRINT));
             }
@@ -2036,7 +2098,8 @@ class WorkspaceSosmedController extends Controller
 
         // 2. Hapus dari database WhatsAppChat & WhatsAppMessage
         try {
-            $chats = WhatsAppChat::whereIn('phone_number', $cleanPhones)->get();
+            $lookupList = array_values(array_unique(array_merge($cleanPhones, array_keys($expandedPhones))));
+            $chats = WhatsAppChat::whereIn('phone_number', $lookupList)->get();
             foreach ($chats as $chat) {
                 WhatsAppMessage::where('whatsapp_chat_id', $chat->id)->delete();
                 $chat->delete();
@@ -2048,6 +2111,81 @@ class WorkspaceSosmedController extends Controller
             'message' => count($cleanPhones).' obrolan berhasil dihapus.',
             'deleted_count' => count($cleanPhones),
         ]);
+    }
+
+    private function denyIfGuest(Request $request): ?JsonResponse
+    {
+        if ($request->user()?->isGuest()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak: Akun Tamu (Guest) hanya memiliki izin melihat data.',
+            ], 403);
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<string, array{isResolved: bool, resolvedAt: int, resolvedBy: string}>
+     */
+    private function resolveOmniResolvedMap(): array
+    {
+        $localFile = $this->storagePath.DIRECTORY_SEPARATOR.'omni_resolved_chats.json';
+        $resolvedMap = [];
+
+        try {
+            $chats = WhatsAppChat::where('is_resolved', true)->get(['phone_number', 'resolved_at', 'resolved_by']);
+            foreach ($chats as $c) {
+                $phone = $c->phone_number;
+                if ($phone) {
+                    $resolvedMap[$phone] = [
+                        'isResolved' => true,
+                        'resolvedAt' => $c->resolved_at ? $c->resolved_at->getTimestampMs() : (time() * 1000),
+                        'resolvedBy' => $c->resolved_by ?: 'Admin',
+                    ];
+                }
+            }
+        } catch (\Throwable) {
+            if (File::exists($localFile)) {
+                $resolvedMap = json_decode(File::get($localFile), true) ?: [];
+            }
+        }
+
+        return $resolvedMap;
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function getOmniDeletedPhoneMap(): array
+    {
+        $file = $this->storagePath.DIRECTORY_SEPARATOR.'omni_deleted_phones.json';
+        if (! File::exists($file)) {
+            return [];
+        }
+
+        $decoded = json_decode((string) File::get($file), true);
+
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * @param  array<int, string>  $keys
+     */
+    private function recordOmniDeletedPhones(array $keys): void
+    {
+        try {
+            $file = $this->storagePath.DIRECTORY_SEPARATOR.'omni_deleted_phones.json';
+            $map = $this->getOmniDeletedPhoneMap();
+            $nowMs = now()->getTimestampMs();
+            foreach ($keys as $k) {
+                if ($k !== '') {
+                    $map[$k] = $nowMs;
+                }
+            }
+            @File::put($file, json_encode($map, JSON_PRETTY_PRINT));
+        } catch (\Throwable) {
+        }
     }
 
     public function watzapMedia(Request $request, WatzapService $watzapService): Response
@@ -2216,6 +2354,10 @@ class WorkspaceSosmedController extends Controller
 
     public function watzapSimulateReceive(Request $request): JsonResponse
     {
+        if ($denied = $this->denyIfGuest($request)) {
+            return $denied;
+        }
+
         $phone = $request->input('phone') ?: '6281234567890';
         $message = trim((string) $request->input('message', ''));
         $senderName = $request->input('sender_name') ?: 'PIC FU Gadgetmart';

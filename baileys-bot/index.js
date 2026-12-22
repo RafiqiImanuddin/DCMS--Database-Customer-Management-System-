@@ -24,6 +24,7 @@ let fetchLatestWaWebVersion;
 let Browsers;
 let delay;
 let proto;
+let downloadMediaMessage;
 
 async function loadBaileys() {
   if (makeWASocket) return;
@@ -35,6 +36,7 @@ async function loadBaileys() {
   Browsers = baileys.Browsers;
   delay = baileys.delay;
   proto = baileys.proto;
+  downloadMediaMessage = baileys.downloadMediaMessage;
 }
 
 // ==============================================================================
@@ -809,6 +811,8 @@ async function startBaileysSocket(ctx) {
       text: text || fallbackTag,
       mediaType,
       contextInfo,
+      mimetype: inner.imageMessage?.mimetype || inner.documentMessage?.mimetype || inner.videoMessage?.mimetype || inner.stickerMessage?.mimetype || '',
+      filename: inner.documentMessage?.fileName || inner.documentMessage?.title || '',
     };
   };
 
@@ -891,6 +895,32 @@ async function startBaileysSocket(ctx) {
 
         logger.info(`[Inbox DM ${isFromMe ? 'Keluar (HP/Web/DCMS)' : 'Masuk'}] ${isFromMe ? 'Ke' : 'Dari'} ${senderName} (${contactPhone}): ${(text || '[' + (mediaType || 'Pesan') + ']').substring(0, 50)}`);
 
+        let downloadedMedia = null;
+        if (downloadMediaMessage && ['image', 'document', 'sticker', 'video'].includes(mediaType)) {
+          try {
+            const mediaBuf = await downloadMediaMessage(
+              msg,
+              'buffer',
+              {},
+              { logger, reuploadRequest: sock.updateMediaMessage }
+            );
+            if (Buffer.isBuffer(mediaBuf) && mediaBuf.length > 0 && mediaBuf.length <= 5 * 1024 * 1024) {
+              const fallbackMime = mediaType === 'document' ? 'application/octet-stream' : (mediaType === 'video' ? 'video/mp4' : 'image/jpeg');
+              const resolvedMime = dmContent.mimetype || fallbackMime;
+              const extFromMime = (resolvedMime.split('/')[1] || '').split(';')[0].replace(/[^a-z0-9]/gi, '') || (mediaType === 'document' ? 'bin' : 'jpg');
+              const fallbackName = `${messageId || ('wa_' + Date.now())}.${extFromMime}`;
+              downloadedMedia = {
+                base64: mediaBuf.toString('base64'),
+                mimetype: resolvedMime,
+                filename: dmContent.filename || fallbackName,
+                fileSize: mediaBuf.length,
+              };
+            }
+          } catch (mediaErr) {
+            logger.warn(`[Inbox Media] Gagal unduh media ${messageId}: ${mediaErr.message}`);
+          }
+        }
+
         // Forward aktivitas chat (inbound maupun outbound dari HP/Web) ke Webhook Inbox DCMS
         const inboxPayload = {
           event: 'message',
@@ -904,6 +934,7 @@ async function startBaileysSocket(ctx) {
             timestamp: msg.messageTimestamp,
             hasMedia: Boolean(mediaType),
             mediaType: mediaType,
+            media: downloadedMedia,
             replyTo: replyTo,
             session: ctx.key,
             source: 'BAILEYS_GATEWAY'

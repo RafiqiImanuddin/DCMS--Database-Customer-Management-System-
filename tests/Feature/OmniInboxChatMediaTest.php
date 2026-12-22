@@ -243,4 +243,101 @@ class OmniInboxChatMediaTest extends TestCase
         $this->assertNotNull($found);
         $this->assertEquals('Halo dari WhatsApp via WAHA VPS', $found['message']);
     }
+
+    public function test_baileys_inbound_base64_media_is_persisted_to_broadcast_media(): void
+    {
+        $pngBase64 = base64_encode("\x89PNG\r\n\x1a\nfake-png-content");
+
+        $payload = [
+            'event' => 'message',
+            'session' => 'default',
+            'payload' => [
+                'id' => 'baileys_media_img_'.uniqid(),
+                'from' => '6281277778888@s.whatsapp.net',
+                'to' => '6285111426699@s.whatsapp.net',
+                'fromMe' => false,
+                'body' => 'Bukti transaksi dari PIC',
+                'hasMedia' => true,
+                'mediaType' => 'image',
+                'media' => [
+                    'base64' => $pngBase64,
+                    'mimetype' => 'image/png',
+                    'filename' => 'bukti_pic.png',
+                ],
+                'timestamp' => time(),
+                'pushname' => 'PIC Banjarmasin',
+            ],
+        ];
+
+        $res = $this->postJson('/api/watzap-webhook', $payload);
+        $res->assertOk();
+
+        $entry = $res->json('entry');
+        $this->assertStringContainsString('/media/broadcasts/', (string) ($entry['media_url'] ?? ''));
+        $this->assertStringNotContainsString('/api/watzap-media', (string) ($entry['media_url'] ?? ''));
+        $this->assertEquals('bukti_pic.png', $entry['filename'] ?? null);
+    }
+
+    public function test_deleted_broadcast_chat_is_not_resurrected_and_resolved_chats_included_in_poll(): void
+    {
+        $targetPhone = '6281299990001';
+        \App\Models\BroadcastReport::create([
+            'user_id' => $this->user->id,
+            'phone_number' => $targetPhone,
+            'channel' => 'whatsapp',
+            'message' => 'Promo spesial Gadgetmart untuk Anda',
+            'status' => 'sent',
+            'sent_at' => now()->subMinutes(5),
+        ]);
+
+        // Delete the chat via omni-delete-chats
+        $delRes = $this->actingAs($this->user)->postJson('/api/omni-delete-chats', [
+            'phones' => [$targetPhone],
+        ]);
+        $delRes->assertOk()->assertJson(['success' => true]);
+
+        // Also mark another phone resolved to check resolvedChats in poll response
+        $this->actingAs($this->user)->postJson('/api/omni-resolve', [
+            'phone' => '6281299990002',
+            'is_resolved' => true,
+        ])->assertOk();
+
+        cache()->forget('broadcast_inbox_sync_ts');
+
+        $poll = $this->actingAs($this->user)->getJson('/api/watzap-webhook');
+        $poll->assertOk();
+
+        $deletedStillPresent = collect($poll->json('messages') ?? [])->firstWhere('phone', $targetPhone);
+        $this->assertNull($deletedStillPresent, 'Deleted broadcast chat must not be resurrected by BroadcastReport sync.');
+
+        $resolvedChats = $poll->json('resolvedChats') ?? [];
+        $this->assertArrayHasKey('6281299990002', $resolvedChats);
+        $this->assertTrue($resolvedChats['6281299990002']['isResolved']);
+
+        @unlink(public_path('workspace-sosmed/omni_deleted_phones.json'));
+    }
+
+    public function test_guest_user_cannot_mutate_inbox_endpoints(): void
+    {
+        $guest = User::factory()->create(['role' => 'guest']);
+
+        $this->actingAs($guest)->postJson('/api/watzap-send', [
+            'phone' => '6281234567890',
+            'message' => 'Test guest send',
+        ])->assertForbidden();
+
+        $this->actingAs($guest)->postJson('/api/omni-resolve', [
+            'phone' => '6281234567890',
+            'is_resolved' => true,
+        ])->assertForbidden();
+
+        $this->actingAs($guest)->postJson('/api/omni-delete-chats', [
+            'phones' => ['6281234567890'],
+        ])->assertForbidden();
+
+        $this->actingAs($guest)->postJson('/api/watzap-simulate-receive', [
+            'phone' => '6281234567890',
+            'message' => 'Test',
+        ])->assertForbidden();
+    }
 }
