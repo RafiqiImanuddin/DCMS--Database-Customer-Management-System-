@@ -94,15 +94,20 @@
                                             <span class="text-[10px] text-emerald-700 bg-white px-1.5 py-0.5 rounded border border-emerald-200 font-bold shrink-0" id="omniGatewayAccountTag">Aktif</span>
                                         </div>
                                         <div class="omni-search-input-wrap relative">
-                                            <span class="omni-search-icon absolute left-2.5 top-2 text-slate-400">
+                                            <span class="omni-search-icon absolute left-2.5 top-2 text-slate-400 pointer-events-none">
                                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
                                                     stroke="currentColor" stroke-width="2">
                                                     <circle cx="11" cy="11" r="8" />
                                                     <line x1="21" y1="21" x2="16.65" y2="16.65" />
                                                 </svg>
                                             </span>
-                                            <input type="text" id="omniSearchInput" name="search_chat_filter_unique" autocomplete="off" aria-autocomplete="none" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" class="omni-search-input w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-slate-400 focus:bg-white transition"
-                                                placeholder="Search name, phone, message..." oninput="if(window.dcmsDebounce){dcmsDebounce('omni-chat-search', filterOmniChats, 130)}else{filterOmniChats()}">
+                                            <input type="text" id="omniSearchInput" name="search_chat_filter_unique" autocomplete="off" aria-autocomplete="none" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" class="omni-search-input w-full bg-slate-50 border border-slate-200 text-slate-900 rounded-lg pl-8 pr-7 py-1.5 text-xs focus:outline-none focus:border-slate-400 focus:bg-white transition"
+                                                placeholder="Search name, phone, message..."
+                                                oninput="var cb=document.getElementById('omniSearchClearBtn');if(cb)cb.style.display=this.value?'flex':'none';if(window.dcmsDebounce){dcmsDebounce('omni-chat-search', filterOmniChats, 180)}else{filterOmniChats()}"
+                                                onkeydown="if(event.key==='Enter'){event.preventDefault();if(typeof filterOmniChats==='function')filterOmniChats();}else if(event.key==='Escape'&&this.value){event.preventDefault();if(typeof clearOmniSearchFilter==='function')clearOmniSearchFilter();}">
+                                            <button type="button" id="omniSearchClearBtn" onclick="if(typeof clearOmniSearchFilter==='function')clearOmniSearchFilter()" title="Hapus pencarian" style="display:none;" class="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 items-center justify-center rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition cursor-pointer">
+                                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                            </button>
                                         </div>
 
                                         <!-- Bulk Action Bar untuk Checklist Hapus Chat -->

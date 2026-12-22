@@ -3228,7 +3228,16 @@ function updateKeepActiveCardStyle(currentStatus) {
 // =========================================================================
 // FRONTEND PERFORMANCE OPTIMIZATION: UNIVERSAL DEBOUNCE
 // =========================================================================
-function dcmsDebounce(func, wait = 250) {
+window.__dcmsDebounceTimers = window.__dcmsDebounceTimers || {};
+function dcmsDebounce(keyOrFunc, fnOrWait = 250, waitMs = 150) {
+  if (typeof keyOrFunc === 'string' && typeof fnOrWait === 'function') {
+    clearTimeout(window.__dcmsDebounceTimers[keyOrFunc]);
+    const delay = typeof waitMs === 'number' ? waitMs : 150;
+    window.__dcmsDebounceTimers[keyOrFunc] = setTimeout(fnOrWait, delay);
+    return;
+  }
+  const func = keyOrFunc;
+  const wait = typeof fnOrWait === 'number' ? fnOrWait : 250;
   let timeout;
   return function(...args) {
     const context = this;
@@ -12229,21 +12238,6 @@ function claimAllFilteredMissingAR() {
 }
 
 function claimModalSelectedItems(btnElement = null) {
-  if (currentModalCheckedItems.size === 0) {
-    alert('Silakan centang minimal 1 item produk yang ingin dimasukkan ke Klaim Cabang.');
-    return;
-  }
-
-  const items = Array.from(currentModalCheckedItems).map(idx => currentModalRows[idx]).filter(Boolean);
-  const auditItem = {
-    doc: currentModalDoc,
-    items: currentModalRows,
-    keep: currentModalKeep
-  };
-  addSingleARToClaims(auditItem, items);
-  closeARDetailModal();
-}
-
 // Evidence Image Handlers (Dukungan Beberapa Evidence per Baris & Carousel Modal)
 let currentEvidenceModalIndex = 0;
 
@@ -13990,7 +13984,7 @@ async function initSosmedApp() {
             if (id === 'auditSearchInput' && typeof applyAuditFilters === 'function') applyAuditFilters();
             if (id === 'claimsSearchInput' && typeof applyClaimsFilters === 'function') applyClaimsFilters();
             if (id === 'keepSearchInput' && typeof applyKeepFilters === 'function') applyKeepFilters();
-            if (id === 'omniSearchInput' && typeof renderOmniInboxModule === 'function') renderOmniInboxModule();
+            if (id === 'omniSearchInput' && typeof renderOmniInboxSidebar === 'function') renderOmniInboxSidebar();
             if (id === 'csSearchInput' && typeof applyCustomerSegmentationFilters === 'function') applyCustomerSegmentationFilters();
           }
         }
@@ -15482,6 +15476,7 @@ function saveOmniThreads(threads) {
 
 function setOmniFolder(folder) {
   currentOmniFolder = folder || 'ALL';
+  window._omniVisibleChatLimit = 80;
   ['All', 'Assigned', 'Unresponded', 'Resolved'].forEach(function(f) {
     const el = document.getElementById('omniFilter' + f);
     if (el) el.classList.remove('active');
@@ -15504,7 +15499,7 @@ function setOmniFolder(folder) {
     };
     titleEl.innerText = titleMap[currentOmniFolder] || 'All chats';
   }
-  renderOmniInboxModule();
+  renderOmniInboxSidebar();
 }
 
 function setOmniKeepSubTab(subTab) {
@@ -15518,8 +15513,22 @@ function setOmniKeepSubTab(subTab) {
 
 function filterOmniChats() {
   window._userExplicitTypedSearch = true;
-  renderOmniInboxModule();
+  window._omniVisibleChatLimit = 80;
+  renderOmniInboxSidebar();
 }
+
+function clearOmniSearchFilter() {
+  const searchInp = document.getElementById('omniSearchInput');
+  if (searchInp) {
+    searchInp.value = '';
+    searchInp.focus();
+  }
+  const clearBtn = document.getElementById('omniSearchClearBtn');
+  if (clearBtn) clearBtn.style.display = 'none';
+  window._omniVisibleChatLimit = 80;
+  renderOmniInboxSidebar();
+}
+window.clearOmniSearchFilter = clearOmniSearchFilter;
 
 function isEligibleKeep(ts) {
   const d = parseKeepDateObj(ts);
@@ -16390,49 +16399,109 @@ window.updateOmniBulkActionBar = updateOmniBulkActionBar;
 window.deleteSelectedOmniChats = deleteSelectedOmniChats;
 
 let isRenderingOmniInbox = false;
+window._omniVisibleChatLimit = window._omniVisibleChatLimit || 80;
 
-function renderOmniInboxModule() {
-  if (isRenderingOmniInbox) return;
-  isRenderingOmniInbox = true;
-  try {
-    updateOmniGatewayDisplay(currentActiveGatewayPhone);
-    fetchOmniResolvedStatuses();
-    startWatzapPolling();
-  const allChats = getOmniPicChats();
-
-  // Auto-sinkronisasi awal dari WAHA VPS jika data lokal masih kosong
-  if (!window._hasAutoSyncedWaha && allChats.length === 0) {
-    window._hasAutoSyncedWaha = true;
-    setTimeout(function() {
-      syncOmniChatsFromWhatsApp(false);
-    }, 50);
+function getSanitizedOmniSearchQuery() {
+  const searchInp = document.getElementById('omniSearchInput');
+  const clearBtn = document.getElementById('omniSearchClearBtn');
+  if (!searchInp) return '';
+  const rawVal = String(searchInp.value || '').trim();
+  if (rawVal.toLowerCase().includes('superadmin') || (rawVal.includes('@') && rawVal.includes('.com') && !window._userExplicitTypedSearch)) {
+    searchInp.value = '';
   }
+  if (!searchInp._hasUserTypeListener) {
+    searchInp._hasUserTypeListener = true;
+    searchInp.addEventListener('input', function() {
+      window._userExplicitTypedSearch = true;
+    });
+  }
+  const query = searchInp.value ? String(searchInp.value).toLowerCase().trim() : '';
+  if (clearBtn) {
+    clearBtn.style.display = query ? 'flex' : 'none';
+  }
+  return query;
+}
+
+function normalizeOmniSearchDigits(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.startsWith('0') ? ('62' + digits.slice(1)) : digits;
+}
+
+function picMatchesOmniSearch(pic, query, queryDigits) {
+  if (!query) return true;
+  const picNameLower = String(pic.picName || '').toLowerCase();
+  const picWALower = String(pic.picWA || '').toLowerCase();
+  const cabangLower = String(pic.cabang || '').toLowerCase();
+  const snippetLower = String(pic.latestSnippet || '').toLowerCase();
+
+  if (
+    picNameLower.includes(query) ||
+    picWALower.includes(query) ||
+    cabangLower.includes(query) ||
+    snippetLower.includes(query)
+  ) {
+    return true;
+  }
+
+  if (queryDigits && queryDigits.length >= 3) {
+    const picDigits = normalizeOmniSearchDigits(pic.picWA || pic.key);
+    if (picDigits.includes(queryDigits)) return true;
+  }
+
+  const keeps = pic.keeps || [];
+  for (let i = 0; i < keeps.length; i++) {
+    const k = keeps[i];
+    if (
+      String(k.customerName || '').toLowerCase().includes(query) ||
+      String(k.barang || '').toLowerCase().includes(query) ||
+      String(k.customerWA || '').includes(query) ||
+      (queryDigits && queryDigits.length >= 3 && normalizeOmniSearchDigits(k.customerWA || '').includes(queryDigits)) ||
+      (k.feedback && String(k.feedback).toLowerCase().includes(query))
+    ) {
+      return true;
+    }
+  }
+
+  // Pencarian isi pesan chat secara lazy-cached (cepat saat user mengetik kata kedua/ketiga)
+  if (pic._msgSearchText === undefined) {
+    const msgs = pic.messages || [];
+    const parts = [];
+    for (let i = 0; i < msgs.length; i++) {
+      const txt = msgs[i].text || msgs[i].message || '';
+      if (txt) parts.push(String(txt).toLowerCase());
+    }
+    pic._msgSearchText = parts.join(' ');
+  }
+  return pic._msgSearchText.includes(query);
+}
+
+function updateOmniFolderBadgesAndBranches(allChats, syncBranchDropdown) {
   const bAll = document.getElementById('omniBadgeAll');
   if (bAll) bAll.innerText = allChats.length;
   const bAssigned = document.getElementById('omniBadgeAssigned');
   const bUnresponded = document.getElementById('omniBadgeUnresponded');
   const bResolved = document.getElementById('omniBadgeResolved');
 
-  const unrespCount = allChats.filter(function(p) { return p.isUnresponded && !p.isResolved; }).length;
-  const assignedCount = allChats.filter(function(p) { return !p.isResolved; }).length;
-  const resCount = allChats.filter(function(p) { return p.isResolved; }).length;
+  let unrespCount = 0;
+  let assignedCount = 0;
+  let resCount = 0;
+  for (let i = 0; i < allChats.length; i++) {
+    const p = allChats[i];
+    if (p.isResolved) {
+      resCount++;
+    } else {
+      assignedCount++;
+      if (p.isUnresponded) unrespCount++;
+    }
+  }
 
   if (bAssigned) bAssigned.innerText = assignedCount;
   if (bUnresponded) bUnresponded.innerText = unrespCount;
   if (bResolved) bResolved.innerText = resCount;
 
-  let filtered = allChats;
-  if (currentOmniFolder === 'ASSIGNED') {
-    filtered = allChats.filter(function(p) { return !p.isResolved; });
-  } else if (currentOmniFolder === 'UNRESPONDED') {
-    filtered = allChats.filter(function(p) { return p.isUnresponded && !p.isResolved; });
-  } else if (currentOmniFolder === 'RESOLVED') {
-    filtered = allChats.filter(function(p) { return p.isResolved; });
-  }
-
-  // POPULATE DROPDOWN FILTER CABANG (Sesuai Permintaan)
   const branchSelect = document.getElementById('omniBranchFilterSelect');
-  if (branchSelect) {
+  if (branchSelect && syncBranchDropdown) {
     const existingVal = branchSelect.value || 'ALL';
     const branchesSet = new Set();
     allChats.forEach(function(c) {
@@ -16446,73 +16515,77 @@ function renderOmniInboxModule() {
       branchOptionsMarkup += '<option value="' + b + '" ' + (b === existingVal ? 'selected' : '') + '>' + b + '</option>';
     });
     branchSelect.innerHTML = branchOptionsMarkup;
+  }
+}
 
-    // Filter berdasarkan cabang yang dipilih
-    const curBranch = branchSelect.value;
-    if (curBranch && curBranch !== 'ALL') {
-      filtered = filtered.filter(function(p) {
-        return (p.cabang || '').toUpperCase().trim() === curBranch;
-      });
-    }
+function getFilteredOmniChats(allChats, query) {
+  let filtered = allChats;
+  if (currentOmniFolder === 'ASSIGNED') {
+    filtered = filtered.filter(function(p) { return !p.isResolved; });
+  } else if (currentOmniFolder === 'UNRESPONDED') {
+    filtered = filtered.filter(function(p) { return p.isUnresponded && !p.isResolved; });
+  } else if (currentOmniFolder === 'RESOLVED') {
+    filtered = filtered.filter(function(p) { return p.isResolved; });
   }
 
-  const searchInp = document.getElementById('omniSearchInput');
-  let query = '';
-  if (searchInp) {
-    // Cegah autofill username/email browser (seperti superadmin@gmail.com) mengotori pencarian chat
-    const rawVal = String(searchInp.value || '').trim();
-    if (rawVal.toLowerCase().includes('superadmin') || (rawVal.includes('@') && rawVal.includes('.com') && !window._userExplicitTypedSearch)) {
-      searchInp.value = '';
-    }
-    if (!searchInp._hasUserTypeListener) {
-      searchInp._hasUserTypeListener = true;
-      searchInp.addEventListener('input', function() {
-        window._userExplicitTypedSearch = true;
-      });
-    }
-    query = searchInp.value ? String(searchInp.value).toLowerCase().trim() : '';
-  }
-  if (query) {
-    filtered = filtered.filter(function(pic) {
-      const matchName = String(pic.picName || '').toLowerCase().includes(query);
-      const matchWA = String(pic.picWA || '').includes(query);
-      const matchCabang = String(pic.cabang || '').toLowerCase().includes(query);
-      const matchKeep = (pic.keeps || []).some(function(k) {
-        return String(k.customerName || '').toLowerCase().includes(query) ||
-          String(k.barang || '').toLowerCase().includes(query) ||
-          String(k.customerWA || '').includes(query) ||
-          (k.feedback && String(k.feedback).toLowerCase().includes(query));
-      });
-      return matchName || matchWA || matchCabang || matchKeep;
+  const branchSelect = document.getElementById('omniBranchFilterSelect');
+  const curBranch = branchSelect ? branchSelect.value : '';
+  if (curBranch && curBranch !== 'ALL') {
+    filtered = filtered.filter(function(p) {
+      return (p.cabang || '').toUpperCase().trim() === curBranch;
     });
   }
 
+  if (query) {
+    const queryDigits = normalizeOmniSearchDigits(query);
+    filtered = filtered.filter(function(pic) {
+      return picMatchesOmniSearch(pic, query, queryDigits);
+    });
+  }
+
+  filtered = filtered.slice().sort(function(a, b) {
+    return (b.latestEpochMs || 0) - (a.latestEpochMs || 0);
+  });
+
+  return filtered;
+}
+
+function renderOmniChatListDom(filtered, query) {
   const countEl = document.getElementById('omniChatListTotalCount');
   if (countEl) countEl.innerText = filtered.length + ' chat';
 
   const listContainer = document.getElementById('omniChatListContainer');
   if (!listContainer) return;
 
+  if (!listContainer._hasOmniScrollLoader) {
+    listContainer._hasOmniScrollLoader = true;
+    listContainer.addEventListener('scroll', function() {
+      if (listContainer.scrollTop + listContainer.clientHeight >= listContainer.scrollHeight - 160) {
+        const total = window._lastOmniFilteredCount || 0;
+        const limit = window._omniVisibleChatLimit || 80;
+        if (limit < total) {
+          loadMoreOmniChats();
+        }
+      }
+    }, { passive: true });
+  }
+
+  window._lastOmniFilteredCount = filtered.length;
+
   if (filtered.length === 0) {
     updateOmniBulkActionBar();
-    listContainer.innerHTML = '<div style="padding: 36px 18px; text-align: center; color: #64748b; font-size: 0.78rem; line-height: 1.5;">Tidak ada percakapan pada folder ini.<br><span style="font-size:0.72rem; color:#94a3b8;">Chat dari PIC FU WhatsApp akan otomatis masuk ke sini tanpa grup.</span></div>';
-    const chatView = document.getElementById('omniChatViewContainer');
-    const detailsView = document.getElementById('omniDetailsPanelContainer');
-    if (chatView && !selectedOmniPicKey) {
-      chatView.innerHTML = renderOmniEmptyState();
-    }
-    if (detailsView && !selectedOmniPicKey) {
-      detailsView.innerHTML = '';
-    }
+    const emptyMsg = query
+      ? 'Tidak ada percakapan yang cocok dengan "<strong class="text-slate-700">' + escapeHtml(query) + '</strong>".<br><span style="font-size:0.72rem; color:#94a3b8;">Coba cari berdasarkan nama PIC, nomor WA, nama customer, barang, atau isi pesan.</span>'
+      : 'Tidak ada percakapan pada folder ini.<br><span style="font-size:0.72rem; color:#94a3b8;">Chat dari PIC FU WhatsApp akan otomatis masuk ke sini tanpa grup.</span>';
+    listContainer.innerHTML = '<div style="padding: 36px 18px; text-align: center; color: #64748b; font-size: 0.78rem; line-height: 1.5;">' + emptyMsg + '</div>';
     return;
   }
 
-  // URUTAN WHATSAPP REALTIME: Chat terbaru SELALU berada di urutan paling atas (#1)!
-  filtered.sort(function(a, b) {
-    return (b.latestEpochMs || 0) - (a.latestEpochMs || 0);
-  });
+  const limit = window._omniVisibleChatLimit || 80;
+  const visibleSlice = filtered.slice(0, limit);
+  const remaining = filtered.length - visibleSlice.length;
 
-  listContainer.innerHTML = filtered.map(function(pic) {
+  let html = visibleSlice.map(function(pic) {
     const isSelected = pic.key === selectedOmniPicKey;
     const isChecked = Boolean(window.selectedOmniChatKeys && (window.selectedOmniChatKeys[pic.key] || (pic.picWA && window.selectedOmniChatKeys[pic.picWA])));
     const botAvatar = getOmniAvatarHtml(pic.picWA || pic.key, 36);
@@ -16558,30 +16631,89 @@ function renderOmniInboxModule() {
     '</div>';
   }).join('');
 
-  updateOmniBulkActionBar();
+  if (remaining > 0) {
+    html += '<div style="padding:10px 12px; text-align:center;">' +
+      '<button type="button" onclick="loadMoreOmniChats()" class="w-full py-1.5 px-3 text-[11px] font-bold rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition cursor-pointer">' +
+        'Muat lebih banyak (' + remaining + ' chat lagi)' +
+      '</button>' +
+    '</div>';
+  }
 
-  if (selectedOmniPicKey) {
-    const isSelectedInFiltered = filtered.some(function(p) {
-      return p.key === selectedOmniPicKey || normalizeWhatsAppPhone(p.picWA) === selectedOmniPicKey || (p.key && p.key.endsWith(selectedOmniPicKey.slice(-9)));
-    });
-    if (isSelectedInFiltered) {
-      const currentPic = filtered.find(function(p) {
-        return p.key === selectedOmniPicKey || normalizeWhatsAppPhone(p.picWA) === selectedOmniPicKey || (p.key && p.key.endsWith(selectedOmniPicKey.slice(-9)));
-      });
-      renderOmniActiveChat(currentPic);
-      renderOmniKeepPanel(currentPic);
-    } else if (filtered.length > 0) {
-      selectOmniPic(filtered[0].key);
-    } else {
-      selectedOmniPicKey = null;
+  listContainer.innerHTML = html;
+  updateOmniBulkActionBar();
+}
+
+function loadMoreOmniChats() {
+  window._omniVisibleChatLimit = (window._omniVisibleChatLimit || 80) + 80;
+  renderOmniInboxSidebar();
+}
+window.loadMoreOmniChats = loadMoreOmniChats;
+
+function renderOmniInboxSidebar() {
+  const allChats = getOmniPicChats();
+  updateOmniFolderBadgesAndBranches(allChats, false);
+  const query = getSanitizedOmniSearchQuery();
+  const filtered = getFilteredOmniChats(allChats, query);
+  renderOmniChatListDom(filtered, query);
+}
+window.renderOmniInboxSidebar = renderOmniInboxSidebar;
+
+function renderOmniInboxModule() {
+  if (isRenderingOmniInbox) return;
+  isRenderingOmniInbox = true;
+  try {
+    updateOmniGatewayDisplay(currentActiveGatewayPhone);
+    fetchOmniResolvedStatuses();
+    startWatzapPolling();
+    const allChats = getOmniPicChats();
+
+    // Auto-sinkronisasi awal dari WAHA VPS jika data lokal masih kosong
+    if (!window._hasAutoSyncedWaha && allChats.length === 0) {
+      window._hasAutoSyncedWaha = true;
+      setTimeout(function() {
+        syncOmniChatsFromWhatsApp(false);
+      }, 50);
+    }
+
+    updateOmniFolderBadgesAndBranches(allChats, true);
+    const query = getSanitizedOmniSearchQuery();
+    const filtered = getFilteredOmniChats(allChats, query);
+    renderOmniChatListDom(filtered, query);
+
+    if (filtered.length === 0) {
       const chatView = document.getElementById('omniChatViewContainer');
       const detailsView = document.getElementById('omniDetailsPanelContainer');
-      if (chatView) chatView.innerHTML = renderOmniEmptyState();
-      if (detailsView) detailsView.innerHTML = '';
+      if (chatView && !selectedOmniPicKey) {
+        chatView.innerHTML = renderOmniEmptyState();
+      }
+      if (detailsView && !selectedOmniPicKey) {
+        detailsView.innerHTML = '';
+      }
+      return;
     }
-  } else if (filtered.length > 0) {
-    selectOmniPic(filtered[0].key);
-  }
+
+    if (selectedOmniPicKey) {
+      const isSelectedInFiltered = filtered.some(function(p) {
+        return p.key === selectedOmniPicKey || normalizeWhatsAppPhone(p.picWA) === selectedOmniPicKey || (p.key && p.key.endsWith(selectedOmniPicKey.slice(-9)));
+      });
+      if (isSelectedInFiltered) {
+        const currentPic = filtered.find(function(p) {
+          return p.key === selectedOmniPicKey || normalizeWhatsAppPhone(p.picWA) === selectedOmniPicKey || (p.key && p.key.endsWith(selectedOmniPicKey.slice(-9)));
+        });
+        renderOmniActiveChat(currentPic);
+        renderOmniKeepPanel(currentPic);
+      } else if (filtered.length > 0 && !query) {
+        selectOmniPic(filtered[0].key);
+      } else if (!query) {
+        selectedOmniPicKey = null;
+        const chatView = document.getElementById('omniChatViewContainer');
+        const detailsView = document.getElementById('omniDetailsPanelContainer');
+        if (chatView) chatView.innerHTML = renderOmniEmptyState();
+        if (detailsView) detailsView.innerHTML = '';
+      }
+    } else if (filtered.length > 0 && !query) {
+      selectOmniPic(filtered[0].key);
+    }
   } finally {
     isRenderingOmniInbox = false;
   }
