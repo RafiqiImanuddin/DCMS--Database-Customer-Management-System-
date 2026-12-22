@@ -19851,7 +19851,8 @@ function switchKeepView(mode) {
     const sInput = document.getElementById('dashAdminSearchInput');
     if (sInput) {
       sInput.value = '';
-      sInput.setAttribute('autocomplete', 'new-password');
+      sInput.setAttribute('autocomplete', 'off');
+      sInput.setAttribute('aria-autocomplete', 'none');
     }
     renderKeepAdminDashboard();
   } else {

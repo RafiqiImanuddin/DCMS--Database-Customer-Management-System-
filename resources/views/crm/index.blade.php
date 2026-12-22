@@ -104,9 +104,9 @@
 
 <!-- Filter Bar -->
 <div class="dcms-card mb-5 p-4">
-    <form method="GET" action="{{ route('crm.index') }}" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-12 items-center">
+    <form method="GET" action="{{ route('crm.index') }}" autocomplete="off" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-12 items-center">
         <div class="sm:col-span-2 lg:col-span-4">
-            <input type="search" name="search" value="{{ request('search') }}" placeholder="Cari nama, no WA, pengirim, produk, feedback..." class="dcms-input py-2.5 text-xs">
+            <input type="search" name="search" value="{{ request('search') }}" autocomplete="off" aria-autocomplete="none" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Cari nama, no WA, pengirim, produk, feedback..." class="dcms-input py-2.5 text-xs">
         </div>
 
         <div class="lg:col-span-2">

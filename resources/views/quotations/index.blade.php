@@ -96,7 +96,7 @@
                         <input type="text" 
                                name="search" 
                                value="{{ $search }}" 
-                               autocomplete="new-password" 
+                               autocomplete="off" aria-autocomplete="none" data-1p-ignore="true" data-bwignore="true" 
                                autocorrect="off" 
                                autocapitalize="off" 
                                spellcheck="false" 

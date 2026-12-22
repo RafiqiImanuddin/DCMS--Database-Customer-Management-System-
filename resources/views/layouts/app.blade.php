@@ -388,15 +388,23 @@
                     return;
                 }
 
-                // Pasang atribut keras anti-autofill
-                if (inp.getAttribute('autocomplete') !== 'new-password') {
-                    inp.setAttribute('autocomplete', 'new-password');
+                // Pasang atribut anti-autofill tanpa memicu Password Manager Chrome (hindari 'new-password')
+                if (inp.getAttribute('autocomplete') !== 'off') {
+                    inp.setAttribute('autocomplete', 'off');
                 }
+                inp.setAttribute('aria-autocomplete', 'none');
                 inp.setAttribute('autocorrect', 'off');
                 inp.setAttribute('autocapitalize', 'off');
                 inp.setAttribute('spellcheck', 'false');
                 inp.setAttribute('data-lpignore', 'true');
+                inp.setAttribute('data-1p-ignore', 'true');
+                inp.setAttribute('data-bwignore', 'true');
                 inp.setAttribute('data-form-type', 'other');
+
+                const parentForm = inp.closest('form');
+                if (parentForm && !parentForm.querySelector('input[type="password"]')) {
+                    parentForm.setAttribute('autocomplete', 'off');
+                }
 
                 const val = (inp.value || '').trim();
                 // Deteksi jika terisi email akun atau password manager autofill

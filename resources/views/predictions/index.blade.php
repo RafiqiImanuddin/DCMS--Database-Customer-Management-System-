@@ -417,7 +417,7 @@
 <!-- FORM PENCARIAN & FILTER TERPADU                          -->
 <!-- ======================================================== -->
 <form method="GET" class="dcms-card mb-5 grid gap-2.5 p-4 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 {{ (!empty($isManagerScope) && isset($kodeSosmedOptions) && $kodeSosmedOptions->isNotEmpty()) ? 'xl:grid-cols-[minmax(160px,1.2fr)_130px_130px_130px_120px_120px_130px_100px_140px_auto_auto]' : 'xl:grid-cols-[minmax(180px,1.2fr)_140px_140px_140px_130px_130px_140px_110px_auto_auto]' }} items-center">
-    <input name="search" value="{{ request('search') }}" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="Cari pelanggan, HP, item, cabang" class="dcms-input py-2.5 text-xs">
+    <input name="search" value="{{ request('search') }}" autocomplete="off" aria-autocomplete="none" data-1p-ignore="true" data-bwignore="true" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="Cari pelanggan, HP, item, cabang" class="dcms-input py-2.5 text-xs">
     
     <!-- Filter Cabang -->
     <select name="cabang" class="dcms-input py-2.5 text-xs font-medium">

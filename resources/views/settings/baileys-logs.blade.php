@@ -237,6 +237,7 @@
                         </span>
                         <input type="search" 
                                id="logSearchInput" 
+                               autocomplete="off" aria-autocomplete="none" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
                                placeholder="Cari kata kunci log..." 
                                oninput="if(window.dcmsDebounce){dcmsDebounce('baileys-log-search', renderLogs, 120)}else{renderLogs()}"
                                class="dcms-input py-1.5 pl-8 pr-3 text-xs"
