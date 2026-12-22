@@ -50,7 +50,7 @@
                         <div class="ar-search-pill-row">
                             <input type="text" id="arInputSearch"
                                 name="ar_search_query_unique"
-                                autocomplete="new-password"
+                                autocomplete="off" aria-autocomplete="none"
                                 autocorrect="off"
                                 autocapitalize="off"
                                 spellcheck="false"

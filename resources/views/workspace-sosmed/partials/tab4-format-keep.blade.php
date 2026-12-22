@@ -193,13 +193,13 @@
             <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-12 items-center" id="keepFilterSection">
                 <!-- Search Input with Icon -->
                 <div class="sm:col-span-2 lg:col-span-4">
-                    <div class="relative">
+                    <form role="search" autocomplete="off" onsubmit="return false;" class="relative">
                         <svg class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>
-                        <input type="search" name="search_keep_filter_query" id="keepSearchInput" class="dcms-input pl-10 pr-9 py-2.5 text-xs" placeholder="Cari nama, nomor WA, atau barang..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" oninput="if(window.toggleKeepClearBtn){window.toggleKeepClearBtn();} if(window.debouncedApplyKeepFilters){window.debouncedApplyKeepFilters();}else{applyKeepFilters();}">
+                        <input type="search" name="search_keep_filter_query" id="keepSearchInput" class="dcms-input pl-10 pr-9 py-2.5 text-xs" placeholder="Cari nama, nomor WA, atau barang..." autocomplete="off" aria-autocomplete="none" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" oninput="if(window.toggleKeepClearBtn){window.toggleKeepClearBtn();} if(window.debouncedApplyKeepFilters){window.debouncedApplyKeepFilters();}else{applyKeepFilters();}">
                         <button type="button" id="btnClearKeepSearch" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 size-5 items-center justify-center rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer" onclick="if(window.clearKeepSearchInput){window.clearKeepSearchInput();}" title="Hapus pencarian">
                             <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                         </button>
-                    </div>
+                    </form>
                 </div>
 
                 <!-- Periode Dropdown -->
@@ -357,7 +357,7 @@
                             <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 pointer-events-none">
                                 <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
                             </span>
-                            <input type="search" id="dashAdminSearchInput" name="q_live_filter_term" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly');" oninput="if(window.dcmsDebounce){dcmsDebounce('dash-admin-search', renderKeepAdminDashboard, 130)}else{renderKeepAdminDashboard()}" placeholder="Cari admin sosmed / sender..." class="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-1.5 text-xs font-semibold text-slate-800 placeholder-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none transition">
+                            <input type="search" id="dashAdminSearchInput" name="q_live_filter_term" autocomplete="off" aria-autocomplete="none" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly');" oninput="if(window.dcmsDebounce){dcmsDebounce('dash-admin-search', renderKeepAdminDashboard, 130)}else{renderKeepAdminDashboard()}" placeholder="Cari admin sosmed / sender..." class="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-1.5 text-xs font-semibold text-slate-800 placeholder-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none transition">
                         </div>
 
                         <!-- Filter Periode -->

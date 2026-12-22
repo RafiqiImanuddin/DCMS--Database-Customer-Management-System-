@@ -12,7 +12,7 @@
                 </p>
                 <div class="form-group">
                     <label for="geminiApiKeyInput">Gemini API Key (Google AI Studio):</label>
-                    <input type="password" id="geminiApiKeyInput" placeholder="AQ.Ab8RN6Lvfri..." class="form-input">
+                    <input type="text" id="geminiApiKeyInput" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="AQ.Ab8RN6Lvfri..." class="form-input" style="-webkit-text-security: disc;">
                 </div>
                 <div class="form-group">
                     <label for="geminiModelSelect">Model Gemini:</label>
@@ -396,8 +396,8 @@
                 <div class="form-group" style="margin-bottom: 16px;">
                     <label style="display:block; margin-bottom: 6px; font-weight:600; font-size:0.88rem;">PIN / Password
                         Akses</label>
-                    <input type="password" id="loginPinInput" class="form-input" placeholder="Masukkan PIN akses..."
-                        style="width:100%; padding: 8px 12px; border-radius:8px; border:1.5px solid #cbd5e1; font-family:'Inter',sans-serif;"
+                    <input type="text" id="loginPinInput" autocomplete="off" data-lpignore="true" data-1p-ignore="true" class="form-input" placeholder="Masukkan PIN akses..."
+                        style="width:100%; padding: 8px 12px; border-radius:8px; border:1.5px solid #cbd5e1; font-family:'Inter',sans-serif; -webkit-text-security: disc;"
                         onkeyup="if(event.key==='Enter') executeWorkspaceLogin()">
                     <span style="font-size:0.75rem; color:#64748b; margin-top:4px; display:block;">Default PIN admin:
                         1234</span>

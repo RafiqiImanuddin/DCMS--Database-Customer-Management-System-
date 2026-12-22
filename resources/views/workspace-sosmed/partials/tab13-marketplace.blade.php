@@ -124,7 +124,7 @@
                 <div class="sm:col-span-2 lg:col-span-3">
                     <div class="relative">
                         <svg class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>
-                        <input type="search" id="mpSearchInput" class="dcms-input pl-10 pr-3 py-2.5 text-xs" placeholder="Cari customer, no. pesanan, barang..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" oninput="if(window.dcmsDebounce){dcmsDebounce('mp-search', applyMarketplaceFilters, 180)}else{applyMarketplaceFilters()}">
+                        <input type="search" id="mpSearchInput" class="dcms-input pl-10 pr-3 py-2.5 text-xs" placeholder="Cari customer, no. pesanan, barang..." autocomplete="off" aria-autocomplete="none" data-lpignore="true" data-1p-ignore="true" data-form-type="other" autocorrect="off" autocapitalize="off" spellcheck="false" readonly onfocus="this.removeAttribute('readonly')" oninput="if(window.dcmsDebounce){dcmsDebounce('mp-search', applyMarketplaceFilters, 180)}else{applyMarketplaceFilters()}">
                     </div>
                 </div>
 
