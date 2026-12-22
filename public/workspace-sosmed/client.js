@@ -16987,13 +16987,16 @@ function renderOmniActiveChat(pic) {
     ) : '';
 
     const mediaRawUrl = msg.mediaUrl || msg.image || '';
-    const isDoc = (msg.mediaType === 'document' || msg.messageType === 'document' || (mediaRawUrl && !mediaRawUrl.match(/\.(jpe?g|png|webp|gif)/i) && (msg.filename || mediaRawUrl.includes('.txt') || mediaRawUrl.includes('.pdf') || mediaRawUrl.includes('.doc') || mediaRawUrl.includes('.xls'))));
+    const isSticker = (msg.mediaType === 'sticker' || msg.messageType === 'sticker');
+    const isDoc = (!isSticker && (msg.mediaType === 'document' || msg.messageType === 'document' || (mediaRawUrl && !mediaRawUrl.match(/\.(jpe?g|png|webp|gif)/i) && (msg.filename || mediaRawUrl.includes('.txt') || mediaRawUrl.includes('.pdf') || mediaRawUrl.includes('.doc') || mediaRawUrl.includes('.xls')))));
     const hasImage = Boolean(mediaRawUrl && !isDoc);
     let mediaMarkup = '';
     if (hasImage) {
+      const safeMediaSrc = escapeHtml(mediaRawUrl);
+      const imgStyle = isSticker ? ' style="max-width:140px; max-height:140px; background:transparent; border:none;"' : '';
       mediaMarkup = (
-        '<div class="omni-bubble-media" onclick="openOmniImageModal(\'' + escapeHtml(mediaRawUrl) + '\')">' +
-          '<img src="' + escapeHtml(mediaRawUrl) + '" alt="WhatsApp Image" class="omni-chat-image" loading="lazy">' +
+        '<div class="omni-bubble-media" onclick="openOmniImageModal(\'' + safeMediaSrc + '\')">' +
+          '<img src="' + safeMediaSrc + '" alt="' + (isSticker ? 'Sticker' : 'WhatsApp Image') + '" class="omni-chat-image" loading="lazy"' + imgStyle + ' onerror="this.outerHTML=\'<div class=\\\'omni-bubble-media-placeholder\\\'><span>📷 Media tidak tersedia</span></div>\'">' +
         '</div>'
       );
     } else if (isDoc) {
@@ -17025,7 +17028,7 @@ function renderOmniActiveChat(pic) {
     const replyBtn = '<button type="button" class="omni-btn-bubble-reply" onclick="startOmniQuotedReply(\'' + safeMsgId + '\', \'' + safeText + '\', \'' + safeSender + '\')" title="Balas pesan ini"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg></button>';
 
     let cleanTextRender = displayText;
-    if (hasImage && (cleanTextRender === '[Foto/Gambar]' || cleanTextRender === '[Pesan Masuk]' || cleanTextRender === '[Image]')) {
+    if (hasImage && (cleanTextRender === '[Foto/Gambar]' || cleanTextRender === '[Pesan Masuk]' || cleanTextRender === '[Image]' || cleanTextRender === '[Sticker]' || cleanTextRender === '[image]' || cleanTextRender === '[sticker]')) {
       cleanTextRender = '';
     }
     const textHtml = cleanTextRender ? ('<div style="white-space:pre-wrap; word-break:break-word;' + (hasImage ? ' margin-top:6px;' : '') + '">' + formatOmniWhatsAppMessage(cleanTextRender) + '</div>') : '';
@@ -17393,13 +17396,18 @@ function appendOmniBubbleToStream(msg, senderDisplayName) {
   const isDoc = (msg.mediaType === 'document' || msg.messageType === 'document' || (mediaRawUrl && !mediaRawUrl.match(/\.(jpe?g|png|webp|gif)/i) && (msg.filename || mediaRawUrl.includes('.txt') || mediaRawUrl.includes('.pdf') || mediaRawUrl.includes('.doc') || mediaRawUrl.includes('.xls'))));
   const hasImage = Boolean(mediaRawUrl && !isDoc);
   let mediaMarkupStream = '';
-  if (hasImage) {
+  const isStickerStream = (msg.mediaType === 'sticker' || msg.messageType === 'sticker');
+  const isDocStream = (!isStickerStream && isDoc);
+  const hasImageStream = Boolean(mediaRawUrl && !isDocStream);
+  if (hasImageStream) {
+    const safeMediaSrc = escapeHtml(mediaRawUrl);
+    const imgStyle = isStickerStream ? ' style="max-width:140px; max-height:140px; background:transparent; border:none;"' : '';
     mediaMarkupStream = (
-      '<div class="omni-bubble-media" onclick="openOmniImageModal(\'' + escapeHtml(mediaRawUrl) + '\')">' +
-        '<img src="' + escapeHtml(mediaRawUrl) + '" alt="WhatsApp Image" class="omni-chat-image" loading="lazy">' +
+      '<div class="omni-bubble-media" onclick="openOmniImageModal(\'' + safeMediaSrc + '\')">' +
+        '<img src="' + safeMediaSrc + '" alt="' + (isStickerStream ? 'Sticker' : 'WhatsApp Image') + '" class="omni-chat-image" loading="lazy"' + imgStyle + ' onerror="this.outerHTML=\'<div class=\\\'omni-bubble-media-placeholder\\\'><span>📷 Media tidak tersedia</span></div>\'">' +
       '</div>'
     );
-  } else if (isDoc) {
+  } else if (isDocStream) {
     const docName = msg.filename || 'Dokumen WhatsApp';
     mediaMarkupStream = (
       '<div class="omni-bubble-document" style="display:flex; align-items:center; gap:8px; padding:7px 10px; background:rgba(0,0,0,0.05); border:1px solid rgba(0,0,0,0.06); border-radius:6px; margin:4px 0; max-width:260px;">' +
@@ -17428,17 +17436,17 @@ function appendOmniBubbleToStream(msg, senderDisplayName) {
   const replyBtn = '<button type="button" class="omni-btn-bubble-reply" onclick="startOmniQuotedReply(\'' + safeMsgId + '\', \'' + safeText + '\', \'' + safeSender + '\')" title="Balas pesan ini"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg></button>';
 
   let cleanTextRenderStream = displayText;
-  if (hasImage && (cleanTextRenderStream === '[Foto/Gambar]' || cleanTextRenderStream === '[Pesan Masuk]' || cleanTextRenderStream === '[Image]')) {
+  if (hasImageStream && (cleanTextRenderStream === '[Foto/Gambar]' || cleanTextRenderStream === '[Pesan Masuk]' || cleanTextRenderStream === '[Image]' || cleanTextRenderStream === '[Sticker]' || cleanTextRenderStream === '[image]' || cleanTextRenderStream === '[sticker]')) {
     cleanTextRenderStream = '';
   }
-  const textHtmlStream = cleanTextRenderStream ? ('<div style="white-space:pre-wrap; word-break:break-word;' + (hasImage ? ' margin-top:6px;' : '') + '">' + formatOmniWhatsAppMessage(cleanTextRenderStream) + '</div>') : '';
+  const textHtmlStream = cleanTextRenderStream ? ('<div style="white-space:pre-wrap; word-break:break-word;' + (hasImageStream ? ' margin-top:6px;' : '') + '">' + formatOmniWhatsAppMessage(cleanTextRenderStream) + '</div>') : '';
 
-  const senderHeaderStream = (!hasImage && !isOutgoing && currentPic && currentPic.cabang && currentPic.cabang !== '-')
-    ? ('<div class="omni-bubble-sender">' + escapeHtml(senderNameText) + '</div>')
+  const senderHeaderStream = (!hasImageStream && !isOutgoing && senderDisplayName)
+    ? ('<div class="omni-bubble-sender">' + escapeHtml(senderDisplayName) + '</div>')
     : '';
 
   row.innerHTML = replyBtn +
-    '<div class="omni-bubble ' + (isOutgoing ? 'omni-bubble-outgoing' : 'omni-bubble-incoming') + (hasImage ? ' has-media' : '') + '">' +
+    '<div class="omni-bubble ' + (isOutgoing ? 'omni-bubble-outgoing' : 'omni-bubble-incoming') + (hasImageStream ? ' has-media' : '') + '">' +
       senderHeaderStream +
       quotedBlock +
       mediaMarkupStream +
@@ -18008,10 +18016,12 @@ async function pollWatzapIncomingMessages() {
           existingMsg.messageId = msg.messageId;
           existingMsg.id = msg.messageId;
         }
-        // Jika sebelumnya belum ada mediaUrl dan sekarang ada, perbarui data media
-        if (!existingMsg.mediaUrl && incomingMediaUrl) {
+        // Jika sebelumnya belum ada mediaUrl (atau masih memakai URL WAHA lama) dan sekarang ada, perbarui data media
+        if ((!existingMsg.mediaUrl || String(existingMsg.mediaUrl).includes('/api/watzap-media')) && incomingMediaUrl) {
           existingMsg.mediaUrl = incomingMediaUrl;
-          existingMsg.messageType = 'image';
+          existingMsg.mediaType = msg.media_type || msg.mediaType || existingMsg.mediaType || null;
+          existingMsg.messageType = msg.messageType || msg.media_type || 'image';
+          if (msg.filename) existingMsg.filename = msg.filename;
           hasNew = true;
         }
       } else {

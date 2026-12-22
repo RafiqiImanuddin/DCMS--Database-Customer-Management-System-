@@ -1668,7 +1668,7 @@ class WorkspaceSosmedController extends Controller
                         $mediaUrl = route('broadcasts.media.show', [
                             'media' => $media->id,
                             'filename' => $mediaFilename,
-                        ], true);
+                        ], false);
                     }
                 } elseif (is_array($pMedia) && ! empty($pMedia['url'])) {
                     $mediaUrl = (string) $pMedia['url'];
