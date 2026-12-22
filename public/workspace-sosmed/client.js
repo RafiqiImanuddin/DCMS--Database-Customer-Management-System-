@@ -14247,6 +14247,65 @@ function startOmniQuotedReply(msgId, text, senderName) {
   }
 }
 
+function normalizeOmniReplyTo(msg) {
+  if (!msg || typeof msg !== 'object') return null;
+  const raw = msg.replyTo || msg.reply_to || (msg.raw && msg.raw.payload ? msg.raw.payload.replyTo : null) || null;
+  if (!raw || typeof raw !== 'object') return null;
+  const text = String(raw.text || raw.body || '').trim();
+  const id = String(raw.id || raw.stanzaId || '').trim();
+  if (!text && !id) return null;
+  return {
+    id: id,
+    senderName: String(raw.senderName || 'Balasan').trim() || 'Balasan',
+    text: text || '[Pesan yang dibalas]'
+  };
+}
+
+function resolveOmniReplyDisplay(replyToObj, poolMessages) {
+  if (!replyToObj) return null;
+  const out = Object.assign({}, replyToObj);
+  const isGeneric = !out.text || out.text === '[Pesan yang dibalas]' || out.text === '[Pesan]';
+  if (out.id && isGeneric && Array.isArray(poolMessages)) {
+    const found = poolMessages.find(function(m) {
+      return String(m.id || m.messageId || '') === String(out.id);
+    });
+    if (found) {
+      const fText = String(found.text || found.message || '').trim();
+      if (fText) out.text = fText;
+      if (!out.senderName || out.senderName === 'Balasan') {
+        out.senderName = (found.sender === 'ADMIN') ? 'Admin (Anda)' : (found.senderName || 'PIC');
+      }
+    }
+  }
+  return out;
+}
+
+function formatOmniQuotedPreviewText(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt) return '';
+  // Ringkas pesan otomatis Format Keep agar langsung terlihat Customer & Barang yang direply
+  if (/hallo\s+chat\s+ini\s+dibuat\s+secara\s+otomatis/i.test(txt) || (/barang\s*:/i.test(txt) && (/👤|nama\s+customer\s*:/i.test(txt)))) {
+    const custPerson = txt.match(/👤\s*([^\n\r]+)/);
+    const custLabel = txt.match(/nama\s+customer\s*:\s*([^\n\r]+)/i);
+    const barangMatch = txt.match(/barang\s*:\s*([^\n\r]+)/i);
+    const custPart = custPerson ? custPerson[1].trim() : (custLabel ? custLabel[1].trim() : '');
+    const barangPart = barangMatch ? barangMatch[1].trim() : '';
+    if (custPart && barangPart) return custPart + ' • ' + barangPart;
+    if (custPart) return custPart;
+    if (barangPart) return 'BARANG: ' + barangPart;
+  }
+  return txt;
+}
+
+function buildOmniQuotedBlockHtml(replyToObj, msgIdx) {
+  if (!replyToObj) return '';
+  const preview = formatOmniQuotedPreviewText(replyToObj.text || '');
+  return '<div class="omni-bubble-reply-block" onclick="handleOmniQuotedClick(' + msgIdx + ')" title="Klik untuk melompat ke pesan yang direply">' +
+    '<div class="omni-reply-block-sender">' + escapeHtml(replyToObj.senderName || 'Balasan') + '</div>' +
+    '<div class="omni-reply-block-text">' + escapeHtml(preview) + '</div>' +
+  '</div>';
+}
+
 function cancelOmniQuotedReply() {
   activeQuotedMsg = null;
   const bar = document.getElementById('omniQuotedReplyBar');
@@ -14261,9 +14320,12 @@ function findTargetQuotedRow(replyTo) {
   const allRows = Array.from(stream.querySelectorAll('.omni-msg-row'));
   if (allRows.length === 0) return null;
 
-  // 1. Jika ada ID spesifik pesan
+  // 1. Jika ada ID spesifik pesan (aman untuk karakter khusus pada stanzaId)
   if (replyTo.id) {
-    const byId = document.getElementById('omniMsg_' + replyTo.id) || stream.querySelector('[data-msg-id="' + replyTo.id + '"]');
+    const qId = String(replyTo.id);
+    const byId = document.getElementById('omniMsg_' + qId) || allRows.find(function(r) {
+      return r.getAttribute('data-msg-id') === qId;
+    });
     if (byId) return byId;
   }
 
@@ -14376,9 +14438,17 @@ function findTargetQuotedRow(replyTo) {
 function handleOmniQuotedClick(idx) {
   const msgs = window.currentOmniChatMessages || [];
   const msg = msgs[idx];
-  if (!msg || !msg.replyTo) return;
+  if (!msg) return;
+  const replyObj = normalizeOmniReplyTo(msg);
+  if (!replyObj) return;
 
-  const targetEl = findTargetQuotedRow(msg.replyTo);
+  let targetEl = findTargetQuotedRow(replyObj);
+  if (!targetEl && selectedOmniPicKey && !(window.omniLoadedFullHistoryMap && window.omniLoadedFullHistoryMap[selectedOmniPicKey])) {
+    if (typeof loadOmniFullChatHistory === 'function') {
+      loadOmniFullChatHistory(selectedOmniPicKey);
+      targetEl = findTargetQuotedRow(replyObj);
+    }
+  }
   if (targetEl) {
     targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     targetEl.classList.remove('omni-msg-focused');
@@ -17111,7 +17181,7 @@ function renderOmniActiveChat(pic) {
       '</span>'
     ) : '';
 
-    let replyToObj = msg.replyTo || null;
+    let replyToObj = resolveOmniReplyDisplay(normalizeOmniReplyTo(msg), dedupedMessages);
     let displayText = msg.text || '';
     if (displayText.startsWith('>')) {
       const parsed = parseQuotedFromText(displayText);
@@ -17126,12 +17196,7 @@ function renderOmniActiveChat(pic) {
     const msgId = String(msg.id || msg.messageId || ('msg_' + (msg.timestamp || Math.random().toString(36).slice(2))));
     const safeMsgId = escapeHtml(msgId).replace(/'/g, "\\'");
 
-    const quotedBlock = replyToObj ? (
-      '<div class="omni-bubble-reply-block" onclick="handleOmniQuotedClick(' + targetIdx + ')" title="Klik untuk melompat ke pesan yang direply">' +
-        '<div class="omni-reply-block-sender">' + escapeHtml(replyToObj.senderName || 'Balasan') + '</div>' +
-        '<div class="omni-reply-block-text">' + escapeHtml(replyToObj.text || '') + '</div>' +
-      '</div>'
-    ) : '';
+    const quotedBlock = buildOmniQuotedBlockHtml(replyToObj, targetIdx);
 
     const mediaRawUrl = msg.mediaUrl || msg.image || '';
     const isSticker = (msg.mediaType === 'sticker' || msg.messageType === 'sticker');
@@ -17480,7 +17545,7 @@ function appendOmniBubbleToStream(msg, senderDisplayName) {
     return;
   }
 
-  let replyToObj = msg.replyTo || null;
+  let replyToObj = resolveOmniReplyDisplay(normalizeOmniReplyTo(msg), window.currentOmniChatMessages);
   let displayText = msg.text || msg.message || '';
   if (displayText.startsWith('>')) {
     const parsed = parseQuotedFromText(displayText);
@@ -17532,12 +17597,7 @@ function appendOmniBubbleToStream(msg, senderDisplayName) {
   const streamIdx = window.currentOmniChatMessages.length;
   window.currentOmniChatMessages.push(msg);
 
-  const quotedBlock = replyToObj ? (
-    '<div class="omni-bubble-reply-block" onclick="handleOmniQuotedClick(' + streamIdx + ')" title="Klik untuk melompat ke pesan yang direply">' +
-      '<div class="omni-reply-block-sender">' + escapeHtml(replyToObj.senderName || 'Balasan') + '</div>' +
-      '<div class="omni-reply-block-text">' + escapeHtml(replyToObj.text || '') + '</div>' +
-    '</div>'
-  ) : '';
+  const quotedBlock = buildOmniQuotedBlockHtml(replyToObj, streamIdx);
 
   const mediaRawUrl = msg.mediaUrl || msg.image || '';
   const isDoc = (msg.mediaType === 'document' || msg.messageType === 'document' || (mediaRawUrl && !mediaRawUrl.match(/\.(jpe?g|png|webp|gif)/i) && (msg.filename || mediaRawUrl.includes('.txt') || mediaRawUrl.includes('.pdf') || mediaRawUrl.includes('.doc') || mediaRawUrl.includes('.xls'))));
@@ -18163,6 +18223,17 @@ async function pollWatzapIncomingMessages() {
           existingMsg.messageId = msg.messageId;
           existingMsg.id = msg.messageId;
         }
+        // Jika sebelumnya belum ada replyTo namun payload server membawa reply_to, lengkapi ke cache
+        const incomingReplyTo = normalizeOmniReplyTo(msg);
+        if (!existingMsg.replyTo && incomingReplyTo) {
+          existingMsg.replyTo = incomingReplyTo;
+          hasNew = true;
+          if (!isInitialLoad && (selectedOmniPicKey === picKey || normalizeWhatsAppPhone(selectedOmniPicKey) === cleanPhone)) {
+            const curAll = getOmniPicChats();
+            const curPicObj = curAll.find(function(p) { return p.key === selectedOmniPicKey || normalizeWhatsAppPhone(p.picWA) === cleanPhone; });
+            if (curPicObj) renderOmniActiveChat(curPicObj);
+          }
+        }
         // Jika sebelumnya belum ada mediaUrl (atau masih memakai URL WAHA lama) dan sekarang ada, perbarui data media
         if ((!existingMsg.mediaUrl || String(existingMsg.mediaUrl).includes('/api/watzap-media')) && incomingMediaUrl) {
           existingMsg.mediaUrl = incomingMediaUrl;
@@ -18172,7 +18243,7 @@ async function pollWatzapIncomingMessages() {
           hasNew = true;
         }
       } else {
-        let replyToObj = msg.replyTo || null;
+        let replyToObj = normalizeOmniReplyTo(msg);
         let cleanMsgText = text;
         if (!replyToObj && cleanMsgText.startsWith('>')) {
           const parsed = parseQuotedFromText(cleanMsgText);

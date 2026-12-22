@@ -785,12 +785,9 @@ async function startBaileysSocket(ctx) {
   // sedangkan event Grup (Format Keep & reaksi jempol) hanya diproses sesi utama agar tidak duplikat.
   const canProcessKeepGroup = ENABLE_KEEP_LISTENER && ctx.key === SESSION_KEY;
 
-  // Ekstraksi konten DM personal yang valid — abaikan paket protokol/sinkronisasi enkripsi WhatsApp (senderKeyDistributionMessage, protocolMessage, dll)
-  const extractPersonalDmContent = (msg) => {
-    if (!msg || !msg.message || msg.messageStubType) return null;
-
-    let inner = msg.message;
-    for (let depth = 0; depth < 3; depth++) {
+  const unwrapMessageContent = (rawMessage) => {
+    let inner = rawMessage;
+    for (let depth = 0; depth < 4 && inner && typeof inner === 'object'; depth++) {
       if (inner.ephemeralMessage?.message) {
         inner = inner.ephemeralMessage.message;
       } else if (inner.viewOnceMessage?.message) {
@@ -805,6 +802,64 @@ async function startBaileysSocket(ctx) {
         break;
       }
     }
+    return inner;
+  };
+
+  const extractQuotedReplyMetadata = (contextInfo, myJid, contactLabel, fallbackFromMe) => {
+    if (!contextInfo || typeof contextInfo !== 'object') return null;
+    const stanzaId = String(contextInfo.stanzaId || '').trim();
+    const quotedRaw = contextInfo.quotedMessage ? unwrapMessageContent(contextInfo.quotedMessage) : null;
+    if (!stanzaId && !quotedRaw) return null;
+
+    let quotedBody = '';
+    if (quotedRaw) {
+      quotedBody = (
+        quotedRaw.conversation ||
+        quotedRaw.extendedTextMessage?.text ||
+        quotedRaw.imageMessage?.caption ||
+        quotedRaw.videoMessage?.caption ||
+        quotedRaw.documentMessage?.caption ||
+        quotedRaw.buttonsMessage?.contentText ||
+        quotedRaw.templateMessage?.hydratedTemplate?.hydratedContentText ||
+        quotedRaw.listMessage?.description ||
+        ''
+      ).trim();
+
+      if (!quotedBody) {
+        if (quotedRaw.imageMessage) quotedBody = '[Foto/Gambar]';
+        else if (quotedRaw.stickerMessage) quotedBody = '[Sticker]';
+        else if (quotedRaw.documentMessage) {
+          const fname = quotedRaw.documentMessage.fileName || quotedRaw.documentMessage.title || '';
+          quotedBody = fname ? `[Dokumen: ${fname}]` : '[Dokumen]';
+        } else if (quotedRaw.videoMessage) quotedBody = '[Video]';
+        else if (quotedRaw.audioMessage) quotedBody = quotedRaw.audioMessage.ptt ? '[Voice Note]' : '[Audio]';
+        else if (quotedRaw.locationMessage || quotedRaw.liveLocationMessage) quotedBody = '[Lokasi]';
+        else if (quotedRaw.contactMessage || quotedRaw.contactsArrayMessage) quotedBody = '[Kontak]';
+      }
+    }
+
+    if (!quotedBody && !stanzaId) return null;
+
+    const myDigits = String(myJid || '').replace(/:.*@.*/, '').replace(/@.*/, '').replace(/\D/g, '');
+    const participantDigits = String(contextInfo.participant || '').replace(/:.*@.*/, '').replace(/@.*/, '').replace(/\D/g, '');
+    let quotedSenderName = fallbackFromMe ? (contactLabel || 'PIC') : 'Admin';
+    if (participantDigits) {
+      quotedSenderName = (myDigits && participantDigits === myDigits) ? 'Admin' : (contactLabel || 'PIC');
+    }
+
+    return {
+      id: stanzaId,
+      text: quotedBody || '[Pesan yang dibalas]',
+      body: quotedBody || '[Pesan yang dibalas]',
+      senderName: quotedSenderName
+    };
+  };
+
+  // Ekstraksi konten DM personal yang valid — abaikan paket protokol/sinkronisasi enkripsi WhatsApp (senderKeyDistributionMessage, protocolMessage, dll)
+  const extractPersonalDmContent = (msg) => {
+    if (!msg || !msg.message || msg.messageStubType) return null;
+
+    const inner = unwrapMessageContent(msg.message);
 
     if (
       inner.protocolMessage ||
@@ -864,7 +919,15 @@ async function startBaileysSocket(ctx) {
     const contextInfo = inner.extendedTextMessage?.contextInfo ||
       inner.imageMessage?.contextInfo ||
       inner.videoMessage?.contextInfo ||
-      inner.documentMessage?.contextInfo;
+      inner.documentMessage?.contextInfo ||
+      inner.stickerMessage?.contextInfo ||
+      inner.audioMessage?.contextInfo ||
+      inner.buttonsResponseMessage?.contextInfo ||
+      inner.listResponseMessage?.contextInfo ||
+      inner.templateButtonReplyMessage?.contextInfo ||
+      inner.locationMessage?.contextInfo ||
+      inner.contactMessage?.contextInfo ||
+      msg.message?.messageContextInfo;
 
     return {
       text: text || fallbackTag,
@@ -930,27 +993,16 @@ async function startBaileysSocket(ctx) {
 
         const senderName = isFromMe ? 'Admin' : (msg.pushName || ('Staf ' + contactPhone));
         const messageId = msg.key.id;
-
-        // Ekstraksi Quoted Reply
-        let replyTo = null;
-        const contextInfo = dmContent.contextInfo;
-
-        if (contextInfo && contextInfo.quotedMessage) {
-          const quotedBody = contextInfo.quotedMessage.conversation ||
-            contextInfo.quotedMessage.extendedTextMessage?.text ||
-            contextInfo.quotedMessage.imageMessage?.caption || '';
-          if (quotedBody) {
-            replyTo = {
-              id: contextInfo.stanzaId || '',
-              text: quotedBody,
-              body: quotedBody,
-              senderName: isFromMe ? 'PIC' : 'Admin'
-            };
-          }
-        }
-
         const myJid = sock.user?.id ? sock.user.id.replace(/:.*@/, '@') : '6285111426699@s.whatsapp.net';
         const contactJid = resolvedPhone ? (resolvedPhone + '@s.whatsapp.net') : remoteJid;
+
+        // Ekstraksi Quoted Reply (mendukung teks, media tanpa caption, stiker, ephemeral, & stanzaId)
+        const replyTo = extractQuotedReplyMetadata(
+          dmContent.contextInfo,
+          myJid,
+          msg.pushName || ('Staf ' + contactPhone),
+          isFromMe
+        );
 
         logger.info(`[Inbox DM ${isFromMe ? 'Keluar (HP/Web/DCMS)' : 'Masuk'}] ${isFromMe ? 'Ke' : 'Dari'} ${senderName} (${contactPhone}): ${(text || '[' + (mediaType || 'Pesan') + ']').substring(0, 50)}`);
 

@@ -1732,12 +1732,14 @@ class WorkspaceSosmedController extends Controller
             // Quoted Reply Extraction
             $replyTo = null;
             if (! empty($p['replyTo']) && is_array($p['replyTo'])) {
-                $quotedText = trim((string) ($p['replyTo']['body'] ?? ''));
-                if ($quotedText !== '') {
+                $quotedText = trim((string) ($p['replyTo']['body'] ?? $p['replyTo']['text'] ?? ''));
+                $quotedId = trim((string) ($p['replyTo']['id'] ?? ''));
+                $quotedSender = trim((string) ($p['replyTo']['senderName'] ?? ''));
+                if ($quotedText !== '' || $quotedId !== '') {
                     $replyTo = [
-                        'senderName' => $isFromMe ? 'PIC' : 'Admin',
-                        'text' => $quotedText,
-                        'id' => (string) ($p['replyTo']['id'] ?? ''),
+                        'senderName' => $quotedSender !== '' ? $quotedSender : ($isFromMe ? 'PIC' : 'Admin'),
+                        'text' => $quotedText !== '' ? $quotedText : '[Pesan yang dibalas]',
+                        'id' => $quotedId,
                     ];
                 }
             }
