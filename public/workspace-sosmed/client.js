@@ -5057,6 +5057,7 @@ function renderTab14ClosingRateDashboard() {
   const topWinBranch = scopedBranch || ([...branches].sort((a, b) => (b.win - a.win) || (b.closingRateNum - a.closingRateNum))[0] || null);
   const topPic = picList.find(p => !p.isUnassigned) || picList[0] || null;
 
+  const setTxt14 = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
   setTxt14('tab14TopBranchName', topRateBranch ? topRateBranch.name : '-');
   setTxt14('tab14TopBranchMeta', topRateBranch ? `Closing Rate: ${topRateBranch.closingRateStr}% (${topRateBranch.win}/${topRateBranch.total} Deal)` : 'Belum ada data');
 
