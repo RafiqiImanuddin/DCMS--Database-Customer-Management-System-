@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\BroadcastReport;
 use App\Models\BroadcastTemplate;
 use App\Models\CrossSelling;
 use App\Models\RepeatOrderPrediction;
@@ -214,15 +215,13 @@ class RepeatOrderPredictionController extends Controller
         }
 
         $predictionsQuery = $query->with('crossSellingImport');
+        $predictions = $predictionsQuery->orderByRaw($orderClause)->orderByDesc('transaction_count')->paginate($perPage)->withQueryString();
         if ($hasBroadcastReportsTable) {
-            $predictionsQuery
-                ->withCount('sentBroadcastReports')
-                ->withMax('sentBroadcastReports', 'sent_at')
-                ->withMax('sentBroadcastReports', 'created_at');
+            $this->attachBroadcastStats($predictions->getCollection());
         }
 
         return view('predictions.index', [
-            'predictions' => $predictionsQuery->orderByRaw($orderClause)->orderByDesc('transaction_count')->paginate($perPage)->withQueryString(),
+            'predictions' => $predictions,
             'periods' => $periods,
             'branches' => $branches,
             'selectedCabang' => $selectedCabang,
@@ -298,9 +297,7 @@ class RepeatOrderPredictionController extends Controller
             : 'CASE WHEN predicted_repeat_date IS NULL THEN 1 ELSE 0 END, predicted_repeat_date ASC';
 
         $exportQuery = $query->with('crossSellingImport');
-        if (Schema::hasTable('broadcast_reports')) {
-            $exportQuery->withCount('sentBroadcastReports');
-        }
+        $hasBroadcastReports = Schema::hasTable('broadcast_reports');
         $exportQuery->orderByRaw($orderClause)->orderByDesc('transaction_count')->skip($offset)->take($perBatch);
 
         $selectedCabang = $request->string('cabang')->trim()->toString();
@@ -333,31 +330,36 @@ class RepeatOrderPredictionController extends Controller
             'Status Broadcast',
         ];
 
-        $rowsGenerator = function () use ($exportQuery) {
-            foreach ($exportQuery->cursor() as $row) {
-                $dispatch = $row->crossSellingImport?->created_at ?? $row->created_at;
-                $sourceFile = $row->crossSellingImport?->original_name ?? ($row->cross_selling_import_id ? 'Batch #' . $row->cross_selling_import_id : '-');
-                $sentCount = (int) ($row->sent_broadcast_reports_count ?? 0);
+        $rowsGenerator = function () use ($exportQuery, $hasBroadcastReports) {
+            foreach ($exportQuery->cursor()->chunk(200) as $chunk) {
+                if ($hasBroadcastReports) {
+                    $this->attachBroadcastStats($chunk->collect());
+                }
+                foreach ($chunk as $row) {
+                    $dispatch = $row->crossSellingImport?->created_at ?? $row->created_at;
+                    $sourceFile = $row->crossSellingImport?->original_name ?? ($row->cross_selling_import_id ? 'Batch #' . $row->cross_selling_import_id : '-');
+                    $sentCount = (int) ($row->sent_broadcast_reports_count ?? 0);
 
-                yield [
-                    $row->customer_vendor_code,
-                    $row->customer_vendor_name,
-                    $row->no_hp_customer,
-                    $row->cabang ?? '-',
-                    $row->item_code,
-                    $row->category,
-                    $row->dscription,
-                    ucfirst($row->classification ?? '-'),
-                    $row->confidence ?? 0,
-                    $row->average_gap_days ?? $row->interval_days ?? 0,
-                    $row->transaction_count ?? 0,
-                    $row->total_value ?? $row->total_nominal ?? 0,
-                    $row->predicted_repeat_date?->format('d-m-Y') ?? '-',
-                    $row->period_label ?? '-',
-                    $dispatch?->format('d-m-Y H:i') ?? '-',
-                    $sourceFile,
-                    $sentCount > 0 ? "Sudah Broadcast ({$sentCount}x)" : 'Belum Broadcast',
-                ];
+                    yield [
+                        $row->customer_vendor_code,
+                        $row->customer_vendor_name,
+                        $row->no_hp_customer,
+                        $row->cabang ?? '-',
+                        $row->item_code,
+                        $row->category,
+                        $row->dscription,
+                        ucfirst($row->classification ?? '-'),
+                        $row->confidence ?? 0,
+                        $row->average_gap_days ?? $row->interval_days ?? 0,
+                        $row->transaction_count ?? 0,
+                        $row->total_value ?? $row->total_nominal ?? 0,
+                        $row->predicted_repeat_date?->format('d-m-Y') ?? '-',
+                        $row->period_label ?? '-',
+                        $dispatch?->format('d-m-Y H:i') ?? '-',
+                        $sourceFile,
+                        $sentCount > 0 ? "Sudah Broadcast ({$sentCount}x)" : 'Belum Broadcast',
+                    ];
+                }
             }
         };
 
@@ -500,14 +502,151 @@ class RepeatOrderPredictionController extends Controller
 
         $selectedBroadcastStatus = $request->string('broadcast_status')->trim()->toString();
         if ($selectedBroadcastStatus !== '' && Schema::hasTable('broadcast_reports')) {
+            $existsFn = function ($sub): void {
+                $sub->selectRaw('1')
+                    ->from('broadcast_reports')
+                    ->where('broadcast_reports.status', 'sent')
+                    ->where(function ($match): void {
+                        $match->whereColumn('broadcast_reports.repeat_order_prediction_id', 'repeat_order_predictions.id')
+                            ->orWhere(function ($byCode): void {
+                                $byCode->whereNotNull('broadcast_reports.customer_vendor_code')
+                                    ->where('broadcast_reports.customer_vendor_code', '<>', '')
+                                    ->whereColumn('broadcast_reports.customer_vendor_code', 'repeat_order_predictions.customer_vendor_code');
+                            })
+                            ->orWhere(function ($byPhone): void {
+                                $byPhone->whereNotNull('broadcast_reports.phone_number')
+                                    ->where('broadcast_reports.phone_number', '<>', '')
+                                    ->whereColumn('broadcast_reports.phone_number', 'repeat_order_predictions.no_hp_customer');
+                            });
+                    });
+            };
+
             if ($selectedBroadcastStatus === 'never') {
-                $query->whereDoesntHave('sentBroadcastReports');
+                $query->whereNotExists($existsFn);
             } elseif ($selectedBroadcastStatus === 'sent') {
-                $query->whereHas('sentBroadcastReports');
+                $query->whereExists($existsFn);
             }
         }
 
         return $query;
+    }
+
+    /**
+     * Pasangkan jumlah & tanggal broadcast sukses ('sent') ke koleksi prediction berdasarkan ID, kode pelanggan, atau nomor HP.
+     */
+    private function attachBroadcastStats(\Illuminate\Support\Collection $predictions): void
+    {
+        if ($predictions->isEmpty()) {
+            return;
+        }
+
+        $normPhone = static function (?string $raw): string {
+            $digits = preg_replace('/\D/', '', (string) $raw) ?? '';
+            if ($digits === '') {
+                return '';
+            }
+            if (str_starts_with($digits, '08')) {
+                return '628'.substr($digits, 2);
+            }
+            if (str_starts_with($digits, '8')) {
+                return '62'.$digits;
+            }
+
+            return $digits;
+        };
+
+        $predIds = $predictions->pluck('id')->filter()->values()->all();
+        $vendorCodes = $predictions->pluck('customer_vendor_code')
+            ->map(fn ($v) => trim((string) $v))
+            ->filter(fn (string $v) => $v !== '')
+            ->unique()
+            ->values()
+            ->all();
+
+        $phoneVariants = [];
+        foreach ($predictions as $p) {
+            $rawP = trim((string) ($p->no_hp_customer ?? ''));
+            if ($rawP !== '') {
+                $phoneVariants[$rawP] = true;
+            }
+            $norm = $normPhone($rawP);
+            if ($norm !== '') {
+                $phoneVariants[$norm] = true;
+                if (str_starts_with($norm, '628')) {
+                    $phoneVariants['08'.substr($norm, 3)] = true;
+                }
+            }
+        }
+        $phoneList = array_keys($phoneVariants);
+
+        $reports = BroadcastReport::query()
+            ->where('status', 'sent')
+            ->where(function ($q) use ($predIds, $vendorCodes, $phoneList): void {
+                $hasClause = false;
+                if (! empty($predIds)) {
+                    $q->whereIn('repeat_order_prediction_id', $predIds);
+                    $hasClause = true;
+                }
+                if (! empty($vendorCodes)) {
+                    $method = $hasClause ? 'orWhereIn' : 'whereIn';
+                    $q->{$method}('customer_vendor_code', $vendorCodes);
+                    $hasClause = true;
+                }
+                if (! empty($phoneList)) {
+                    $method = $hasClause ? 'orWhereIn' : 'whereIn';
+                    $q->{$method}('phone_number', $phoneList);
+                }
+            })
+            ->get(['id', 'repeat_order_prediction_id', 'customer_vendor_code', 'phone_number', 'sent_at', 'created_at']);
+
+        $byPredId = [];
+        $byCode = [];
+        $byPhone = [];
+
+        foreach ($reports as $rep) {
+            if (! empty($rep->repeat_order_prediction_id)) {
+                $byPredId[(int) $rep->repeat_order_prediction_id][$rep->id] = $rep;
+            }
+            $code = strtoupper(trim((string) ($rep->customer_vendor_code ?? '')));
+            if ($code !== '') {
+                $byCode[$code][$rep->id] = $rep;
+            }
+            $ph = $normPhone($rep->phone_number);
+            if ($ph !== '') {
+                $byPhone[$ph][$rep->id] = $rep;
+            }
+        }
+
+        foreach ($predictions as $prediction) {
+            $matched = [];
+            foreach ($byPredId[(int) $prediction->id] ?? [] as $rid => $rep) {
+                $matched[$rid] = $rep;
+            }
+            $code = strtoupper(trim((string) ($prediction->customer_vendor_code ?? '')));
+            if ($code !== '' && isset($byCode[$code])) {
+                foreach ($byCode[$code] as $rid => $rep) {
+                    $matched[$rid] = $rep;
+                }
+            }
+            $ph = $normPhone($prediction->no_hp_customer);
+            if ($ph !== '' && isset($byPhone[$ph])) {
+                foreach ($byPhone[$ph] as $rid => $rep) {
+                    $matched[$rid] = $rep;
+                }
+            }
+
+            $latestAt = null;
+            foreach ($matched as $rep) {
+                $dt = $rep->sent_at ?? $rep->created_at;
+                if ($dt && (! $latestAt || $dt->gt($latestAt))) {
+                    $latestAt = $dt;
+                }
+            }
+
+            $prediction->setAttribute('sent_broadcast_reports_count', count($matched));
+            $prediction->setAttribute('sent_broadcast_reports_max_sent_at', $latestAt);
+            $prediction->setAttribute('sent_broadcast_reports_max_created_at', $latestAt);
+        }
     }
 
     private function validWhatsAppCondition(): callable

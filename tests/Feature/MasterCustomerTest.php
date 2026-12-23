@@ -144,10 +144,31 @@ class MasterCustomerTest extends TestCase
             'sent_at' => now(),
         ]);
 
-        // Default: kedua pelanggan tetap tampil & yang sudah dibroadcast memiliki badge
+        // Broadcast historis pasca rebuild (repeat_order_prediction_id null, cocok via customer_vendor_code / phone)
+        $rebuiltCustomer = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'CUST-REBUILD-1',
+            'customer_vendor_name' => 'Pelanggan Pasca Rebuild',
+            'no_hp_customer' => '628333333333',
+            'item_code' => 'GAD.SAM.003',
+            'classification' => 'tinggi',
+        ]);
+
+        \App\Models\BroadcastReport::create([
+            'user_id' => $user->id,
+            'repeat_order_prediction_id' => null,
+            'customer_vendor_code' => 'CUST-REBUILD-1',
+            'phone_number' => '083333333333',
+            'channel' => 'whatsapp',
+            'message' => 'Promo Rebuild Test',
+            'status' => 'sent',
+            'sent_at' => now(),
+        ]);
+
+        // Default: semua pelanggan tetap tampil & yang sudah dibroadcast memiliki badge (termasuk pasca rebuild)
         $allResp = $this->followingRedirects()->actingAs($user)->get(route('predictions.index'));
         $allResp->assertOk();
         $allResp->assertSee('Pelanggan Sudah Broadcast');
+        $allResp->assertSee('Pelanggan Pasca Rebuild');
         $allResp->assertSee('Pelanggan Belum Broadcast');
         $allResp->assertSee('Sudah Broadcast 1x');
         $allResp->assertSee('Kirim Lagi');
@@ -156,12 +177,14 @@ class MasterCustomerTest extends TestCase
         $neverResp = $this->followingRedirects()->actingAs($user)->get(route('predictions.index', ['broadcast_status' => 'never']));
         $neverResp->assertOk();
         $neverResp->assertDontSee('Pelanggan Sudah Broadcast');
+        $neverResp->assertDontSee('Pelanggan Pasca Rebuild');
         $neverResp->assertSee('Pelanggan Belum Broadcast');
 
         // Filter Sudah Broadcast
         $sentResp = $this->followingRedirects()->actingAs($user)->get(route('predictions.index', ['broadcast_status' => 'sent']));
         $sentResp->assertOk();
         $sentResp->assertSee('Pelanggan Sudah Broadcast');
+        $sentResp->assertSee('Pelanggan Pasca Rebuild');
         $sentResp->assertDontSee('Pelanggan Belum Broadcast');
     }
 }
