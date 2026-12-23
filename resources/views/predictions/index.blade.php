@@ -416,7 +416,7 @@
 <!-- ======================================================== -->
 <!-- FORM PENCARIAN & FILTER TERPADU                          -->
 <!-- ======================================================== -->
-<form method="GET" class="dcms-card mb-5 grid gap-2.5 p-4 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 {{ (!empty($isManagerScope) && isset($kodeSosmedOptions) && $kodeSosmedOptions->isNotEmpty()) ? 'xl:grid-cols-[minmax(160px,1.2fr)_130px_130px_130px_120px_120px_130px_100px_140px_auto_auto]' : 'xl:grid-cols-[minmax(180px,1.2fr)_140px_140px_140px_130px_130px_140px_110px_auto_auto]' }} items-center">
+<form method="GET" class="dcms-card mb-5 grid gap-2.5 p-4 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 {{ (!empty($isManagerScope) && isset($kodeSosmedOptions) && $kodeSosmedOptions->isNotEmpty()) ? 'xl:grid-cols-[minmax(150px,1.2fr)_120px_115px_120px_115px_115px_115px_135px_95px_125px_auto_auto]' : 'xl:grid-cols-[minmax(170px,1.2fr)_130px_125px_130px_120px_120px_125px_145px_100px_auto_auto]' }} items-center">
     <input name="search" value="{{ request('search') }}" autocomplete="off" aria-autocomplete="none" data-1p-ignore="true" data-bwignore="true" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="Cari pelanggan, HP, item, cabang" class="dcms-input py-2.5 text-xs">
     
     <!-- Filter Cabang -->
@@ -477,6 +477,12 @@
         <option value="missing" @selected($selectedPhoneStatus === 'missing')>Tanpa nomor</option>
     </select>
 
+    <select name="broadcast_status" class="dcms-input py-2.5 text-xs font-medium">
+        <option value="">Semua Broadcast</option>
+        <option value="never" @selected(($selectedBroadcastStatus ?? '') === 'never')>🆕 Belum Broadcast</option>
+        <option value="sent" @selected(($selectedBroadcastStatus ?? '') === 'sent')>✅ Sudah Broadcast</option>
+    </select>
+
     <select name="per_page" class="dcms-input py-2.5 text-xs font-medium">
         <option value="20" @selected($perPage == 20)>20 baris</option>
         <option value="50" @selected($perPage == 50)>50 baris</option>
@@ -495,7 +501,7 @@
     @endif
 
     <button type="submit" class="dcms-primary-button px-4 py-2.5 text-xs font-bold whitespace-nowrap">Filter</button>
-    @if(request()->hasAny(['search', 'classification', 'period', 'category', 'brand', 'phone_status', 'cabang', 'per_page', 'kode_sosmed']))
+    @if(request()->hasAny(['search', 'classification', 'period', 'category', 'brand', 'phone_status', 'broadcast_status', 'cabang', 'per_page', 'kode_sosmed']))
         <a href="{{ route('predictions.index') }}" class="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-center text-xs font-semibold text-slate-600 hover:bg-slate-50 transition whitespace-nowrap">Reset</a>
     @endif
 </form>
@@ -573,6 +579,9 @@
                             $dispatchDate = $prediction->crossSellingImport?->created_at ?? $prediction->created_at;
                             $isToday = $dispatchDate?->isToday() ?? false;
                             $fileName = $prediction->crossSellingImport?->original_name ?? ($prediction->cross_selling_import_id ? 'Batch #' . $prediction->cross_selling_import_id : '-');
+                            $sentBroadcastCount = (int) ($prediction->sent_broadcast_reports_count ?? 0);
+                            $lastBroadcastRaw = $prediction->sent_broadcast_reports_max_sent_at ?: ($prediction->sent_broadcast_reports_max_created_at ?? null);
+                            $lastBroadcastAt = $lastBroadcastRaw ? \Illuminate\Support\Carbon::parse($lastBroadcastRaw) : null;
                         @endphp
                         <td class="px-5 py-4">
                             <input type="checkbox" name="prediction_ids[]" value="{{ $prediction->id }}" @disabled(auth()->check() && auth()->user()->isGuest()) class="prediction-checkbox size-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 disabled:opacity-30" aria-label="Pilih {{ $custName }}">
@@ -597,6 +606,11 @@
                                 @if(!empty($prediction->kode_sosmed_norm))
                                     <span class="inline-flex items-center rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-700 border border-indigo-200" title="Admin Sosmed">
                                         {{ $prediction->kode_sosmed_norm }}
+                                    </span>
+                                @endif
+                                @if($sentBroadcastCount > 0)
+                                    <span class="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200" title="Sudah pernah dibroadcast {{ $sentBroadcastCount }}x{{ $lastBroadcastAt ? ' (terakhir: ' . $lastBroadcastAt->format('d M Y H:i') . ')' : '' }}">
+                                        ✓ Sudah Broadcast {{ $sentBroadcastCount }}x{{ $lastBroadcastAt ? ' · ' . $lastBroadcastAt->format('d M') : '' }}
                                     </span>
                                 @endif
                             </div>
@@ -674,9 +688,9 @@
                         </td>
                         <td class="px-5 py-4 text-right whitespace-nowrap">
                             @if(!auth()->check() || !auth()->user()->isGuest())
-                            <button type="button" onclick="singleQuickBroadcast({{ $prediction->id }}, '{{ addslashes($custName) }}', '{{ addslashes($prediction->dscription ?: ($prediction->item_code ?: 'produk')) }}', '{{ $prediction->no_hp_customer }}')" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-emerald-700 shadow-sm hover:border-emerald-300 hover:bg-emerald-50 transition">
+                            <button type="button" onclick="singleQuickBroadcast({{ $prediction->id }}, '{{ addslashes($custName) }}', '{{ addslashes($prediction->dscription ?: ($prediction->item_code ?: 'produk')) }}', '{{ $prediction->no_hp_customer }}')" title="{{ $sentBroadcastCount > 0 ? 'Sudah pernah dibroadcast ' . $sentBroadcastCount . 'x. Klik untuk kirim ulang.' : 'Kirim broadcast ke pelanggan ini' }}" class="inline-flex items-center gap-1 rounded-lg border {{ $sentBroadcastCount > 0 ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100' : 'border-slate-200 bg-white text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50' }} px-2.5 py-1.5 text-xs font-bold shadow-sm transition">
                                 <svg class="size-3.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9 9 0 1 0-9-9c0 1.5.4 3 1.1 4.3L3 21l4.9-1.3A8.9 8.9 0 0 0 12 21z"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 10a4 4 0 0 0 5 5"/></svg>
-                                Broadcast
+                                {{ $sentBroadcastCount > 0 ? 'Kirim Lagi' : 'Broadcast' }}
                             </button>
                             @else
                             <span class="text-[11px] font-semibold text-slate-400">Hanya Lihat</span>

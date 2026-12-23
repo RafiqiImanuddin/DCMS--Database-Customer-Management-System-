@@ -112,4 +112,56 @@ class MasterCustomerTest extends TestCase
         $response->assertOk();
         $response->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     }
+
+    public function test_master_customer_retains_broadcasted_rows_with_badge_and_status_filter(): void
+    {
+        $user = User::factory()->superadmin()->create();
+
+        $alreadyBroadcast = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'CUST-BC-1',
+            'customer_vendor_name' => 'Pelanggan Sudah Broadcast',
+            'no_hp_customer' => '628111111111',
+            'item_code' => 'GAD.SAM.001',
+            'classification' => 'tinggi',
+        ]);
+
+        $neverBroadcast = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'CUST-NEW-1',
+            'customer_vendor_name' => 'Pelanggan Belum Broadcast',
+            'no_hp_customer' => '628222222222',
+            'item_code' => 'GAD.SAM.002',
+            'classification' => 'tinggi',
+        ]);
+
+        \App\Models\BroadcastReport::create([
+            'user_id' => $user->id,
+            'repeat_order_prediction_id' => $alreadyBroadcast->id,
+            'customer_vendor_code' => $alreadyBroadcast->customer_vendor_code,
+            'phone_number' => $alreadyBroadcast->no_hp_customer,
+            'channel' => 'whatsapp',
+            'message' => 'Promo Test',
+            'status' => 'sent',
+            'sent_at' => now(),
+        ]);
+
+        // Default: kedua pelanggan tetap tampil & yang sudah dibroadcast memiliki badge
+        $allResp = $this->followingRedirects()->actingAs($user)->get(route('predictions.index'));
+        $allResp->assertOk();
+        $allResp->assertSee('Pelanggan Sudah Broadcast');
+        $allResp->assertSee('Pelanggan Belum Broadcast');
+        $allResp->assertSee('Sudah Broadcast 1x');
+        $allResp->assertSee('Kirim Lagi');
+
+        // Filter Belum Broadcast
+        $neverResp = $this->followingRedirects()->actingAs($user)->get(route('predictions.index', ['broadcast_status' => 'never']));
+        $neverResp->assertOk();
+        $neverResp->assertDontSee('Pelanggan Sudah Broadcast');
+        $neverResp->assertSee('Pelanggan Belum Broadcast');
+
+        // Filter Sudah Broadcast
+        $sentResp = $this->followingRedirects()->actingAs($user)->get(route('predictions.index', ['broadcast_status' => 'sent']));
+        $sentResp->assertOk();
+        $sentResp->assertSee('Pelanggan Sudah Broadcast');
+        $sentResp->assertDontSee('Pelanggan Belum Broadcast');
+    }
 }

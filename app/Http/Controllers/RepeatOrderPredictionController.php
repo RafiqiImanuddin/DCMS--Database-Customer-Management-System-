@@ -207,8 +207,22 @@ class RepeatOrderPredictionController extends Controller
             ? 'predicted_repeat_date ASC NULLS LAST'
             : 'CASE WHEN predicted_repeat_date IS NULL THEN 1 ELSE 0 END, predicted_repeat_date ASC';
 
+        $hasBroadcastReportsTable = Schema::hasTable('broadcast_reports');
+        $selectedBroadcastStatus = $request->string('broadcast_status')->trim()->toString();
+        if (! in_array($selectedBroadcastStatus, ['never', 'sent'], true)) {
+            $selectedBroadcastStatus = '';
+        }
+
+        $predictionsQuery = $query->with('crossSellingImport');
+        if ($hasBroadcastReportsTable) {
+            $predictionsQuery
+                ->withCount('sentBroadcastReports')
+                ->withMax('sentBroadcastReports', 'sent_at')
+                ->withMax('sentBroadcastReports', 'created_at');
+        }
+
         return view('predictions.index', [
-            'predictions' => $query->with('crossSellingImport')->orderByRaw($orderClause)->orderByDesc('transaction_count')->paginate($perPage)->withQueryString(),
+            'predictions' => $predictionsQuery->orderByRaw($orderClause)->orderByDesc('transaction_count')->paginate($perPage)->withQueryString(),
             'periods' => $periods,
             'branches' => $branches,
             'selectedCabang' => $selectedCabang,
@@ -216,6 +230,7 @@ class RepeatOrderPredictionController extends Controller
             'brandOptions' => $brandOptions,
             'selectedBrand' => $selectedBrand,
             'selectedPhoneStatus' => $selectedPhoneStatus,
+            'selectedBroadcastStatus' => $selectedBroadcastStatus,
             'phoneChart' => $phoneChart,
             'potentialChart' => $chartQuery
                 ->selectRaw('classification, COUNT(*) as total')
@@ -282,7 +297,11 @@ class RepeatOrderPredictionController extends Controller
             ? 'predicted_repeat_date ASC NULLS LAST'
             : 'CASE WHEN predicted_repeat_date IS NULL THEN 1 ELSE 0 END, predicted_repeat_date ASC';
 
-        $query->with('crossSellingImport')->orderByRaw($orderClause)->orderByDesc('transaction_count')->skip($offset)->take($perBatch);
+        $exportQuery = $query->with('crossSellingImport');
+        if (Schema::hasTable('broadcast_reports')) {
+            $exportQuery->withCount('sentBroadcastReports');
+        }
+        $exportQuery->orderByRaw($orderClause)->orderByDesc('transaction_count')->skip($offset)->take($perBatch);
 
         $selectedCabang = $request->string('cabang')->trim()->toString();
         $filename = 'master-customer-repeat-order';
@@ -311,12 +330,14 @@ class RepeatOrderPredictionController extends Controller
             'Periode',
             'Tanggal Dispatch',
             'Sumber File',
+            'Status Broadcast',
         ];
 
-        $rowsGenerator = function () use ($query) {
-            foreach ($query->cursor() as $row) {
+        $rowsGenerator = function () use ($exportQuery) {
+            foreach ($exportQuery->cursor() as $row) {
                 $dispatch = $row->crossSellingImport?->created_at ?? $row->created_at;
                 $sourceFile = $row->crossSellingImport?->original_name ?? ($row->cross_selling_import_id ? 'Batch #' . $row->cross_selling_import_id : '-');
+                $sentCount = (int) ($row->sent_broadcast_reports_count ?? 0);
 
                 yield [
                     $row->customer_vendor_code,
@@ -335,6 +356,7 @@ class RepeatOrderPredictionController extends Controller
                     $row->period_label ?? '-',
                     $dispatch?->format('d-m-Y H:i') ?? '-',
                     $sourceFile,
+                    $sentCount > 0 ? "Sudah Broadcast ({$sentCount}x)" : 'Belum Broadcast',
                 ];
             }
         };
@@ -473,6 +495,15 @@ class RepeatOrderPredictionController extends Controller
                                 ->whereRaw("UPPER(TRIM(cross_sellings.brand)) IN ($placeholders)", $matchingBrandCodes->map(fn ($code) => strtoupper($code))->all());
                         });
                 }
+            }
+        }
+
+        $selectedBroadcastStatus = $request->string('broadcast_status')->trim()->toString();
+        if ($selectedBroadcastStatus !== '' && Schema::hasTable('broadcast_reports')) {
+            if ($selectedBroadcastStatus === 'never') {
+                $query->whereDoesntHave('sentBroadcastReports');
+            } elseif ($selectedBroadcastStatus === 'sent') {
+                $query->whereHas('sentBroadcastReports');
             }
         }
 
