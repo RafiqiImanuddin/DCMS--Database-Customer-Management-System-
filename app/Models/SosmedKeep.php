@@ -25,6 +25,7 @@ class SosmedKeep extends Model
 
     protected $casts = [
         'keep_timestamp' => 'datetime',
+        'timestamp_fu' => 'datetime',
         'tanggal_input_ar' => 'datetime',
         'fu_h1_sent_at' => 'datetime',
         'reaction_queue' => 'array',
@@ -40,6 +41,19 @@ class SosmedKeep extends Model
                 $keep->nomor_fu,
                 $keep->nomor_follow_up
             );
+
+            if (Schema::hasColumn($keep->getTable(), 'timestamp_fu')) {
+                $hasFu = self::hasAssignedFollowUpData(
+                    $keep->nama_tim_follow_up,
+                    $keep->nomor_fu,
+                    $keep->nomor_follow_up
+                );
+                if ($hasFu && empty($keep->timestamp_fu)) {
+                    $keep->timestamp_fu = now('Asia/Makassar');
+                } elseif (! $hasFu) {
+                    $keep->timestamp_fu = null;
+                }
+            }
 
             if (! Schema::hasColumn($keep->getTable(), 'kode_sosmed_norm')) {
                 return;

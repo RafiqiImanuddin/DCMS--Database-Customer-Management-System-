@@ -2450,6 +2450,7 @@ async function loadKeepData(callbackOrSilent = false, maybeCallback = null) {
           'Evidence': item.evidence || '',
           'Nomor Follow Up': item.nomor_follow_up || '',
           'Nama Tim Follow Up': item.nama_tim_follow_up || '',
+          'Timestamp FU': item.timestamp_fu || '',
           'Status': item.status || '',
           'Feedback Tim FU': item.feedback_tim_fu || '',
           'NAMA TOKO KOMPETITOR\n(JIKA USER DEAL DI TOKO LAIN)': item.nama_toko_kompetitor || '',
@@ -5758,6 +5759,11 @@ async function submitAssignManualFU(event) {
   row['nomor_follow_up'] = cleanPhone;
   row['Nomor FU'] = cleanPhone;
   row['nomor_fu'] = cleanPhone;
+  if (!row['Timestamp FU'] && !row.timestamp_fu) {
+    const nowIsoFu = new Date().toISOString();
+    row['Timestamp FU'] = nowIsoFu;
+    row.timestamp_fu = nowIsoFu;
+  }
 
   const currentSt = String(row['Status'] || '').trim().toUpperCase();
   if (!currentSt || currentSt === 'PENDING' || currentSt === 'BELUM DIINPUT' || currentSt === 'NEW') {
@@ -5773,6 +5779,10 @@ async function submitAssignManualFU(event) {
     resolvedRefRow['nomor_follow_up'] = cleanPhone;
     resolvedRefRow['Nomor FU'] = cleanPhone;
     resolvedRefRow['nomor_fu'] = cleanPhone;
+    if (!resolvedRefRow['Timestamp FU'] && !resolvedRefRow.timestamp_fu) {
+      resolvedRefRow['Timestamp FU'] = row['Timestamp FU'];
+      resolvedRefRow.timestamp_fu = row.timestamp_fu;
+    }
     if (!currentSt || currentSt === 'PENDING' || currentSt === 'BELUM DIINPUT' || currentSt === 'NEW') {
       resolvedRefRow['Status'] = 'ON PROGRESS';
     }
@@ -5804,7 +5814,20 @@ async function submitAssignManualFU(event) {
       })
     });
 
-    if (!res.ok) {
+    if (res.ok) {
+      try {
+        const resJson = await res.json();
+        if (resJson && resJson.timestamp_fu) {
+          row['Timestamp FU'] = resJson.timestamp_fu;
+          row.timestamp_fu = resJson.timestamp_fu;
+          if (resolvedRefRow && resolvedRefRow !== row) {
+            resolvedRefRow['Timestamp FU'] = resJson.timestamp_fu;
+            resolvedRefRow.timestamp_fu = resJson.timestamp_fu;
+          }
+          rerenderAllKeepTables();
+        }
+      } catch (e) {}
+    } else {
       console.warn('Backend assign-keep-fu non-200, mencoba webhook fonnte...');
       await fetch('/api/fonnte-webhook', {
         method: 'POST',
@@ -5968,7 +5991,7 @@ function renderKeepPage() {
   if (btnNext) btnNext.disabled = keepCurrentPage >= maxPage;
 
   if (pageRows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="13" class="px-6 py-12 text-center text-xs font-medium text-slate-400 bg-white">Tidak ada data customer untuk filter yang dipilih.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="14" class="px-6 py-12 text-center text-xs font-medium text-slate-400 bg-white">Tidak ada data customer untuk filter yang dipilih.</td></tr>`;
     return;
   }
 
@@ -6137,6 +6160,17 @@ function renderKeepPage() {
       ? `<div class="line-through text-slate-400">${escapeHtml(r['Barang Keep'] || '-')}</div><div class="mt-1 inline-flex items-center gap-1 rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-bold text-rose-700" title="Pesan format keep ini ditarik/dihapus dari grup WhatsApp dan dikecualikan dari KPI">Format keep ini dihapus dari grup</div>`
       : escapeHtml(r['Barang Keep'] || '-');
 
+    const rawTsFu = String(r['Timestamp FU'] || r.timestamp_fu || '').trim();
+    const timestampFuHtml = rawTsFu ? `
+      <div class="flex flex-col items-center justify-center gap-0.5">
+        <span class="inline-flex items-center gap-1 font-mono text-xs font-bold text-teal-700 bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded-lg shadow-2xs">
+          <svg class="size-3 text-teal-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          ${formatKeepDisplayTime(rawTsFu)}
+        </span>
+        <span class="text-[10px] font-semibold text-slate-400">${formatKeepDisplayDate(rawTsFu)}</span>
+      </div>
+    ` : '<span class="text-xs text-slate-400 font-medium">-</span>';
+
     tr.innerHTML = `
       <td class="px-5 py-3.5 align-middle text-left">${custHtml}</td>
       <td class="px-3 py-3.5 align-middle text-center font-bold text-slate-700 whitespace-nowrap">${formatKeepDisplayDate(r['Timestamp'])}</td>
@@ -6156,6 +6190,7 @@ function renderKeepPage() {
       <td class="px-3 py-3.5 align-middle text-center">${cabangBadgeHtml}</td>
       <td class="px-3 py-3.5 align-middle text-center">${arHtml}</td>
       <td class="px-4 py-3.5 align-middle text-left">${fuHtml}</td>
+      <td class="px-3 py-3.5 align-middle text-center whitespace-nowrap">${timestampFuHtml}</td>
       <td class="px-3 py-3.5 align-middle text-center">${statusPillHtml}</td>
       <td class="px-4 py-3 align-middle text-left min-w-[200px]">
         <textarea 
@@ -6771,6 +6806,10 @@ async function pollLatestKeepData() {
           if (upItem.nomor_follow_up !== undefined) match['Nomor Follow Up'] = upItem.nomor_follow_up ?? '';
           if (upItem.nama_tim_follow_up !== undefined) match['Nama Tim Follow Up'] = upItem.nama_tim_follow_up ?? '';
           if (upItem.nomor_fu !== undefined) match['Nomor FU'] = upItem.nomor_fu ?? '';
+          if (upItem.timestamp_fu !== undefined) {
+            match['Timestamp FU'] = upItem.timestamp_fu ?? '';
+            match.timestamp_fu = upItem.timestamp_fu ?? '';
+          }
           if (upItem.status !== undefined) match['Status'] = upItem.status ?? 'PENDING';
           if (upItem.feedback_tim_fu !== undefined) match['Feedback Tim FU'] = upItem.feedback_tim_fu ?? '';
           if (upItem.report_ar !== undefined) match['REPORT AR'] = upItem.report_ar ?? '';
@@ -6814,9 +6853,10 @@ async function pollLatestKeepData() {
         if (existingDupIdx !== -1) {
           // Jika row lama belum diklaim tapi data baru membawa klaim tim follow up, perbarui baris lama
           const existingRow = rawKeepRows[existingDupIdx];
-          if ((!existingRow['Nama Tim Follow Up'] && item.nama_tim_follow_up) || (!existingRow['Nomor Follow Up'] && item.nomor_fu)) {
+          if ((!existingRow['Nama Tim Follow Up'] && item.nama_tim_follow_up) || (!existingRow['Nomor Follow Up'] && item.nomor_fu) || (!existingRow['Timestamp FU'] && item.timestamp_fu)) {
             existingRow['Nama Tim Follow Up'] = item.nama_tim_follow_up || existingRow['Nama Tim Follow Up'];
             existingRow['Nomor Follow Up'] = item.nomor_fu || existingRow['Nomor Follow Up'];
+            existingRow['Timestamp FU'] = item.timestamp_fu || existingRow['Timestamp FU'] || '';
             existingRow['Status'] = item.status || existingRow['Status'];
             hasUpdates = true;
           }
@@ -6846,6 +6886,7 @@ async function pollLatestKeepData() {
           'Evidence': item.evidence || '',
           'Nomor Follow Up': item.nomor_follow_up || '',
           'Nama Tim Follow Up': item.nama_tim_follow_up || '',
+          'Timestamp FU': item.timestamp_fu || '',
           'Status': item.status || 'PENDING',
           'Feedback Tim FU': item.feedback_tim_fu || '',
           'NAMA TOKO KOMPETITOR\n(JIKA USER DEAL DI TOKO LAIN)': item.nama_toko_kompetitor || '',

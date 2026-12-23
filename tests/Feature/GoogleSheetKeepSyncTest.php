@@ -388,4 +388,66 @@ class GoogleSheetKeepSyncTest extends TestCase
             ->assertJsonPath('kpi_summary.summary.closing_win', 2)
             ->assertJsonPath('kpi_summary.summary.closing_rate_formatted', '100.00%');
     }
+
+    public function test_timestamp_fu_is_preserved_during_google_sheet_sync_and_returned_by_api(): void
+    {
+        $admin = User::factory()->create(['role' => 'superadmin']);
+
+        $keep = \App\Models\SosmedKeep::create([
+            'keep_timestamp' => '2026-12-23 09:19:16',
+            'nama' => 'Chatalia',
+            'nomor_wa' => '628123033880',
+            'barang_keep' => 'redmi pad 2',
+            'cabang' => 'MISTORE',
+            'kode_sosmed' => 'BJM.SOS.005 - SOSMED 5',
+            'nama_tim_follow_up' => 'BJM.SC.017 - INTAN',
+            'nomor_fu' => '6289608490123',
+            'nomor_follow_up' => '6289608490123',
+            'timestamp_fu' => '2026-12-23 09:24:10',
+            'periode' => 'Desember-26',
+            'status' => 'ON PROGRESS',
+        ]);
+
+        // CSV Google Sheet tidak memiliki kolom Timestamp FU, tetapi me-sync baris Chatalia
+        $csvHeaders = [
+            'Timestamp', 'Nomor Sender', 'Grup ID', 'Sender', 'GRUP', '!grup',
+            'Nama', 'Nomor WA', 'Barang Keep', 'Tanggal Ambil', 'Catatan', 'Remarks',
+            'Kode Sosmed', 'REPORT AR', 'Tanggal Input AR', 'AR dari VLOOKUP', 'Tanggal VLOOKUP',
+            'Cabang', 'Evidence', 'Nomor Follow Up', 'Nama Tim Follow Up', 'Status',
+            'Feedback Tim FU', 'NAMA TOKO KOMPETITOR (JIKA USER DEAL DI TOKO LAIN)',
+            'USER KREDIT', 'PERIODE', 'ITEM', 'HAPUS DATA', 'Nomor FU', 'Tanggal',
+        ];
+        $csvRow = [
+            '12/23/2026 09:19:16', '62895700189629', '120363331030729373@g.us', 'SHIFA', 'MISTORE', 'GRUP',
+            'Chatalia', '628123033880', 'redmi pad 2', 'mau ke store', '-', 'SOSMED 5',
+            'BJM.SOS.005 - SOSMED 5', '', '', '', '',
+            'MISTORE', '', '6289608490123', 'BJM.SC.017 - INTAN', 'ON PROGRESS',
+            '', '', 'NON KREDIT', 'Desember-26', '', 'FALSE', '6289608490123', '12/23/2026',
+        ];
+        $stream = fopen('php://temp', 'r+');
+        fputcsv($stream, $csvHeaders);
+        fputcsv($stream, $csvRow);
+        rewind($stream);
+        $csv = (string) stream_get_contents($stream);
+        fclose($stream);
+
+        Http::fake([
+            'https://docs.google.com/spreadsheets/d/*' => Http::response($csv, 200),
+        ]);
+
+        $syncRes = $this->actingAs($admin)->postJson(route('api.sosmed.import_google_sheet'), [
+            'scope' => 'all',
+        ]);
+        $syncRes->assertOk()->assertJsonPath('success', true);
+
+        $keep->refresh();
+        $this->assertSame('2026-12-23 09:24:10', $keep->timestamp_fu?->format('Y-m-d H:i:s'));
+
+        $apiRes = $this->actingAs($admin)->getJson(route('api.sosmed.get_keeps', [
+            'periode' => 'Desember-26',
+        ]));
+        $apiRes->assertOk()
+            ->assertJsonPath('data.0.nama', 'Chatalia')
+            ->assertJsonPath('data.0.timestamp_fu', '2026-12-23 09:24:10');
+    }
 }

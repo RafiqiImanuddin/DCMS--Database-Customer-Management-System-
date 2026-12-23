@@ -488,7 +488,7 @@ class SosmedKeepWebhookController extends Controller
                 'id', 'keep_timestamp', 'nomor_sender', 'grup_id', 'sender', 'grup', 'jenis_chat',
                 'nama', 'nomor_wa', 'barang_keep', 'tanggal_ambil', 'catatan', 'remarks',
                 'kode_sosmed', 'kode_sosmed_norm', 'report_ar', 'tanggal_input_ar', 'ar_vlookup', 'tanggal_vlookup',
-                'cabang', 'evidence', 'nomor_follow_up', 'nama_tim_follow_up', 'status',
+                'cabang', 'evidence', 'nomor_follow_up', 'nama_tim_follow_up', 'timestamp_fu', 'status',
                 'feedback_tim_fu', 'nama_toko_kompetitor', 'user_kredit', 'periode', 'item', 'nomor_fu'
             ];
 
@@ -587,7 +587,7 @@ class SosmedKeepWebhookController extends Controller
             'id', 'keep_timestamp', 'nomor_sender', 'grup_id', 'sender', 'grup', 'jenis_chat',
             'nama', 'nomor_wa', 'barang_keep', 'tanggal_ambil', 'catatan', 'remarks',
             'kode_sosmed', 'kode_sosmed_norm', 'report_ar', 'tanggal_input_ar', 'ar_vlookup', 'tanggal_vlookup',
-            'cabang', 'evidence', 'nomor_follow_up', 'nama_tim_follow_up', 'status',
+            'cabang', 'evidence', 'nomor_follow_up', 'nama_tim_follow_up', 'timestamp_fu', 'status',
             'feedback_tim_fu', 'nama_toko_kompetitor', 'user_kredit', 'periode', 'item', 'nomor_fu',
             'updated_at'
         ];
@@ -1119,10 +1119,17 @@ class SosmedKeepWebhookController extends Controller
             }
 
             // Pemenang urutan #1 mengisi (atau mempertahankan) klaim aktif
+            $hasTsFuCol = \Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'timestamp_fu');
+            $holderChanged = $existingNormalizedFU !== $winner['norm'];
             $locked->nomor_fu = $winner['phone'];
             $locked->nomor_follow_up = $winner['phone'];
             if (! empty($winner['name'])) {
                 $locked->nama_tim_follow_up = $winner['name'];
+            }
+            if ($hasTsFuCol && ($holderChanged || empty($locked->timestamp_fu))) {
+                $locked->timestamp_fu = ! empty($winner['reacted_at_ms'])
+                    ? Carbon::createFromTimestampMs((int) $winner['reacted_at_ms'], 'Asia/Makassar')
+                    : now('Asia/Makassar');
             }
 
             $currStatus = strtoupper(trim((string) $locked->status));
@@ -1257,6 +1264,11 @@ class SosmedKeepWebhookController extends Controller
                 $locked->nomor_fu = $nextPhone;
                 $locked->nomor_follow_up = $nextPhone;
                 $locked->nama_tim_follow_up = $nextName;
+                if (\Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'timestamp_fu')) {
+                    $locked->timestamp_fu = ! empty($nextCandidate['reacted_at_ms'])
+                        ? Carbon::createFromTimestampMs((int) $nextCandidate['reacted_at_ms'], 'Asia/Makassar')
+                        : now('Asia/Makassar');
+                }
 
                 $currStatus = strtoupper(trim((string) $locked->status));
                 if (empty($currStatus) || in_array($currStatus, ['PENDING', 'BELUM DIINPUT', 'NEW'], true)) {
@@ -1290,6 +1302,9 @@ class SosmedKeepWebhookController extends Controller
             $locked->nomor_fu = null;
             $locked->nomor_follow_up = null;
             $locked->nama_tim_follow_up = null;
+            if (\Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'timestamp_fu')) {
+                $locked->timestamp_fu = null;
+            }
 
             if (strtoupper(trim((string) $locked->status)) === 'ON PROGRESS') {
                 $locked->status = 'PENDING';

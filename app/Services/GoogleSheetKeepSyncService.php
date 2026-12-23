@@ -337,6 +337,9 @@ class GoogleSheetKeepSyncService
             $normKodeSosmed = \App\Models\User::normalizeKodeSosmed($rawKodeSosmed ?: $rawRemarks);
             $reportArClean = $this->cleanUtf8($data['report ar'] ?? null, 50);
 
+            $rawCodiceTsFu = $this->cleanUtf8($data['timestamp fu'] ?? $data['waktu fu'] ?? $data['tanggal fu'] ?? $data['tgl fu'] ?? null);
+            $parsedTsFu = $this->parseSheetTimestamp($rawCodiceTsFu);
+
             $rowPayload = [
                 'message_id' => $this->cleanUtf8($data['messageid'] ?? $data['message id'] ?? null, 100) ?: null,
                 'keep_timestamp' => $parsedTimestamp ? $parsedTimestamp->format('Y-m-d H:i:s') : $nowStr,
@@ -360,6 +363,7 @@ class GoogleSheetKeepSyncService
                 'evidence' => $this->cleanUtf8($data['evidence'] ?? null),
                 'nomor_follow_up' => $rawFollowUpPhone ?: $this->cleanUtf8($data['nomor follow up'] ?? null, 35),
                 'nama_tim_follow_up' => $this->cleanUtf8($data['nama tim follow up'] ?? null, 120),
+                'timestamp_fu' => $parsedTsFu ? $parsedTsFu->format('Y-m-d H:i:s') : null,
                 'status' => $statusRaw,
                 'feedback_tim_fu' => $this->cleanUtf8($data['feedback tim fu'] ?? null),
                 'nama_toko_kompetitor' => $kompetitor,
@@ -446,8 +450,12 @@ class GoogleSheetKeepSyncService
             'cabang', 'evidence', 'nomor_follow_up', 'nama_tim_follow_up', 'status',
             'feedback_tim_fu', 'nama_toko_kompetitor', 'user_kredit', 'periode', 'item', 'nomor_fu',
         ];
+        $hasTimestampFuCol = \Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'timestamp_fu');
         if (\Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'kode_sosmed_norm')) {
             $selectCols[] = 'kode_sosmed_norm';
+        }
+        if ($hasTimestampFuCol) {
+            $selectCols[] = 'timestamp_fu';
         }
         $dbQuery = DB::table('sosmed_keeps')->select($selectCols);
 
@@ -505,6 +513,18 @@ class GoogleSheetKeepSyncService
 
             if ($matched === null) {
                 $insertRow = $row;
+                if ($hasTimestampFuCol) {
+                    $hasFu = \App\Models\SosmedKeep::hasAssignedFollowUpData(
+                        $insertRow['nama_tim_follow_up'] ?? null,
+                        $insertRow['nomor_fu'] ?? null,
+                        $insertRow['nomor_follow_up'] ?? null
+                    );
+                    if ($hasFu && empty($insertRow['timestamp_fu'])) {
+                        $insertRow['timestamp_fu'] = $now;
+                    }
+                } else {
+                    unset($insertRow['timestamp_fu']);
+                }
                 $insertRow['status'] = \App\Models\SosmedKeep::resolveAutoStatus(
                     $insertRow['status'] ?? null,
                     $insertRow['report_ar'] ?? null,
@@ -695,6 +715,26 @@ class GoogleSheetKeepSyncService
             // Jangan turunkan status DCMS jika sheet masih kosong; tetap promosikan ke WIN / ON PROGRESS bila syarat terpenuhi
             if ($targetStatus !== $existingStatus && ($sheetStatus !== '' || $existingStatus === '' || $hasValidAr || $hasAssignedFu)) {
                 $updates['status'] = $targetStatus;
+            }
+        }
+
+        // Pertahankan timestamp_fu yang sudah tercatat di DCMS saat Sync GSheet (jangan timpa menjadi kosong jika sheet tidak punya kolom Timestamp FU)
+        if (\Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'timestamp_fu')) {
+            $normSheetTsFu = $this->normalizeDbTimestamp($sheetRow['timestamp_fu'] ?? null);
+            $normOldTsFu = $this->normalizeDbTimestamp($existing->timestamp_fu ?? null);
+            $effectiveFuNameAfter = (string) ($updates['nama_tim_follow_up'] ?? $existing->nama_tim_follow_up ?? '');
+            $effectiveNomorFuAfter = (string) ($updates['nomor_fu'] ?? $existing->nomor_fu ?? '');
+            $effectiveNomorFollowUpAfter = (string) ($updates['nomor_follow_up'] ?? $existing->nomor_follow_up ?? '');
+            $hasFuAfter = \App\Models\SosmedKeep::hasAssignedFollowUpData(
+                $effectiveFuNameAfter,
+                $effectiveNomorFuAfter,
+                $effectiveNomorFollowUpAfter
+            );
+
+            if ($normSheetTsFu !== '' && $normSheetTsFu !== $normOldTsFu) {
+                $updates['timestamp_fu'] = $normSheetTsFu;
+            } elseif ($hasFuAfter && $normOldTsFu === '') {
+                $updates['timestamp_fu'] = now('Asia/Makassar')->format('Y-m-d H:i:s');
             }
         }
 

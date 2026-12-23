@@ -681,6 +681,7 @@ class WorkspaceSosmedController extends Controller
             'customer' => $keep ? $keep->nomor_wa : $nomorWA,
             'pic_name' => $keep ? $keep->nama_tim_follow_up : $namaFU,
             'pic_phone' => $keep ? $keep->nomor_fu : $cleanNomorFU,
+            'timestamp_fu' => $keep && $keep->timestamp_fu ? $keep->timestamp_fu->timezone('Asia/Makassar')->format('Y-m-d H:i:s') : null,
             'status' => $keep ? $keep->status : 'ON PROGRESS',
             'mysql_updated' => (bool) $keep,
         ]);

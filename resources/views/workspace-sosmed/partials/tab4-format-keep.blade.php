@@ -274,6 +274,7 @@
                             <th class="px-3 py-3.5 text-center" style="width: 6%;">Cabang</th>
                             <th class="px-3 py-3.5 text-center" style="width: 7%;">Report AR</th>
                             <th class="px-4 py-3.5 text-left" style="width: 12%;">Tim Follow Up</th>
+                            <th class="px-3 py-3.5 text-center" style="width: 7%;">Timestamp FU</th>
                             <th class="px-3 py-3.5 text-center" style="width: 7%;">Status</th>
                             <th class="px-4 py-3.5 text-left" style="width: 15%;">Feedback Tim FU</th>
                             <th class="px-3 py-3.5 text-center" style="width: 4%;">Aksi</th>
@@ -576,6 +577,7 @@ async function exportKeepDataXlsx() {
             'Report No. AR',
             'Nama Tim Follow Up',
             'Nomor WhatsApp Tim FU',
+            'Timestamp FU',
             'Status Follow Up',
             'Feedback Tim Follow Up',
             'Nama Grup WhatsApp',
@@ -608,6 +610,7 @@ async function exportKeepDataXlsx() {
                 r['REPORT AR'] || r['report_ar'] || '-',
                 r['Nama Tim Follow Up'] || r['nama_tim_follow_up'] || r['fu_name'] || '-',
                 fuPhoneStr,
+                r['Timestamp FU'] || r['timestamp_fu'] || '-',
                 statusText,
                 r['Feedback Tim FU'] || r['feedback'] || r['feedback_tim_fu'] || '-',
                 r['GRUP'] || r['grup'] || '-',
@@ -632,6 +635,7 @@ async function exportKeepDataXlsx() {
             { wch: 16 }, // Report No. AR
             { wch: 22 }, // Nama Tim Follow Up
             { wch: 18 }, // Nomor WhatsApp Tim FU
+            { wch: 20 }, // Timestamp FU
             { wch: 18 }, // Status Follow Up
             { wch: 30 }, // Feedback Tim Follow Up
             { wch: 24 }, // Nama Grup WhatsApp
