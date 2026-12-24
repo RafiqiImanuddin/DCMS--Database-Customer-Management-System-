@@ -1940,41 +1940,31 @@ function performSearch(query) {
   }
 }
 
-function mapDbArRowToClientRow(r) {
-  return {
-    'Document Number': r.document_number,
-    'No HP Customer': r.no_hp_customer,
-    'Name': r.name || r.customer_vendor_name,
-    'Customer/Vendor Name': r.customer_vendor_name || r.name,
-    'Customer/Vendor Code': r.customer_vendor_code,
-    'Dscription': r.dscription,
-    'ItemCode': r.item_code,
-    'ItmsGrpNam': r.itms_grp_nam,
-    'Group': r.group || r.itms_grp_nam,
-    'Group Name': r.group || r.itms_grp_nam,
-    'Brand': r.brand,
-    'Quantity': Number(r.quantity) || 1,
-    'Harga Jual': Number(r.harga_jual) || 0,
-    'GrossProfit': Number(r.gross_profit) || 0,
-    'SC/HL Code': r.sc_hl_code,
-    'SlpName': r.slp_name,
-    'Sales Employee Name': r.slp_name,
-    'Remarks': r.remarks,
-    'Posting Date': r.posting_date,
-    'Waktu': r.waktu || '',
-    'Cabang': r.cabang
-  };
-}
-
-// PENCARIAN DATABASE PUSAT (SQL DCMS FALLBACK)
+// PENCARIAN DATABASE PUSAT (POSTGRESQL DCMS FALLBACK)
 async function searchArFromDatabase(cleanQ, query) {
   showSaveToast(`🔍 Mencari data "${query}" di Database Pusat...`);
   try {
-    const res = await fetch(`/api/search-ar?query=${encodeURIComponent(cleanQ)}`, { cache: 'no-store' });
+    const res = await fetch(`/api/search-ar?query=${encodeURIComponent(cleanQ)}`);
     if (res.ok) {
       const data = await res.json();
       if (data.rows && data.rows.length > 0) {
-        const mappedRows = data.rows.map(mapDbArRowToClientRow);
+        const mappedRows = data.rows.map(r => ({
+          'Document Number': r.document_number,
+          'No HP Customer': r.no_hp_customer,
+          'Name': r.name || r.customer_vendor_name,
+          'Customer/Vendor Name': r.customer_vendor_name || r.name,
+          'Customer/Vendor Code': r.customer_vendor_code,
+          'Dscription': r.dscription,
+          'ItemCode': r.item_code,
+          'Brand': r.brand,
+          'Quantity': r.quantity,
+          'Harga Jual': r.harga_jual,
+          'SC/HL Code': r.sc_hl_code,
+          'SlpName': r.slp_name,
+          'Remarks': r.remarks,
+          'Posting Date': r.posting_date,
+          'Cabang': r.cabang
+        }));
 
         const digitsOnly = cleanQ.replace(/\D/g, '');
         if (cleanQ.startsWith('08') || cleanQ.startsWith('628') || cleanQ.startsWith('+62') || (digitsOnly.length >= 10 && !cleanQ.startsWith('26'))) {
@@ -2421,8 +2411,7 @@ async function loadKeepData(callbackOrSilent = false, maybeCallback = null) {
           const cleanBarang = String(item.barang_keep || '').toLowerCase().replace(/[^a-z0-9]/g, '');
           const cleanNama = String(item.nama || '').toLowerCase().replace(/[^a-z0-9]/g, '');
           const cleanGroup = String(item.grup_id || item.cabang || item.grup || '').toLowerCase().trim();
-          const keepDateKey = (typeof parseDateToISO === 'function' ? parseDateToISO(item.keep_timestamp) : '') || String(item.keep_timestamp || '').slice(0, 10) || 'nodate';
-          const dedupeKey = last8 ? `${cleanGroup}_${last8}_${cleanBarang.slice(0, 16)}_${keepDateKey}` : `id_${item.id}`;
+          const dedupeKey = last8 ? `${cleanGroup}_${last8}_${cleanBarang.slice(0, 16)}` : `id_${item.id}`;
 
           if (seenMap.has(dedupeKey)) {
             const existingIdx = seenMap.get(dedupeKey);
@@ -3314,13 +3303,12 @@ function applyKeepFilters() {
       if (!repAR.includes(reportARVal)) return false;
     }
 
-    // 5. Keyword search (ID, Name, Phone, Item, AR, Notes, Cabang, Sosmed, Tim FU)
+    // 5. Keyword search (Name, Phone, Item, AR, Notes, Cabang, Sosmed, Tim FU)
     if (keyword) {
       const cab = resolveKeepRecordCabang(r);
       const fuName = String(r['Nama Tim Follow Up'] || r['nama_tim_follow_up'] || '');
       const fuPhone = String(r['Nomor FU'] || r['nomor_fu'] || r['Nomor Follow Up'] || '');
-      const rowIdTag = r.id ? `#${r.id} ${r.id}` : '';
-      const combined = `${rowIdTag} ${r['Nama'] || ''} ${r['Nomor WA'] || ''} ${r['Barang Keep'] || ''} ${r['REPORT AR'] || ''} ${r['Catatan'] || ''} ${r['Feedback Tim FU'] || ''} ${cab} ${r['Kode Sosmed'] || ''} ${fuName} ${fuPhone}`.toLowerCase();
+      const combined = `${r['Nama'] || ''} ${r['Nomor WA'] || ''} ${r['Barang Keep'] || ''} ${r['REPORT AR'] || ''} ${r['Catatan'] || ''} ${r['Feedback Tim FU'] || ''} ${cab} ${r['Kode Sosmed'] || ''} ${fuName} ${fuPhone}`.toLowerCase();
       if (!combined.includes(keyword)) return false;
     }
 
@@ -6024,10 +6012,6 @@ function renderKeepPage() {
       </button>
     ` : '';
 
-    const keepIdBadge = r.id ? `
-      <span class="inline-flex items-center rounded bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600 hover:bg-slate-200 transition cursor-pointer shrink-0" title="Primary Key SQL (Klik untuk salin ID #${r.id})" onclick="event.stopPropagation(); navigator.clipboard && navigator.clipboard.writeText('${r.id}'); if (typeof showSaveToast === 'function') showSaveToast('ID Keep #${r.id} disalin');">#${r.id}</span>
-    ` : '';
-
     const custHtml = `
       <div class="flex items-center gap-2">
         ${deleteBtnHtml}
@@ -6035,10 +6019,7 @@ function renderKeepPage() {
           ${initials}
         </div>
         <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <div class="font-bold text-slate-900 text-xs truncate max-w-[140px]" title="${custName}">${custName}</div>
-            ${keepIdBadge}
-          </div>
+          <div class="font-bold text-slate-900 text-xs truncate max-w-[160px]" title="${custName}">${custName}</div>
           <div class="flex items-center gap-1.5">
             ${(normWA && normWA.length >= 8 && !window.IS_GUEST) ? `
               <a href="https://wa.me/${normWA}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 transition" title="Hubungi customer di WhatsApp">
@@ -6267,8 +6248,7 @@ function applyMarketplaceFilters() {
       const meta = detectMarketplaceMeta(r);
       const fuName = String(r['Nama Tim Follow Up'] || r['nama_tim_follow_up'] || '');
       const fuPhone = String(r['Nomor FU'] || r['nomor_fu'] || r['Nomor Follow Up'] || '');
-      const rowIdTag = r.id ? `#${r.id} ${r.id}` : '';
-      const combined = `${rowIdTag} ${r['Nama'] || ''} ${r['Nomor WA'] || ''} ${r['Barang Keep'] || ''} ${r['REPORT AR'] || ''} ${r['Catatan'] || ''} ${r['Feedback Tim FU'] || ''} ${r['Kode Sosmed'] || ''} ${meta.label} ${meta.orderNo} ${fuName} ${fuPhone}`.toLowerCase();
+      const combined = `${r['Nama'] || ''} ${r['Nomor WA'] || ''} ${r['Barang Keep'] || ''} ${r['REPORT AR'] || ''} ${r['Catatan'] || ''} ${r['Feedback Tim FU'] || ''} ${r['Kode Sosmed'] || ''} ${meta.label} ${meta.orderNo} ${fuName} ${fuPhone}`.toLowerCase();
       if (!combined.includes(keyword)) return false;
     }
 
@@ -6430,10 +6410,6 @@ function renderMarketplacePage() {
       </button>
     ` : '';
 
-    const mpIdBadge = r.id ? `
-      <span class="inline-flex items-center rounded bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600 hover:bg-slate-200 transition cursor-pointer shrink-0" title="Primary Key SQL (Klik untuk salin ID #${r.id})" onclick="event.stopPropagation(); navigator.clipboard && navigator.clipboard.writeText('${r.id}'); if (typeof showSaveToast === 'function') showSaveToast('ID Keep #${r.id} disalin');">#${r.id}</span>
-    ` : '';
-
     const custHtml = `
       <div class="flex items-center gap-2">
         ${deleteBtnHtml}
@@ -6441,10 +6417,7 @@ function renderMarketplacePage() {
           ${initials}
         </div>
         <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <div class="font-bold text-slate-900 text-xs truncate max-w-[140px]" title="${escapeHtml(custName)}">${escapeHtml(custName)}</div>
-            ${mpIdBadge}
-          </div>
+          <div class="font-bold text-slate-900 text-xs truncate max-w-[160px]" title="${escapeHtml(custName)}">${escapeHtml(custName)}</div>
           <div class="flex items-center gap-1.5">
             ${(normWA && normWA.length >= 8 && !window.IS_GUEST) ? `
               <a href="https://wa.me/${normWA}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 transition">
@@ -6862,17 +6835,14 @@ async function pollLatestKeepData() {
           latestKnownKeepId = numId;
         }
 
-        // Cek duplikasi di client: ID sama ATAU (Tanggal sama & Nomor WA sama & Barang Keep sama)
+        // Cek duplikasi di client: ID sama ATAU (Nomor WA sama & Barang Keep sama)
         const itemCleanWA = String(item.nomor_wa || '').replace(/\D/g, '');
         const itemLast8 = itemCleanWA.length >= 8 ? itemCleanWA.slice(-8) : itemCleanWA;
         const itemCleanBarang = String(item.barang_keep || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        const itemDateKey = (typeof parseDateToISO === 'function' ? parseDateToISO(item.keep_timestamp) : '') || String(item.keep_timestamp || '').slice(0, 10);
 
         const existingDupIdx = Array.isArray(rawKeepRows) ? rawKeepRows.findIndex(r => {
           if (r.id === item.id) return true;
           if (!itemLast8) return false;
-          const rDateKey = (typeof parseDateToISO === 'function' ? parseDateToISO(r['Timestamp'] || r.keep_timestamp) : '') || String(r['Timestamp'] || r.keep_timestamp || '').slice(0, 10);
-          if (itemDateKey && rDateKey && itemDateKey !== rDateKey) return false;
           const rCleanWA = String(r['Nomor WA'] || r.nomor_wa || '').replace(/\D/g, '');
           const rLast8 = rCleanWA.length >= 8 ? rCleanWA.slice(-8) : rCleanWA;
           if (rLast8 !== itemLast8) return false;
@@ -7458,7 +7428,7 @@ let currentModalRows = [];
 let currentModalKeep = null;
 let currentModalCheckedItems = new Set();
 
-async function openARDetailModal(docNumber, keepContext = null, sourceTitle = '') {
+function openARDetailModal(docNumber, keepContext = null, sourceTitle = '') {
   const digitsOnly = String(docNumber || '').replace(/\D/g, '');
   if (!digitsOnly) {
     alert("Nomor Dokumen AR tidak valid.");
@@ -7472,28 +7442,6 @@ async function openARDetailModal(docNumber, keepContext = null, sourceTitle = ''
   }
   if (matchedRows.length === 0 && rawTurnoverRows && rawTurnoverRows.length > 0) {
     matchedRows = rawTurnoverRows.filter(r => String(r['Document Number'] || '').replace(/\D/g, '') === digitsOnly);
-  }
-
-  // 2. Fallback langsung ke SQL (/api/search-ar) agar transaksi Marketplace, non-sosmed,
-  // atau file Cross-Selling yang baru diunggah tetap tampil tanpa menunggu reload cache penuh.
-  if (matchedRows.length === 0) {
-    if (typeof showSaveToast === 'function') {
-      showSaveToast(`🔍 Mengambil detail Dokumen AR ${docNumber} dari database...`);
-    }
-    try {
-      const res = await fetch(`/api/search-ar?query=${encodeURIComponent(digitsOnly)}`, { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && Array.isArray(data.rows) && data.rows.length > 0) {
-          const exactMatches = data.rows.filter(r => String(r.document_number || '').replace(/\D/g, '') === digitsOnly);
-          if (exactMatches.length > 0) {
-            matchedRows = exactMatches.map(mapDbArRowToClientRow);
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('Gagal mengambil detail AR dari database SQL:', err);
-    }
   }
 
   if (matchedRows.length === 0) {
@@ -11795,12 +11743,20 @@ async function pollServerSyncStatus() {
       if (lastKnownSyncStatus.crosellingMtime && status.croselling.mtimeMs > lastKnownSyncStatus.crosellingMtime) {
         console.log('🔄 [Sync Engine] File Cross Selling baru terdeteksi dari Superadmin!');
         lastKnownSyncStatus.crosellingMtime = status.croselling.mtimeMs;
-        await loadCrosellingDataAsync();
-        const uploader = status.croselling.uploader || 'Superadmin';
-        const ts = getFormattedTimestamp();
-        localStorage.setItem('gadgetmart_croselling_timestamp', ts);
-        updateCrosellingIndicator(`File Cross Selling terupdate per ${ts} (Sinkron dari ${uploader})`);
-        showSaveToast(`🔄 Database Cross Selling telah diperbarui otomatis dari ${uploader}!`);
+        let resCross = await fetch(`/api/get-excel?type=croselling&t=${Date.now()}`);
+        if (!resCross.ok) {
+          resCross = await fetch(`/workspace-sosmed/CROSSELLING-12102026.xlsx?t=${Date.now()}`);
+        }
+        if (resCross.ok) {
+          const buf = await resCross.arrayBuffer();
+          parseCrosellingBuffer(buf);
+          await saveFileToIndexedDB('croselling_file', buf);
+          const uploader = status.croselling.uploader || 'Superadmin';
+          const ts = getFormattedTimestamp();
+          localStorage.setItem('gadgetmart_croselling_timestamp', ts);
+          updateCrosellingIndicator(`File Cross Selling terupdate per ${ts} (Sinkron dari ${uploader})`);
+          showSaveToast(`🔄 Database Cross Selling telah diperbarui otomatis dari ${uploader}!`);
+        }
       } else if (!lastKnownSyncStatus.crosellingMtime) {
         lastKnownSyncStatus.crosellingMtime = status.croselling.mtimeMs;
       }

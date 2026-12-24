@@ -157,33 +157,10 @@ function formatSessionStatusPayload(ctx) {
   };
 }
 
-// Riwayat buffer in-memory + persisten untuk pesan keep (maksimal 1.000 pesan terakhir)
-const MESSAGE_CACHE_FILE = path.join(__dirname, 'keep-message-cache.json');
+// Riwayat buffer in-memory untuk pesan keep (maksimal 1.000 pesan terakhir)
 const messageCache = new Map();
 const MAX_CACHE = 1000;
 const revokedMessageCache = new Set();
-let saveMessageCacheTimer = null;
-
-try {
-  if (fs.existsSync(MESSAGE_CACHE_FILE)) {
-    const savedEntries = JSON.parse(fs.readFileSync(MESSAGE_CACHE_FILE, 'utf8'));
-    if (Array.isArray(savedEntries)) {
-      savedEntries.slice(-MAX_CACHE).forEach(([k, v]) => {
-        if (k && v) messageCache.set(k, v);
-      });
-    }
-  }
-} catch (e) {}
-
-function schedulePersistMessageCache() {
-  if (saveMessageCacheTimer) clearTimeout(saveMessageCacheTimer);
-  saveMessageCacheTimer = setTimeout(() => {
-    try {
-      const entries = Array.from(messageCache.entries()).slice(-MAX_CACHE);
-      fs.writeFile(MESSAGE_CACHE_FILE, JSON.stringify(entries), () => {});
-    } catch (e) {}
-  }, 1500);
-}
 
 // Pemetaan in-memory LID <-> nomor WhatsApp asli & pushName pengirim agar reaksi tetap akurat di Baileys v7
 const lidPhoneMap = new Map();
@@ -354,8 +331,7 @@ function addReactionLog(log) {
 // ==============================================================================
 function extractCustomerPhone(text) {
   if (!text || typeof text !== 'string') return '';
-  const cleanedText = text.replace(/[*_~]/g, '');
-  const match = cleanedText.match(/(?:nomor\.?\s*wa|no\.?\s*wa|nomor|no\.?\s*hp|hp|telepon|no\.?\s*whatsapp)\s*[:=\-]\s*([+0-9\s\-]{8,})/i);
+  const match = text.match(/(?:nomor\s*wa|no\s*wa|nomor|no\s*hp|hp|telepon|no\s*whatsapp)\s*[:=]\s*([+0-9\s-]{8,})/i);
   if (match && match[1]) {
     let clean = match[1].replace(/\D/g, '');
     if (clean.startsWith('0')) {
@@ -1159,28 +1135,24 @@ async function startBaileysSocket(ctx) {
           msg.key?.participantAlt || msg.key?.participantPn || msg.key?.participant || msg.participant || ''
         );
 
-        const msgTsMs = toReactionTimestampMs(msg.messageTimestamp);
-        const msgTsSec = Math.floor(msgTsMs / 1000);
-
         messageCache.set(msg.key.id, {
           id: msg.key.id,
           remoteJid,
           text,
           customerPhone: custPhone,
           adminSosmed: adminSosmedSender,
-          timestamp: msgTsMs
+          timestamp: Date.now()
         });
 
-        // Batasi ukuran cache & simpan ke disk agar tetap aman saat bot restart
+        // Batasi ukuran cache
         if (messageCache.size > MAX_CACHE) {
           const firstKey = messageCache.keys().next().value;
           messageCache.delete(firstKey);
         }
-        schedulePersistMessageCache();
 
-        logger.info(`[Keep Masuk dari Admin Sosmed] ID: ${msg.key.id} di grup ${remoteJid} (Customer: ${custPhone || '-'}, Admin: ${adminSosmedSender}, WA TS: ${msgTsSec})`);
+        logger.info(`[Keep Masuk dari Admin Sosmed] ID: ${msg.key.id} di grup ${remoteJid} (Customer: ${custPhone || '-'}, Admin: ${adminSosmedSender})`);
 
-        // Forward juga format keep ke DCMS agar tersimpan di database MySQL dengan jam asli WhatsApp
+        // Forward juga format keep ke DCMS agar tersimpan di database MySQL bahkan jika nomor Fonnte belum dimasukkan ke grup
         const keepPayload = {
           source: 'BAILEYS_BOT',
           message: text,
@@ -1190,22 +1162,9 @@ async function startBaileysSocket(ctx) {
           inboxid: msg.key.id,
           id: msg.key.id,
           name: msg.pushName || 'Admin Sosmed',
-          timestamp: msgTsSec
+          timestamp: Math.round(Date.now() / 1000)
         };
-        sendToDCMS(keepPayload).then(() => {
-          if (Array.isArray(msg.reactions) && msg.reactions.length > 0) {
-            for (const rx of msg.reactions) {
-              const rxKey = rx?.key || {};
-              const rJid = rxKey.participantAlt || rxKey.participantPn || rxKey.participant || (rxKey.fromMe ? (sock.user?.id || '') : '') || '';
-              const rEmoji = (rx?.text || '').trim();
-              if (rJid && rEmoji !== '') {
-                const rTsMs = toReactionTimestampMs(rx?.senderTimestampMs ?? msg.messageTimestamp);
-                const rName = jidPushNameMap.get(String(rJid).replace(/@.+$/, '').split(':')[0]) || '';
-                handleReactionEvent(msg.key.id, remoteJid, rJid, rEmoji, rName, rTsMs).catch(() => {});
-              }
-            }
-          }
-        }).catch(err => {
+        sendToDCMS(keepPayload).catch(err => {
           logger.warn(`[Auto-Sync Keep ke DCMS] Gagal: ${err.message}`);
         });
       }
@@ -1395,46 +1354,6 @@ async function startBaileysSocket(ctx) {
     }
   });
 
-  sock.ev.on('messaging-history.set', async ({ messages: histMessages }) => {
-    if (!canProcessKeepGroup || !Array.isArray(histMessages) || histMessages.length === 0) return;
-    for (const msg of histMessages) {
-      try {
-        const remoteJid = msg?.key?.remoteJid || '';
-        if (!remoteJid.endsWith('@g.us')) continue;
-        if (TARGET_GROUPS.length > 0 && !TARGET_GROUPS.includes(remoteJid)) continue;
-        const text = getMessageText(msg.message);
-        if (!text || !/format\s*(?:keep|kredit|po|preorder)|barang\s*(?:keep|po|kredit)|remar?ks/i.test(text)) continue;
-
-        const custPhone = extractCustomerPhone(text);
-        const msgTsMs = toReactionTimestampMs(msg.messageTimestamp);
-        if (msg.key?.id) {
-          messageCache.set(msg.key.id, {
-            id: msg.key.id,
-            remoteJid,
-            text,
-            customerPhone: custPhone,
-            adminSosmed: normalizePhoneDigits(msg.key?.participantAlt || msg.key?.participantPn || msg.key?.participant || ''),
-            timestamp: msgTsMs
-          });
-        }
-
-        if (Array.isArray(msg.reactions) && msg.reactions.length > 0 && msg.key?.id) {
-          for (const rx of msg.reactions) {
-            const rxKey = rx?.key || {};
-            const rJid = rxKey.participantAlt || rxKey.participantPn || rxKey.participant || (rxKey.fromMe ? (sock.user?.id || '') : '') || '';
-            const rEmoji = (rx?.text || '').trim();
-            if (rJid && rEmoji !== '') {
-              const rTsMs = toReactionTimestampMs(rx?.senderTimestampMs ?? msg.messageTimestamp);
-              const rName = jidPushNameMap.get(String(rJid).replace(/@.+$/, '').split(':')[0]) || '';
-              await handleReactionEvent(msg.key.id, remoteJid, rJid, rEmoji, rName, rTsMs);
-            }
-          }
-        }
-      } catch (e) {}
-    }
-    schedulePersistMessageCache();
-  });
-
   // Cache Group Metadata in-memory untuk pemetaan cepat LID ke nomor WhatsApp (628xxx)
   const groupMetadataCache = new Map();
 
@@ -1534,8 +1453,8 @@ async function startBaileysSocket(ctx) {
       return n > 1e12 ? n : (n > 1e9 ? n * 1000 : Date.now());
     }
     if (typeof rawTs === 'object' && typeof rawTs.low === 'number' && typeof rawTs.high === 'number') {
-      const val = (rawTs.high >>> 0) * 4294967296 + (rawTs.low >>> 0);
-      return val > 1e12 ? val : (val > 1e9 ? val * 1000 : Date.now());
+      const ms = (rawTs.high >>> 0) * 4294967296 + (rawTs.low >>> 0);
+      return ms > 1e12 ? ms : Date.now();
     }
     return Date.now();
   }

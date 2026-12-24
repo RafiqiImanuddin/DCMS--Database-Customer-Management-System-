@@ -565,7 +565,6 @@ async function exportKeepDataXlsx() {
 
         const headers = [
             'No',
-            'ID Keep',
             'Tanggal Keep',
             'Timestamp Keep',
             'Nama Customer',
@@ -599,7 +598,6 @@ async function exportKeepDataXlsx() {
 
             data.push([
                 idx + 1,
-                r.id ? '#' + r.id : '-',
                 r['Tanggal Keep'] || r['tanggal'] || (r['Timestamp'] ? String(r['Timestamp']).split(' ')[0] : '-'),
                 r['Timestamp'] || r['keep_timestamp'] || '-',
                 r['Nama'] || r['nama'] || '-',
@@ -625,7 +623,6 @@ async function exportKeepDataXlsx() {
         // Styling: Lebar kolom terukur rapi
         ws['!cols'] = [
             { wch: 6 },  // No
-            { wch: 10 }, // ID Keep
             { wch: 15 }, // Tanggal Keep
             { wch: 20 }, // Timestamp Keep
             { wch: 24 }, // Nama Customer

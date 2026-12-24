@@ -301,10 +301,9 @@ class SosmedKeepWebhookController extends Controller
             // 3. DAN barang yang dibeli sama ($sameBarang)
             // Jika barangnya berbeda (misal beli HP lalu beli aksesoris) atau beda grup, TIDAK dianggap duplikat!
             if ($sameGroup && $samePhone && $sameBarang) {
-                $candTime = $cand->keep_timestamp ?: $cand->created_at;
-                $diffSec = abs($candTime ? $now->diffInSeconds($candTime) : 0);
+                $diffSec = abs($cand->created_at ? now()->diffInSeconds($cand->created_at) : 0);
                 // Batas toleransi 15 menit (900 detik)
-                if ($diffSec < 900 || empty($candTime)) {
+                if ($diffSec < 900 || empty($cand->created_at)) {
                     $foundDuplicate = $cand;
                     break;
                 }
@@ -473,10 +472,6 @@ class SosmedKeepWebhookController extends Controller
                         ->orWhere('report_ar', 'like', "%{$search}%")
                         ->orWhere('nama_tim_follow_up', 'like', "%{$search}%");
                     if ($digits !== '') {
-                        $cleanSearchId = ltrim((string) $search, '#');
-                        if (ctype_digit($cleanSearchId)) {
-                            $q->orWhere('id', (int) $cleanSearchId);
-                        }
                         $q->orWhere('nomor_wa', 'like', "%{$digits}%")
                             ->orWhere('nomor_fu', 'like', "%{$digits}%")
                             ->orWhere('nomor_follow_up', 'like', "%{$digits}%");
@@ -1050,9 +1045,8 @@ class SosmedKeepWebhookController extends Controller
                 if ($resolvedName) {
                     $queue[$existingIdx]['name'] = $resolvedName;
                 }
-                if (! empty($cleanNomorFU) && (! $this->isWhatsAppLidNumber($incomingNormalizedFU) || empty($queue[$existingIdx]['phone']))) {
+                if (! empty($cleanNomorFU)) {
                     $queue[$existingIdx]['phone'] = $cleanNomorFU;
-                    $queue[$existingIdx]['norm'] = $incomingNormalizedFU;
                 }
             } else {
                 $queue[] = [
