@@ -354,7 +354,8 @@ function addReactionLog(log) {
 // ==============================================================================
 function extractCustomerPhone(text) {
   if (!text || typeof text !== 'string') return '';
-  const match = text.match(/(?:nomor\s*wa|no\s*wa|nomor|no\s*hp|hp|telepon|no\s*whatsapp)\s*[:=]\s*([+0-9\s-]{8,})/i);
+  const cleanedText = text.replace(/[*_~]/g, '');
+  const match = cleanedText.match(/(?:nomor\.?\s*wa|no\.?\s*wa|nomor|no\.?\s*hp|hp|telepon|no\.?\s*whatsapp)\s*[:=\-]\s*([+0-9\s\-]{8,})/i);
   if (match && match[1]) {
     let clean = match[1].replace(/\D/g, '');
     if (clean.startsWith('0')) {

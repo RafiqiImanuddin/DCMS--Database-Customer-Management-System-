@@ -450,4 +450,48 @@ class GoogleSheetKeepSyncTest extends TestCase
             ->assertJsonPath('data.0.nama', 'Chatalia')
             ->assertJsonPath('data.0.timestamp_fu', '2026-12-23 09:24:10');
     }
+
+    public function test_parse_sheet_timestamp_handles_indonesian_formats_and_falls_back_to_tanggal_column(): void
+    {
+        /** @var GoogleSheetKeepSyncService $service */
+        $service = app(GoogleSheetKeepSyncService::class);
+
+        $this->assertSame('2026-12-23 14:20:10', $service->parseSheetTimestamp('23/12/2026 14.20.10')?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-23 12:55:00', $service->parseSheetTimestamp('23/12/2026, 12:55 WITA')?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-22 09:15:00', $service->parseSheetTimestamp('22 Des 2026 09.15')?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-21 16:43:20', $service->parseSheetTimestamp('2026-12-21 16.43.20')?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-20 08:30:00', $service->parseSheetTimestamp('20-12-26 08:30')?->format('Y-m-d H:i:s'));
+
+        // Uji sync CSV dengan Timestamp titik Indonesia + baris dengan Timestamp kosong yang fallback ke kolom Tanggal
+        $admin = User::factory()->create(['role' => 'superadmin']);
+        $csvHeaders = [
+            'Timestamp', 'Nama', 'Nomor WA', 'Barang Keep', 'Cabang', 'Status', 'PERIODE', 'Tanggal',
+        ];
+        $rows = [
+            ['22/12/2026 16.43.20', 'Rita Dot', '087852513618', 'Redmi 17', 'MISTORE', 'PENDING', 'Desember-26', '22/12/2026'],
+            ['', 'Andi Tanggal', '081234567890', 'iPhone 15', 'BJMC', 'PENDING', 'Desember-26', '21/12/2026'],
+        ];
+        $stream = fopen('php://temp', 'r+');
+        fputcsv($stream, $csvHeaders);
+        foreach ($rows as $r) {
+            fputcsv($stream, $r);
+        }
+        rewind($stream);
+        $csv = (string) stream_get_contents($stream);
+        fclose($stream);
+
+        Http::fake([
+            'https://docs.google.com/spreadsheets/d/*' => Http::response($csv, 200),
+        ]);
+
+        $syncRes = $this->actingAs($admin)->postJson(route('api.sosmed.import_google_sheet'), [
+            'scope' => 'all',
+        ]);
+        $syncRes->assertOk()->assertJsonPath('inserted', 2);
+
+        $rita = SosmedKeep::where('nama', 'Rita Dot')->firstOrFail();
+        $andi = SosmedKeep::where('nama', 'Andi Tanggal')->firstOrFail();
+        $this->assertSame('2026-12-22 16:43:20', $rita->keep_timestamp?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-21 00:00:00', $andi->keep_timestamp?->format('Y-m-d H:i:s'));
+    }
 }

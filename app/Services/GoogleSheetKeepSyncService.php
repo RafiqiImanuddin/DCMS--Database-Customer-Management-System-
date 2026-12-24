@@ -302,6 +302,11 @@ class GoogleSheetKeepSyncService
 
             $timestampRaw = $this->cleanUtf8($data['timestamp'] ?? null);
             $parsedTimestamp = $this->parseSheetTimestamp($timestampRaw);
+            if ($parsedTimestamp === null) {
+                $tanggalRaw = $this->cleanUtf8($data['tanggal'] ?? null);
+                $parsedTimestamp = $this->parseSheetTimestamp($tanggalRaw);
+            }
+            $timestampMissing = $parsedTimestamp === null;
 
             if ($nama === '' && $barangKeep === '' && $rawWA === '' && $parsedTimestamp === null) {
                 $skipped++;
@@ -343,6 +348,7 @@ class GoogleSheetKeepSyncService
             $rowPayload = [
                 'message_id' => $this->cleanUtf8($data['messageid'] ?? $data['message id'] ?? null, 100) ?: null,
                 'keep_timestamp' => $parsedTimestamp ? $parsedTimestamp->format('Y-m-d H:i:s') : $nowStr,
+                '_timestamp_missing' => $timestampMissing,
                 'nomor_sender' => $this->normalizePhone((string) ($data['nomor sender'] ?? '')) ?: $this->cleanUtf8($data['nomor sender'] ?? null, 35),
                 'grup_id' => $this->cleanUtf8($data['grup id'] ?? null, 120),
                 'sender' => $this->cleanUtf8($data['sender'] ?? null, 120),
@@ -513,6 +519,7 @@ class GoogleSheetKeepSyncService
 
             if ($matched === null) {
                 $insertRow = $row;
+                unset($insertRow['_timestamp_missing']);
                 if ($hasTimestampFuCol) {
                     $hasFu = \App\Models\SosmedKeep::hasAssignedFollowUpData(
                         $insertRow['nama_tim_follow_up'] ?? null,
@@ -664,6 +671,9 @@ class GoogleSheetKeepSyncService
             $oldVal = $existing->{$field} ?? null;
 
             if ($field === 'keep_timestamp' || $field === 'tanggal_input_ar') {
+                if ($field === 'keep_timestamp' && ! empty($sheetRow['_timestamp_missing'])) {
+                    continue;
+                }
                 $normNew = $this->normalizeDbTimestamp($newVal);
                 $normOld = $this->normalizeDbTimestamp($oldVal);
                 if ($normNew !== '' && $normNew !== $normOld) {
@@ -742,7 +752,7 @@ class GoogleSheetKeepSyncService
     }
 
     /**
-     * Parse format tanggal dari Google Spreadsheet (m/d/Y, d/m/Y, atau ISO Y-m-d).
+     * Parse format tanggal dari Google Spreadsheet (m/d/Y, d/m/Y, ISO, lokal titik HH.mm.ss, atau bulan Indonesia).
      */
     public function parseSheetTimestamp(?string $val, bool $preferMonthFirst = true): ?Carbon
     {
@@ -755,13 +765,27 @@ class GoogleSheetKeepSyncService
             return null;
         }
 
-        if (preg_match('/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/', $trimmed, $m)) {
+        // Bersihkan suffix zona waktu (WITA/WIB/WIT), koma pemisah tanggal-jam, dan spasi ganda
+        $normalized = preg_replace('/\b(WITA|WIB|WIT)\b/iu', '', $trimmed) ?? $trimmed;
+        $normalized = str_replace(',', ' ', $normalized);
+        $normalized = trim(preg_replace('/\s+/', ' ', $normalized) ?? $normalized);
+
+        if (preg_match('/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})(?:\s+(\d{1,2})[:.](\d{1,2})(?:[:.](\d{1,2}))?(?:\s*(AM|PM))?)?$/i', $normalized, $m)) {
             $p1 = (int) $m[1];
             $p2 = (int) $m[2];
             $year = (int) $m[3];
+            if ($year < 100) {
+                $year += 2000;
+            }
             $hour = (int) ($m[4] ?? 0);
             $minute = (int) ($m[5] ?? 0);
             $second = (int) ($m[6] ?? 0);
+            $ampm = strtoupper((string) ($m[7] ?? ''));
+            if ($ampm === 'PM' && $hour < 12) {
+                $hour += 12;
+            } elseif ($ampm === 'AM' && $hour === 12) {
+                $hour = 0;
+            }
 
             if ($p1 > 12) {
                 $day = $p1;
@@ -779,8 +803,26 @@ class GoogleSheetKeepSyncService
             }
         }
 
+        // Ubah pemisah jam bertitik pada format YYYY-MM-DD HH.MM.SS -> YYYY-MM-DD HH:MM:SS
+        $normalized = preg_replace('/(\s\d{1,2})\.(\d{2})(?:\.(\d{2}))?$/', '$1:$2:$3', $normalized) ?? $normalized;
+        $normalized = rtrim($normalized, ':');
+
+        // Translasi nama bulan Indonesia ke Inggris agar Carbon::parse mengenali "23 Des 2026 14:20"
+        $indoMonths = [
+            '/\bjanuari\b/iu' => 'January', '/\bfebruari\b/iu' => 'February', '/\bpebruari\b/iu' => 'February',
+            '/\bmaret\b/iu' => 'March', '/\bapril\b/iu' => 'April', '/\bmei\b/iu' => 'May',
+            '/\bjuni\b/iu' => 'June', '/\bjuli\b/iu' => 'July', '/\bagustus\b/iu' => 'August',
+            '/\bseptember\b/iu' => 'September', '/\boktober\b/iu' => 'October',
+            '/\bnovember\b/iu' => 'November', '/\bnopember\b/iu' => 'November', '/\bdesember\b/iu' => 'December',
+            '/\bjan\b/iu' => 'Jan', '/\bfeb\b/iu' => 'Feb', '/\bmar\b/iu' => 'Mar',
+            '/\bapr\b/iu' => 'Apr', '/\bjun\b/iu' => 'Jun', '/\bjul\b/iu' => 'Jul',
+            '/\bagu(?:st)?\b/iu' => 'Aug', '/\bsep(?:t)?\b/iu' => 'Sep', '/\bokt\b/iu' => 'Oct',
+            '/\bnov\b/iu' => 'Nov', '/\bdes\b/iu' => 'Dec',
+        ];
+        $normalized = preg_replace(array_keys($indoMonths), array_values($indoMonths), $normalized) ?? $normalized;
+
         try {
-            return Carbon::parse($trimmed, 'Asia/Makassar');
+            return Carbon::parse($normalized, 'Asia/Makassar');
         } catch (\Throwable) {
             return null;
         }
