@@ -2411,7 +2411,8 @@ async function loadKeepData(callbackOrSilent = false, maybeCallback = null) {
           const cleanBarang = String(item.barang_keep || '').toLowerCase().replace(/[^a-z0-9]/g, '');
           const cleanNama = String(item.nama || '').toLowerCase().replace(/[^a-z0-9]/g, '');
           const cleanGroup = String(item.grup_id || item.cabang || item.grup || '').toLowerCase().trim();
-          const dedupeKey = last8 ? `${cleanGroup}_${last8}_${cleanBarang.slice(0, 16)}` : `id_${item.id}`;
+          const keepDateKey = (typeof parseDateToISO === 'function' ? parseDateToISO(item.keep_timestamp) : '') || String(item.keep_timestamp || '').slice(0, 10) || 'nodate';
+          const dedupeKey = last8 ? `${cleanGroup}_${last8}_${cleanBarang.slice(0, 16)}_${keepDateKey}` : `id_${item.id}`;
 
           if (seenMap.has(dedupeKey)) {
             const existingIdx = seenMap.get(dedupeKey);
@@ -3303,12 +3304,13 @@ function applyKeepFilters() {
       if (!repAR.includes(reportARVal)) return false;
     }
 
-    // 5. Keyword search (Name, Phone, Item, AR, Notes, Cabang, Sosmed, Tim FU)
+    // 5. Keyword search (ID, Name, Phone, Item, AR, Notes, Cabang, Sosmed, Tim FU)
     if (keyword) {
       const cab = resolveKeepRecordCabang(r);
       const fuName = String(r['Nama Tim Follow Up'] || r['nama_tim_follow_up'] || '');
       const fuPhone = String(r['Nomor FU'] || r['nomor_fu'] || r['Nomor Follow Up'] || '');
-      const combined = `${r['Nama'] || ''} ${r['Nomor WA'] || ''} ${r['Barang Keep'] || ''} ${r['REPORT AR'] || ''} ${r['Catatan'] || ''} ${r['Feedback Tim FU'] || ''} ${cab} ${r['Kode Sosmed'] || ''} ${fuName} ${fuPhone}`.toLowerCase();
+      const rowIdTag = r.id ? `#${r.id} ${r.id}` : '';
+      const combined = `${rowIdTag} ${r['Nama'] || ''} ${r['Nomor WA'] || ''} ${r['Barang Keep'] || ''} ${r['REPORT AR'] || ''} ${r['Catatan'] || ''} ${r['Feedback Tim FU'] || ''} ${cab} ${r['Kode Sosmed'] || ''} ${fuName} ${fuPhone}`.toLowerCase();
       if (!combined.includes(keyword)) return false;
     }
 
@@ -6012,6 +6014,10 @@ function renderKeepPage() {
       </button>
     ` : '';
 
+    const keepIdBadge = r.id ? `
+      <span class="inline-flex items-center rounded bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600 hover:bg-slate-200 transition cursor-pointer shrink-0" title="Primary Key SQL (Klik untuk salin ID #${r.id})" onclick="event.stopPropagation(); navigator.clipboard && navigator.clipboard.writeText('${r.id}'); if (typeof showSaveToast === 'function') showSaveToast('ID Keep #${r.id} disalin');">#${r.id}</span>
+    ` : '';
+
     const custHtml = `
       <div class="flex items-center gap-2">
         ${deleteBtnHtml}
@@ -6019,7 +6025,10 @@ function renderKeepPage() {
           ${initials}
         </div>
         <div class="min-w-0">
-          <div class="font-bold text-slate-900 text-xs truncate max-w-[160px]" title="${custName}">${custName}</div>
+          <div class="flex items-center gap-1.5">
+            <div class="font-bold text-slate-900 text-xs truncate max-w-[140px]" title="${custName}">${custName}</div>
+            ${keepIdBadge}
+          </div>
           <div class="flex items-center gap-1.5">
             ${(normWA && normWA.length >= 8 && !window.IS_GUEST) ? `
               <a href="https://wa.me/${normWA}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 transition" title="Hubungi customer di WhatsApp">
@@ -6248,7 +6257,8 @@ function applyMarketplaceFilters() {
       const meta = detectMarketplaceMeta(r);
       const fuName = String(r['Nama Tim Follow Up'] || r['nama_tim_follow_up'] || '');
       const fuPhone = String(r['Nomor FU'] || r['nomor_fu'] || r['Nomor Follow Up'] || '');
-      const combined = `${r['Nama'] || ''} ${r['Nomor WA'] || ''} ${r['Barang Keep'] || ''} ${r['REPORT AR'] || ''} ${r['Catatan'] || ''} ${r['Feedback Tim FU'] || ''} ${r['Kode Sosmed'] || ''} ${meta.label} ${meta.orderNo} ${fuName} ${fuPhone}`.toLowerCase();
+      const rowIdTag = r.id ? `#${r.id} ${r.id}` : '';
+      const combined = `${rowIdTag} ${r['Nama'] || ''} ${r['Nomor WA'] || ''} ${r['Barang Keep'] || ''} ${r['REPORT AR'] || ''} ${r['Catatan'] || ''} ${r['Feedback Tim FU'] || ''} ${r['Kode Sosmed'] || ''} ${meta.label} ${meta.orderNo} ${fuName} ${fuPhone}`.toLowerCase();
       if (!combined.includes(keyword)) return false;
     }
 
@@ -6410,6 +6420,10 @@ function renderMarketplacePage() {
       </button>
     ` : '';
 
+    const mpIdBadge = r.id ? `
+      <span class="inline-flex items-center rounded bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600 hover:bg-slate-200 transition cursor-pointer shrink-0" title="Primary Key SQL (Klik untuk salin ID #${r.id})" onclick="event.stopPropagation(); navigator.clipboard && navigator.clipboard.writeText('${r.id}'); if (typeof showSaveToast === 'function') showSaveToast('ID Keep #${r.id} disalin');">#${r.id}</span>
+    ` : '';
+
     const custHtml = `
       <div class="flex items-center gap-2">
         ${deleteBtnHtml}
@@ -6417,7 +6431,10 @@ function renderMarketplacePage() {
           ${initials}
         </div>
         <div class="min-w-0">
-          <div class="font-bold text-slate-900 text-xs truncate max-w-[160px]" title="${escapeHtml(custName)}">${escapeHtml(custName)}</div>
+          <div class="flex items-center gap-1.5">
+            <div class="font-bold text-slate-900 text-xs truncate max-w-[140px]" title="${escapeHtml(custName)}">${escapeHtml(custName)}</div>
+            ${mpIdBadge}
+          </div>
           <div class="flex items-center gap-1.5">
             ${(normWA && normWA.length >= 8 && !window.IS_GUEST) ? `
               <a href="https://wa.me/${normWA}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 transition">
@@ -6835,14 +6852,17 @@ async function pollLatestKeepData() {
           latestKnownKeepId = numId;
         }
 
-        // Cek duplikasi di client: ID sama ATAU (Nomor WA sama & Barang Keep sama)
+        // Cek duplikasi di client: ID sama ATAU (Tanggal sama & Nomor WA sama & Barang Keep sama)
         const itemCleanWA = String(item.nomor_wa || '').replace(/\D/g, '');
         const itemLast8 = itemCleanWA.length >= 8 ? itemCleanWA.slice(-8) : itemCleanWA;
         const itemCleanBarang = String(item.barang_keep || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const itemDateKey = (typeof parseDateToISO === 'function' ? parseDateToISO(item.keep_timestamp) : '') || String(item.keep_timestamp || '').slice(0, 10);
 
         const existingDupIdx = Array.isArray(rawKeepRows) ? rawKeepRows.findIndex(r => {
           if (r.id === item.id) return true;
           if (!itemLast8) return false;
+          const rDateKey = (typeof parseDateToISO === 'function' ? parseDateToISO(r['Timestamp'] || r.keep_timestamp) : '') || String(r['Timestamp'] || r.keep_timestamp || '').slice(0, 10);
+          if (itemDateKey && rDateKey && itemDateKey !== rDateKey) return false;
           const rCleanWA = String(r['Nomor WA'] || r.nomor_wa || '').replace(/\D/g, '');
           const rLast8 = rCleanWA.length >= 8 ? rCleanWA.slice(-8) : rCleanWA;
           if (rLast8 !== itemLast8) return false;

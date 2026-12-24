@@ -472,6 +472,10 @@ class SosmedKeepWebhookController extends Controller
                         ->orWhere('report_ar', 'like', "%{$search}%")
                         ->orWhere('nama_tim_follow_up', 'like', "%{$search}%");
                     if ($digits !== '') {
+                        $cleanSearchId = ltrim((string) $search, '#');
+                        if (ctype_digit($cleanSearchId)) {
+                            $q->orWhere('id', (int) $cleanSearchId);
+                        }
                         $q->orWhere('nomor_wa', 'like', "%{$digits}%")
                             ->orWhere('nomor_fu', 'like', "%{$digits}%")
                             ->orWhere('nomor_follow_up', 'like', "%{$digits}%");
@@ -1045,8 +1049,9 @@ class SosmedKeepWebhookController extends Controller
                 if ($resolvedName) {
                     $queue[$existingIdx]['name'] = $resolvedName;
                 }
-                if (! empty($cleanNomorFU)) {
+                if (! empty($cleanNomorFU) && (! $this->isWhatsAppLidNumber($incomingNormalizedFU) || empty($queue[$existingIdx]['phone']))) {
                     $queue[$existingIdx]['phone'] = $cleanNomorFU;
+                    $queue[$existingIdx]['norm'] = $incomingNormalizedFU;
                 }
             } else {
                 $queue[] = [
