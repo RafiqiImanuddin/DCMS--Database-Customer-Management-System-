@@ -81,7 +81,7 @@
 
                 <div id="keepTableViewContainer" class="space-y-5">
 <!-- 2. Metric Cards: Color Palette & Border-L Selaras Customer & Outreach (Clickable Filters) -->
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-4">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
             <!-- Card 1: Total Keep -->
             <div id="cardKeepTotal" class="dcms-card p-4 border-l-4 border-l-brand-500 cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition duration-150 select-none" onclick="filterByKeepStatus('ALL')" title="Klik untuk menampilkan semua data keep">
                 <div class="flex items-center justify-between text-slate-500">
@@ -185,21 +185,6 @@
                     <span class="inline-flex items-center rounded-md bg-purple-50 border border-purple-200 px-1.5 py-0.5 text-[11px] font-bold text-purple-700" id="keepClosingRateFraction">0/0</span>
                 </div>
                 <div class="mt-0.5 text-[11px] text-slate-500">Rasio keberhasilan WIN</div>
-            </div>
-
-            <!-- Card 8: Total Omset (Cross-Selling) -->
-            <div id="cardKeepOmzet" class="dcms-card p-4 border-l-4 border-l-teal-500 cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition duration-150 select-none" onclick="filterByKeepStatus('WIN')" title="Total omset WIN yang faktur AR-nya tercatat di file Cross-Selling">
-                <div class="flex items-center justify-between text-slate-500">
-                    <span class="text-[11px] font-bold uppercase tracking-wider text-teal-800">Total Omset</span>
-                    <div class="grid size-7 place-items-center rounded-lg bg-teal-50 text-teal-600">
-                        <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
-                    </div>
-                </div>
-                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
-                    <div class="text-xl font-black text-teal-700 leading-tight" id="keepTotalOmzet">Rp 0</div>
-                    <span class="inline-flex items-center rounded-md bg-teal-50 border border-teal-200 px-1.5 py-0.5 text-[11px] font-bold text-teal-700" id="keepTotalOmzetBadge">0 AR</span>
-                </div>
-                <div class="mt-0.5 text-[11px] text-slate-500" id="keepTotalOmzetSub">Sumber: File Cross-Selling</div>
             </div>
         </div>
 
@@ -306,62 +291,6 @@
                     <button class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 hover:border-slate-300 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer" id="btnKeepPrev" onclick="changeKeepPage(-1)">&laquo; Sebelumnya</button>
                     <span id="keepCurrentPageText" class="px-3 py-1.5 font-bold text-slate-700 bg-white border border-slate-200 rounded-xl shadow-xs">Halaman 1 / 1</span>
                     <button class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 hover:border-slate-300 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer" id="btnKeepNext" onclick="changeKeepPage(1)">Selanjutnya &raquo;</button>
-                </div>
-            </div>
-        </section>
-
-        <!-- 5. Progress Omset Cross-Selling & Closing Rate Month-by-Month (Full History SQL) -->
-        <section class="dcms-card p-5 space-y-4" id="keepMonthlyProgressSection">
-            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <div class="flex items-center gap-2 flex-wrap">
-                        <h2 class="text-sm font-black text-slate-900 uppercase tracking-wide">Progress Omset &amp; Closing Rate (Month-by-Month)</h2>
-                        <span class="inline-flex items-center rounded-full bg-teal-50 border border-teal-200 px-2 py-0.5 text-[10px] font-bold text-teal-700">History SQL Cross-Selling</span>
-                    </div>
-                    <p class="mt-0.5 text-xs text-slate-500">Rekap akumulasi seluruh bulan dari database SQL (snapshot permanen omset WIN per faktur AR unik).</p>
-                </div>
-
-                <div class="flex items-center gap-2 flex-wrap">
-                    <select id="keepMonthlyScopeSelect" onchange="if(window.loadKeepMonthlyProgressChart){window.loadKeepMonthlyProgressChart();}" class="dcms-input py-1.5 px-3 text-xs font-semibold text-slate-700 w-auto">
-                        <option value="all" selected>Semua Keep (Reguler + Marketplace)</option>
-                        <option value="regular">Format Keep Reguler</option>
-                        <option value="marketplace">Marketplace (Online)</option>
-                    </select>
-                    <button type="button" onclick="if(window.loadKeepMonthlyProgressChart){window.loadKeepMonthlyProgressChart();}" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs transition cursor-pointer" title="Muat ulang grafik bulanan">
-                        <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
-                        <span>Refresh</span>
-                    </button>
-                </div>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2 text-xs">
-                <span class="inline-flex items-center gap-1 rounded-lg bg-slate-100 border border-slate-200 px-2.5 py-1 font-bold text-slate-700" id="keepMonthlySummaryKeep">Total Keep: 0</span>
-                <span class="inline-flex items-center gap-1 rounded-lg bg-purple-50 border border-purple-200 px-2.5 py-1 font-bold text-purple-700" id="keepMonthlySummaryRate">Closing Rate: 0.00%</span>
-                <span class="inline-flex items-center gap-1 rounded-lg bg-teal-50 border border-teal-200 px-2.5 py-1 font-bold text-teal-700" id="keepMonthlySummaryOmzet">Total Omset Crosselling: Rp 0</span>
-            </div>
-
-            <div class="grid gap-4 lg:grid-cols-12 items-start">
-                <div class="lg:col-span-7 rounded-2xl border border-slate-200/80 bg-slate-50/40 p-3" style="height: 290px;">
-                    <canvas id="keepMonthlyProgressChart"></canvas>
-                </div>
-                <div class="lg:col-span-5 overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
-                    <div class="overflow-x-auto max-h-[290px] overflow-y-auto">
-                        <table class="w-full text-left text-xs">
-                            <thead class="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 sticky top-0">
-                                <tr>
-                                    <th class="px-3 py-2.5">Bulan</th>
-                                    <th class="px-2 py-2.5 text-right">Keep</th>
-                                    <th class="px-2 py-2.5 text-right">WIN</th>
-                                    <th class="px-2 py-2.5 text-right">Rate</th>
-                                    <th class="px-3 py-2.5 text-right">Omset</th>
-                                    <th class="px-2 py-2.5 text-right">MoM</th>
-                                </tr>
-                            </thead>
-                            <tbody id="keepMonthlyProgressTableBody" class="divide-y divide-slate-100">
-                                <tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Memuat data progres bulanan...</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
                 </div>
             </div>
         </section>
@@ -647,7 +576,6 @@ async function exportKeepDataXlsx() {
             'Kode Sosmed',
             'Cabang',
             'Report No. AR',
-            'Omset AR (Cross-Selling)',
             'Nama Tim Follow Up',
             'Nomor WhatsApp Tim FU',
             'Timestamp FU',
@@ -682,7 +610,6 @@ async function exportKeepDataXlsx() {
                 r['Kode Sosmed'] || r['kode_sosmed'] || '-',
                 cab,
                 r['REPORT AR'] || r['report_ar'] || '-',
-                (!window.IS_GUEST && typeof r['Omset AR'] === 'number') ? r['Omset AR'] : '-',
                 r['Nama Tim Follow Up'] || r['nama_tim_follow_up'] || r['fu_name'] || '-',
                 fuPhoneStr,
                 r['Timestamp FU'] || r['timestamp_fu'] || '-',
@@ -709,7 +636,6 @@ async function exportKeepDataXlsx() {
             { wch: 14 }, // Kode Sosmed
             { wch: 15 }, // Cabang
             { wch: 16 }, // Report No. AR
-            { wch: 22 }, // Omset AR (Cross-Selling)
             { wch: 22 }, // Nama Tim Follow Up
             { wch: 18 }, // Nomor WhatsApp Tim FU
             { wch: 20 }, // Timestamp FU

@@ -229,16 +229,6 @@ class KeepCrossSellingMatcher
                         $wasUpdated = true;
                     }
 
-                    // Simpan snapshot omset AR khusus dari total harga_jual Cross-Selling
-                    if (\Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'omzet_ar')) {
-                        $docOmzet = round((float) $docItems->sum('harga_jual'), 2);
-                        $storedOmzet = $keep->omzet_ar !== null ? round((float) $keep->omzet_ar, 2) : null;
-                        if ($storedOmzet === null || abs($storedOmzet - $docOmzet) >= 0.01) {
-                            $keep->omzet_ar = $docOmzet;
-                            $wasUpdated = true;
-                        }
-                    }
-
                     if ($wasUpdated) {
                         $keep->save();
                         $matchedCount++;
@@ -280,15 +270,6 @@ class KeepCrossSellingMatcher
                             $keep->report_ar = $primaryDoc;
                             $keep->tanggal_input_ar = $primaryDate ? now() : null;
                             $wasUpdated = true;
-                        }
-
-                        if (\Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'omzet_ar')) {
-                            $docOmzet = round((float) $docItems->sum('harga_jual'), 2);
-                            $storedOmzet = $keep->omzet_ar !== null ? round((float) $keep->omzet_ar, 2) : null;
-                            if ($storedOmzet === null || abs($storedOmzet - $docOmzet) >= 0.01) {
-                                $keep->omzet_ar = $docOmzet;
-                                $wasUpdated = true;
-                            }
                         }
 
                         $mismatchReason = $this->detectMismatchReason($barangKeep, $primaryDesc);
