@@ -2656,10 +2656,15 @@ class WorkspaceSosmedController extends Controller
         }
 
         $digits = preg_replace('/\D/', '', $query);
-
         $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
 
-        $results = DB::table('cross_sellings')
+        $activeCrossImportIds = DB::table('cross_selling_imports')
+            ->where('status', 'completed')
+            ->groupBy('batch_label')
+            ->selectRaw('MAX(id) as id')
+            ->pluck('id');
+
+        $crossQuery = DB::table('cross_sellings')
             ->where(function ($q) use ($query, $digits, $likeOp) {
                 if ($digits !== '') {
                     $q->where('document_number', $digits)
@@ -2668,15 +2673,120 @@ class WorkspaceSosmedController extends Controller
                 $q->orWhere('document_number', $query)
                     ->orWhere('name', $likeOp, "%{$query}%")
                     ->orWhere('customer_vendor_name', $likeOp, "%{$query}%");
-            })
-            ->limit(100)
-            ->get();
+            });
+
+        if ($activeCrossImportIds->isNotEmpty()) {
+            $results = (clone $crossQuery)
+                ->whereIn('cross_selling_import_id', $activeCrossImportIds)
+                ->orderByDesc('cross_selling_import_id')
+                ->limit(200)
+                ->get();
+
+            if ($results->isEmpty()) {
+                $results = (clone $crossQuery)
+                    ->orderByDesc('cross_selling_import_id')
+                    ->limit(200)
+                    ->get();
+            }
+        } else {
+            $results = $crossQuery
+                ->orderByDesc('id')
+                ->limit(200)
+                ->get();
+        }
+
+        // Jika satu nomor AR muncul pada lebih dari satu batch upload aktif, ambil hanya batch terbaru agar item tidak ganda.
+        if ($results->isNotEmpty()) {
+            $latestImportPerDoc = [];
+            foreach ($results as $row) {
+                $docKey = strtoupper(trim((string) ($row->document_number ?? '')));
+                $impId = (int) ($row->cross_selling_import_id ?? 0);
+                if (! isset($latestImportPerDoc[$docKey]) || $impId > $latestImportPerDoc[$docKey]) {
+                    $latestImportPerDoc[$docKey] = $impId;
+                }
+            }
+
+            $results = $results->filter(function ($row) use ($latestImportPerDoc) {
+                $docKey = strtoupper(trim((string) ($row->document_number ?? '')));
+                return (int) ($row->cross_selling_import_id ?? 0) === $latestImportPerDoc[$docKey];
+            })->take(100)->values();
+        }
+
+        // Fallback ke tabel turnovers bila dokumen AR belum ada di cross_sellings (mis. hanya diupload di turnover).
+        if ($results->isEmpty() && $digits !== '') {
+            $activeTurnoverImportIds = DB::table('turnover_imports')
+                ->where('status', 'completed')
+                ->groupBy('batch_label')
+                ->selectRaw('MAX(id) as id')
+                ->pluck('id');
+
+            $turnoverQuery = DB::table('turnovers')
+                ->where(function ($q) use ($query, $digits) {
+                    $q->where('document_number', $digits)
+                        ->orWhere('document_number', $query);
+                });
+
+            if ($activeTurnoverImportIds->isNotEmpty()) {
+                $turnoverRows = (clone $turnoverQuery)
+                    ->whereIn('turnover_import_id', $activeTurnoverImportIds)
+                    ->orderByDesc('turnover_import_id')
+                    ->limit(50)
+                    ->get();
+
+                if ($turnoverRows->isEmpty()) {
+                    $turnoverRows = (clone $turnoverQuery)
+                        ->orderByDesc('turnover_import_id')
+                        ->limit(50)
+                        ->get();
+                }
+            } else {
+                $turnoverRows = $turnoverQuery
+                    ->orderByDesc('id')
+                    ->limit(50)
+                    ->get();
+            }
+
+            if ($turnoverRows->isNotEmpty()) {
+                $latestTurnoverImport = (int) $turnoverRows->max('turnover_import_id');
+                $results = $turnoverRows
+                    ->filter(fn ($row) => (int) ($row->turnover_import_id ?? 0) === $latestTurnoverImport)
+                    ->map(function ($row) {
+                        $cabangLabel = trim((string) ($row->sales_cabang ?: ($row->cabang ?: 'POS')));
+                        $remarksText = trim((string) ($row->remarks ?? ''));
+
+                        return (object) [
+                            'document_number' => $row->document_number,
+                            'no_hp_customer' => null,
+                            'name' => null,
+                            'customer_vendor_name' => null,
+                            'customer_vendor_code' => null,
+                            'dscription' => 'Transaksi Penjualan SAP (' . $cabangLabel . ')' . ($remarksText !== '' ? ' - ' . $remarksText : ''),
+                            'item_code' => null,
+                            'itms_grp_nam' => null,
+                            'group' => null,
+                            'brand' => null,
+                            'quantity' => 1,
+                            'harga_jual' => (float) ($row->total ?? 0),
+                            'gross_profit' => (float) ($row->gross_profit ?? 0),
+                            'sc_hl_code' => $row->slp_name,
+                            'slp_name' => $row->slp_name,
+                            'remarks' => $row->remarks,
+                            'posting_date' => $row->posting_date,
+                            'waktu' => null,
+                            'cabang' => $row->cabang,
+                            'source_table' => 'turnovers',
+                        ];
+                    })
+                    ->values();
+            }
+        }
 
         $isGuest = $request->user()?->isGuest();
         if ($isGuest) {
             $results = $results->map(function ($row) {
                 $row->no_hp_customer = \App\Support\DataMasker::maskPhone($row->no_hp_customer ?? null);
                 $row->harga_jual = 0;
+                $row->gross_profit = 0;
                 return $row;
             });
         }
@@ -2846,6 +2956,9 @@ class WorkspaceSosmedController extends Controller
 
         if ($format === 'client') {
             $rows = $query->orderBy('posting_date', 'asc')->get()->map(function ($r) use ($isGuest) {
+                $maskedPhone = $isGuest ? \App\Support\DataMasker::maskPhone($r->no_hp_customer ?? null) : $r->no_hp_customer;
+                $qty = (float) ($r->quantity ?? 0);
+
                 return [
                     'Document Number' => $r->document_number,
                     'document_number' => $r->document_number,
@@ -2856,14 +2969,23 @@ class WorkspaceSosmedController extends Controller
                     'ItmsGrpNam' => $r->itms_grp_nam,
                     'Group Name' => $r->group ?: $r->itms_grp_nam,
                     'Group' => $r->group ?: $r->itms_grp_nam,
+                    'Brand' => $r->brand,
+                    'Quantity' => $qty > 0 ? $qty : 1,
                     'Harga Jual' => $isGuest ? 0 : (float) $r->harga_jual,
                     'Total' => $isGuest ? 0 : (float) $r->harga_jual,
                     'GrossProfit' => $isGuest ? 0 : (float) $r->gross_profit,
                     'Posting Date' => $r->posting_date,
-                    'no_hp_customer' => $isGuest ? \App\Support\DataMasker::maskPhone($r->no_hp_customer ?? null) : $r->no_hp_customer,
+                    'Waktu' => $r->waktu ?? '',
+                    'No HP Customer' => $maskedPhone,
+                    'no_hp_customer' => $maskedPhone,
+                    'Name' => $r->name ?: $r->customer_vendor_name,
                     'name' => $r->name,
+                    'Customer/Vendor Code' => $r->customer_vendor_code,
                     'Customer/Vendor Name' => $r->customer_vendor_name,
+                    'SC/HL Code' => $r->sc_hl_code,
+                    'SlpName' => $r->slp_name,
                     'Sales Employee Name' => $r->slp_name,
+                    'Remarks' => $r->remarks,
                     'Cabang' => $r->cabang,
                 ];
             });

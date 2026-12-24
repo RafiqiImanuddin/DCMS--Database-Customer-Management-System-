@@ -1940,31 +1940,41 @@ function performSearch(query) {
   }
 }
 
-// PENCARIAN DATABASE PUSAT (POSTGRESQL DCMS FALLBACK)
+function mapDbArRowToClientRow(r) {
+  return {
+    'Document Number': r.document_number,
+    'No HP Customer': r.no_hp_customer,
+    'Name': r.name || r.customer_vendor_name,
+    'Customer/Vendor Name': r.customer_vendor_name || r.name,
+    'Customer/Vendor Code': r.customer_vendor_code,
+    'Dscription': r.dscription,
+    'ItemCode': r.item_code,
+    'ItmsGrpNam': r.itms_grp_nam,
+    'Group': r.group || r.itms_grp_nam,
+    'Group Name': r.group || r.itms_grp_nam,
+    'Brand': r.brand,
+    'Quantity': Number(r.quantity) || 1,
+    'Harga Jual': Number(r.harga_jual) || 0,
+    'GrossProfit': Number(r.gross_profit) || 0,
+    'SC/HL Code': r.sc_hl_code,
+    'SlpName': r.slp_name,
+    'Sales Employee Name': r.slp_name,
+    'Remarks': r.remarks,
+    'Posting Date': r.posting_date,
+    'Waktu': r.waktu || '',
+    'Cabang': r.cabang
+  };
+}
+
+// PENCARIAN DATABASE PUSAT (SQL DCMS FALLBACK)
 async function searchArFromDatabase(cleanQ, query) {
   showSaveToast(`🔍 Mencari data "${query}" di Database Pusat...`);
   try {
-    const res = await fetch(`/api/search-ar?query=${encodeURIComponent(cleanQ)}`);
+    const res = await fetch(`/api/search-ar?query=${encodeURIComponent(cleanQ)}`, { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
       if (data.rows && data.rows.length > 0) {
-        const mappedRows = data.rows.map(r => ({
-          'Document Number': r.document_number,
-          'No HP Customer': r.no_hp_customer,
-          'Name': r.name || r.customer_vendor_name,
-          'Customer/Vendor Name': r.customer_vendor_name || r.name,
-          'Customer/Vendor Code': r.customer_vendor_code,
-          'Dscription': r.dscription,
-          'ItemCode': r.item_code,
-          'Brand': r.brand,
-          'Quantity': r.quantity,
-          'Harga Jual': r.harga_jual,
-          'SC/HL Code': r.sc_hl_code,
-          'SlpName': r.slp_name,
-          'Remarks': r.remarks,
-          'Posting Date': r.posting_date,
-          'Cabang': r.cabang
-        }));
+        const mappedRows = data.rows.map(mapDbArRowToClientRow);
 
         const digitsOnly = cleanQ.replace(/\D/g, '');
         if (cleanQ.startsWith('08') || cleanQ.startsWith('628') || cleanQ.startsWith('+62') || (digitsOnly.length >= 10 && !cleanQ.startsWith('26'))) {
@@ -7448,7 +7458,7 @@ let currentModalRows = [];
 let currentModalKeep = null;
 let currentModalCheckedItems = new Set();
 
-function openARDetailModal(docNumber, keepContext = null, sourceTitle = '') {
+async function openARDetailModal(docNumber, keepContext = null, sourceTitle = '') {
   const digitsOnly = String(docNumber || '').replace(/\D/g, '');
   if (!digitsOnly) {
     alert("Nomor Dokumen AR tidak valid.");
@@ -7462,6 +7472,28 @@ function openARDetailModal(docNumber, keepContext = null, sourceTitle = '') {
   }
   if (matchedRows.length === 0 && rawTurnoverRows && rawTurnoverRows.length > 0) {
     matchedRows = rawTurnoverRows.filter(r => String(r['Document Number'] || '').replace(/\D/g, '') === digitsOnly);
+  }
+
+  // 2. Fallback langsung ke SQL (/api/search-ar) agar transaksi Marketplace, non-sosmed,
+  // atau file Cross-Selling yang baru diunggah tetap tampil tanpa menunggu reload cache penuh.
+  if (matchedRows.length === 0) {
+    if (typeof showSaveToast === 'function') {
+      showSaveToast(`🔍 Mengambil detail Dokumen AR ${docNumber} dari database...`);
+    }
+    try {
+      const res = await fetch(`/api/search-ar?query=${encodeURIComponent(digitsOnly)}`, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && Array.isArray(data.rows) && data.rows.length > 0) {
+          const exactMatches = data.rows.filter(r => String(r.document_number || '').replace(/\D/g, '') === digitsOnly);
+          if (exactMatches.length > 0) {
+            matchedRows = exactMatches.map(mapDbArRowToClientRow);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('Gagal mengambil detail AR dari database SQL:', err);
+    }
   }
 
   if (matchedRows.length === 0) {
@@ -11763,20 +11795,12 @@ async function pollServerSyncStatus() {
       if (lastKnownSyncStatus.crosellingMtime && status.croselling.mtimeMs > lastKnownSyncStatus.crosellingMtime) {
         console.log('🔄 [Sync Engine] File Cross Selling baru terdeteksi dari Superadmin!');
         lastKnownSyncStatus.crosellingMtime = status.croselling.mtimeMs;
-        let resCross = await fetch(`/api/get-excel?type=croselling&t=${Date.now()}`);
-        if (!resCross.ok) {
-          resCross = await fetch(`/workspace-sosmed/CROSSELLING-12102026.xlsx?t=${Date.now()}`);
-        }
-        if (resCross.ok) {
-          const buf = await resCross.arrayBuffer();
-          parseCrosellingBuffer(buf);
-          await saveFileToIndexedDB('croselling_file', buf);
-          const uploader = status.croselling.uploader || 'Superadmin';
-          const ts = getFormattedTimestamp();
-          localStorage.setItem('gadgetmart_croselling_timestamp', ts);
-          updateCrosellingIndicator(`File Cross Selling terupdate per ${ts} (Sinkron dari ${uploader})`);
-          showSaveToast(`🔄 Database Cross Selling telah diperbarui otomatis dari ${uploader}!`);
-        }
+        await loadCrosellingDataAsync();
+        const uploader = status.croselling.uploader || 'Superadmin';
+        const ts = getFormattedTimestamp();
+        localStorage.setItem('gadgetmart_croselling_timestamp', ts);
+        updateCrosellingIndicator(`File Cross Selling terupdate per ${ts} (Sinkron dari ${uploader})`);
+        showSaveToast(`🔄 Database Cross Selling telah diperbarui otomatis dari ${uploader}!`);
       } else if (!lastKnownSyncStatus.crosellingMtime) {
         lastKnownSyncStatus.crosellingMtime = status.croselling.mtimeMs;
       }
