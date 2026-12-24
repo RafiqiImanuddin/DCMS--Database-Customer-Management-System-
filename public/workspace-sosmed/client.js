@@ -2454,6 +2454,7 @@ async function loadKeepData(callbackOrSilent = false, maybeCallback = null) {
           'Remarks': item.remarks || '',
           'Kode Sosmed': item.kode_sosmed || '',
           'REPORT AR': item.report_ar || '',
+          'Omset AR': (!window.IS_GUEST && item.omzet_ar !== null && item.omzet_ar !== undefined) ? Number(item.omzet_ar) : null,
           'Tanggal Input AR': item.tanggal_input_ar || '',
           'AR dari VLOOKUP': item.ar_vlookup || '',
           'Tanggal VLOOKUP': item.tanggal_vlookup || '',
@@ -3179,6 +3180,72 @@ function formatKeepClosingRate(winCount, totalCount) {
 }
 window.formatKeepClosingRate = formatKeepClosingRate;
 
+function extractCleanArDigits(val) {
+  const digits = String(val || '').replace(/\D/g, '');
+  if (digits.length < 4 || /^0+$/.test(digits)) return '';
+  return digits;
+}
+
+function resolveCrossSellingOmzetForKeepRow(r) {
+  if (!r || window.IS_GUEST) return null;
+  if (typeof r['Omset AR'] === 'number' && !Number.isNaN(r['Omset AR'])) {
+    return r['Omset AR'];
+  }
+  const arDigits = extractCleanArDigits(r['REPORT AR'] || r.report_ar || '');
+  if (!arDigits || !Array.isArray(rawCrosellingRows) || rawCrosellingRows.length === 0) {
+    return null;
+  }
+  let matched = false;
+  let sum = 0;
+  for (let i = 0; i < rawCrosellingRows.length; i++) {
+    const cr = rawCrosellingRows[i];
+    const crDigits = String(cr['Document Number'] || cr.document_number || '').replace(/\D/g, '');
+    if (crDigits === arDigits) {
+      matched = true;
+      sum += Number(cr['Harga Jual'] || cr.harga_jual || 0) || 0;
+    }
+  }
+  return matched ? Math.round(sum * 100) / 100 : null;
+}
+
+function computeKeepCrossSellingOmzetStats(rows) {
+  if (window.IS_GUEST || !Array.isArray(rows) || rows.length === 0) {
+    return { totalOmzet: 0, matchedArCount: 0, winWithArCount: 0 };
+  }
+  const seenWinAr = new Set();
+  const seenMatchedAr = new Set();
+  let totalOmzet = 0;
+
+  rows.forEach(r => {
+    if (resolveEffectiveKeepStatus(r) !== 'WIN') return;
+    const arDigits = extractCleanArDigits(r['REPORT AR'] || r.report_ar || '');
+    if (!arDigits || seenWinAr.has(arDigits)) return;
+    seenWinAr.add(arDigits);
+
+    const omzet = resolveCrossSellingOmzetForKeepRow(r);
+    if (typeof omzet === 'number' && !Number.isNaN(omzet)) {
+      totalOmzet += omzet;
+      seenMatchedAr.add(arDigits);
+    }
+  });
+
+  return {
+    totalOmzet: Math.round(totalOmzet * 100) / 100,
+    matchedArCount: seenMatchedAr.size,
+    winWithArCount: seenWinAr.size,
+  };
+}
+
+function formatReportArOmzetBadgeHtml(r, hasArDoc) {
+  if (!hasArDoc) return '';
+  if (window.IS_GUEST) return '';
+  const omzet = resolveCrossSellingOmzetForKeepRow(r);
+  if (typeof omzet === 'number' && !Number.isNaN(omzet)) {
+    return `<span class="inline-flex items-center rounded-md bg-teal-50 border border-teal-200/80 px-1.5 py-0.5 text-[10px] font-bold text-teal-700 font-mono whitespace-nowrap" title="Total Omset dari File Cross-Selling">${formatRupiah(omzet)}</span>`;
+  }
+  return `<span class="text-[10px] font-medium text-slate-400 whitespace-nowrap" title="Nomor AR belum tercatat di file Cross-Selling">Belum di Crosselling</span>`;
+}
+
 function setKeepKpiBannerMetrics(idMap, counts) {
   const total = counts.total || 0;
   const setText = (id, text) => {
@@ -3202,6 +3269,20 @@ function setKeepKpiBannerMetrics(idMap, counts) {
   setText(idMap.loseRatio, ratioPct(counts.lose || 0));
   setText(idMap.closingRate, ratioPct(counts.win || 0));
   setText(idMap.closingRateFraction, `${(counts.win || 0).toLocaleString('id-ID')}/${total.toLocaleString('id-ID')}`);
+  if (idMap.totalOmzet) {
+    if (window.IS_GUEST) {
+      setText(idMap.totalOmzet, 'Rp ••••••');
+      setText(idMap.totalOmzetBadge, 'Terbatas');
+      setText(idMap.totalOmzetSub, 'Disembunyikan untuk Guest');
+    } else {
+      const omzet = Number(counts.totalOmzet || 0);
+      const matched = Number(counts.matchedArCount || 0);
+      const winWithAr = Number(counts.winWithArCount || 0);
+      setText(idMap.totalOmzet, formatRupiah(omzet));
+      setText(idMap.totalOmzetBadge, `${matched.toLocaleString('id-ID')} AR`);
+      setText(idMap.totalOmzetSub, winWithAr > matched ? `${matched}/${winWithAr} AR WIN di Crosselling` : 'Sumber: File Cross-Selling');
+    }
+  }
 }
 
 function updateKeepActiveCardStyle(currentStatus) {
@@ -3346,6 +3427,7 @@ function applyKeepFilters() {
   });
 
   const total = kpiRows.length;
+  const keepOmzetStats = computeKeepCrossSellingOmzetStats(kpiRows);
 
   setKeepKpiBannerMetrics({
     totalCount: 'keepTotalCount',
@@ -3362,6 +3444,9 @@ function applyKeepFilters() {
     loseRatio: 'keepLoseRatio',
     closingRate: 'keepClosingRate',
     closingRateFraction: 'keepClosingRateFraction',
+    totalOmzet: 'keepTotalOmzet',
+    totalOmzetBadge: 'keepTotalOmzetBadge',
+    totalOmzetSub: 'keepTotalOmzetSub',
   }, {
     total,
     unassign: unassignCount,
@@ -3369,6 +3454,9 @@ function applyKeepFilters() {
     needToCheck: needToCheckCount,
     progress: progressCount,
     lose: loseCount,
+    totalOmzet: keepOmzetStats.totalOmzet,
+    matchedArCount: keepOmzetStats.matchedArCount,
+    winWithArCount: keepOmzetStats.winWithArCount,
   });
 
   // Render / Update Dashboard Top Performance OLA / SLA Cabang (tanpa baris yang dihapus dari grup)
@@ -6058,16 +6146,20 @@ function renderKeepPage() {
 
     // 2. REPORT AR CELL
     const arDoc = String(r['REPORT AR'] || '').trim();
+    const arOmzetHtml = formatReportArOmzetBadgeHtml(r, !!arDoc);
     const arHtml = arDoc ? `
-      <div class="inline-flex items-center gap-1.5 bg-brand-50 border border-brand-200 rounded-lg px-2.5 py-1" data-wa="${rawWA}" data-keep-idx="${keepRowIdx}" data-current-ar="${arDoc}">
-        <span class="font-mono text-xs font-bold text-brand-700 cursor-pointer hover:underline" onclick="openARDetailModalFromKeep(${keepRowIdx})" title="Klik untuk cek detail faktur AR">
-          ${arDoc}
-        </span>
-        ${!window.IS_GUEST ? `
-        <button type="button" class="text-slate-400 hover:text-brand-600 transition cursor-pointer" onclick="event.stopPropagation(); openKeepInputARModal(${keepRowIdx})" title="Ubah nomor AR">
-          <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125"/></svg>
-        </button>
-        ` : ''}
+      <div class="flex flex-col items-center gap-1" data-wa="${rawWA}" data-keep-idx="${keepRowIdx}" data-current-ar="${arDoc}">
+        <div class="inline-flex items-center gap-1.5 bg-brand-50 border border-brand-200 rounded-lg px-2.5 py-1">
+          <span class="font-mono text-xs font-bold text-brand-700 cursor-pointer hover:underline" onclick="openARDetailModalFromKeep(${keepRowIdx})" title="Klik untuk cek detail faktur AR">
+            ${arDoc}
+          </span>
+          ${!window.IS_GUEST ? `
+          <button type="button" class="text-slate-400 hover:text-brand-600 transition cursor-pointer" onclick="event.stopPropagation(); openKeepInputARModal(${keepRowIdx})" title="Ubah nomor AR">
+            <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125"/></svg>
+          </button>
+          ` : ''}
+        </div>
+        ${arOmzetHtml}
       </div>
     ` : `
       <div class="inline-block" data-wa="${rawWA}" data-keep-idx="${keepRowIdx}" data-current-ar="">
@@ -6323,6 +6415,19 @@ function applyMarketplaceFilters() {
   setTxt('mpClosingRateFraction', `${winCount.toLocaleString('id-ID')}/${activeDenom.toLocaleString('id-ID')}`);
   setTxt('mpUnassignSub', `Unassign: ${unassignCount.toLocaleString('id-ID')} (${formatKeepClosingRate(unassignCount, activeDenom)}%)`);
 
+  const mpOmzetStats = computeKeepCrossSellingOmzetStats(activeChannelRows);
+  if (window.IS_GUEST) {
+    setTxt('mpTotalOmzet', 'Rp ••••••');
+    setTxt('mpTotalOmzetBadge', 'Terbatas');
+    setTxt('mpTotalOmzetSub', 'Disembunyikan untuk Guest');
+  } else {
+    setTxt('mpTotalOmzet', formatRupiah(mpOmzetStats.totalOmzet));
+    setTxt('mpTotalOmzetBadge', `${mpOmzetStats.matchedArCount.toLocaleString('id-ID')} AR`);
+    setTxt('mpTotalOmzetSub', mpOmzetStats.winWithArCount > mpOmzetStats.matchedArCount
+      ? `${mpOmzetStats.matchedArCount}/${mpOmzetStats.winWithArCount} AR WIN di Crosselling`
+      : 'Sumber: File Cross-Selling');
+  }
+
   if (statusVal === 'ALL') {
     filteredMarketplaceRows = channelFiltered;
   } else if (statusVal === 'DIHAPUS GRUP') {
@@ -6472,10 +6577,14 @@ function renderMarketplacePage() {
     `;
 
     const arDoc = String(r['REPORT AR'] || '').trim();
+    const mpArOmzetHtml = formatReportArOmzetBadgeHtml(r, !!arDoc);
     const arHtml = arDoc ? `
-      <div class="inline-flex items-center gap-1.5 bg-brand-50 border border-brand-200 rounded-lg px-2.5 py-1">
-        <span class="font-mono text-xs font-bold text-brand-700 cursor-pointer hover:underline" onclick="openARDetailModalFromKeep(${refArg})">${escapeHtml(arDoc)}</span>
-        ${!window.IS_GUEST ? `<button type="button" class="text-slate-400 hover:text-brand-600 cursor-pointer" onclick="event.stopPropagation(); openKeepInputARModal(${refArg})"><svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125"/></svg></button>` : ''}
+      <div class="flex flex-col items-center gap-1">
+        <div class="inline-flex items-center gap-1.5 bg-brand-50 border border-brand-200 rounded-lg px-2.5 py-1">
+          <span class="font-mono text-xs font-bold text-brand-700 cursor-pointer hover:underline" onclick="openARDetailModalFromKeep(${refArg})">${escapeHtml(arDoc)}</span>
+          ${!window.IS_GUEST ? `<button type="button" class="text-slate-400 hover:text-brand-600 cursor-pointer" onclick="event.stopPropagation(); openKeepInputARModal(${refArg})"><svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125"/></svg></button>` : ''}
+        </div>
+        ${mpArOmzetHtml}
       </div>
     ` : `
       ${!window.IS_GUEST ? `<button type="button" class="inline-flex items-center gap-1 rounded-lg border border-dashed border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-500 hover:border-brand-500 hover:text-brand-600 transition cursor-pointer" onclick="openKeepInputARModal(${refArg})">+ Input AR</button>` : '<span class="text-xs text-slate-400">-</span>'}
@@ -6558,11 +6667,12 @@ async function exportMarketplaceDataXlsx() {
   }
 
   await ensureSheetJsLoaded();
-  const headers = ['No', 'Tanggal', 'Timestamp', 'Channel', 'No. Pesanan', 'Customer', 'Nomor WA', 'Barang Keep', 'Catatan', 'Kode Sosmed', 'Report AR', 'Tim Follow Up', 'Status', 'Feedback'];
+  const headers = ['No', 'Tanggal', 'Timestamp', 'Channel', 'No. Pesanan', 'Customer', 'Nomor WA', 'Barang Keep', 'Catatan', 'Kode Sosmed', 'Report AR', 'Omset AR (Cross-Selling)', 'Tim Follow Up', 'Status', 'Feedback'];
   const data = [headers];
 
   rowsToExport.forEach((r, idx) => {
     const meta = detectMarketplaceMeta(r);
+    const mpOmzet = resolveCrossSellingOmzetForKeepRow(r);
     data.push([
       idx + 1,
       formatKeepDisplayDate(r['Timestamp']),
@@ -6575,6 +6685,7 @@ async function exportMarketplaceDataXlsx() {
       r['Catatan'] || '-',
       r['Kode Sosmed'] || '-',
       r['REPORT AR'] || '-',
+      (!window.IS_GUEST && typeof mpOmzet === 'number') ? mpOmzet : '-',
       r['Nama Tim Follow Up'] || r['Nomor FU'] || '-',
       resolveEffectiveKeepStatus(r),
       r['Feedback Tim FU'] || '-'
@@ -6840,6 +6951,9 @@ async function pollLatestKeepData() {
           if (upItem.status !== undefined) match['Status'] = upItem.status ?? 'PENDING';
           if (upItem.feedback_tim_fu !== undefined) match['Feedback Tim FU'] = upItem.feedback_tim_fu ?? '';
           if (upItem.report_ar !== undefined) match['REPORT AR'] = upItem.report_ar ?? '';
+          if (upItem.omzet_ar !== undefined) {
+            match['Omset AR'] = (!window.IS_GUEST && upItem.omzet_ar !== null) ? Number(upItem.omzet_ar) : null;
+          }
           hasUpdates = true;
         }
       });
@@ -6909,6 +7023,7 @@ async function pollLatestKeepData() {
           'Remarks': item.remarks || '',
           'Kode Sosmed': item.kode_sosmed || '',
           'REPORT AR': item.report_ar || '',
+          'Omset AR': (!window.IS_GUEST && item.omzet_ar !== null && item.omzet_ar !== undefined) ? Number(item.omzet_ar) : null,
           'Tanggal Input AR': item.tanggal_input_ar || '',
           'AR dari VLOOKUP': item.ar_vlookup || '',
           'Tanggal VLOOKUP': item.tanggal_vlookup || '',
@@ -7488,6 +7603,21 @@ async function openARDetailModal(docNumber, keepContext = null, sourceTitle = ''
           const exactMatches = data.rows.filter(r => String(r.document_number || '').replace(/\D/g, '') === digitsOnly);
           if (exactMatches.length > 0) {
             matchedRows = exactMatches.map(mapDbArRowToClientRow);
+            const isFromCrosselling = exactMatches.some(r => r.source_table !== 'turnovers');
+            if (isFromCrosselling && !window.IS_GUEST && Array.isArray(rawKeepRows)) {
+              const crossOmzet = Math.round(exactMatches.reduce((acc, r) => acc + (Number(r.harga_jual) || 0), 0) * 100) / 100;
+              let touched = false;
+              rawKeepRows.forEach(k => {
+                if (extractCleanArDigits(k['REPORT AR'] || k.report_ar || '') === digitsOnly) {
+                  k['Omset AR'] = crossOmzet;
+                  touched = true;
+                }
+              });
+              if (touched) {
+                if (typeof applyKeepFilters === 'function') applyKeepFilters();
+                if (typeof applyMarketplaceFilters === 'function') applyMarketplaceFilters();
+              }
+            }
           }
         }
       }

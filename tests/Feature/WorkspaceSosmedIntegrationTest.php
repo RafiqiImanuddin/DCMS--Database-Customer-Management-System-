@@ -538,5 +538,143 @@ class WorkspaceSosmedIntegrationTest extends TestCase
             ->assertJsonPath('rows.0.source_table', 'turnovers')
             ->assertJsonPath('rows.0.harga_jual', 2775000);
     }
+
+    public function test_sosmed_keeps_attaches_omzet_from_cross_selling_only_and_deduplicates_per_ar(): void
+    {
+        $superadmin = User::factory()->superadmin()->create();
+        $guest = User::factory()->create([
+            'email' => 'guest@gadgetmart.id',
+            'role' => 'guest',
+        ]);
+
+        $oldCross = \App\Models\CrossSellingImport::create([
+            'user_id' => $superadmin->id,
+            'original_name' => 'old-cross.xlsx',
+            'stored_path' => 'cross-selling-imports/old.xlsx',
+            'status' => 'completed',
+            'batch_label' => '2026-12',
+        ]);
+
+        $newCross = \App\Models\CrossSellingImport::create([
+            'user_id' => $superadmin->id,
+            'original_name' => 'new-cross.xlsx',
+            'stored_path' => 'cross-selling-imports/new.xlsx',
+            'status' => 'completed',
+            'batch_label' => '2026-12',
+        ]);
+
+        // Batch lama (tidak boleh ikut terjumlah)
+        \App\Models\CrossSelling::create([
+            'cross_selling_import_id' => $oldCross->id,
+            'cabang' => 'ONLINE',
+            'posting_date' => '2026-12-23',
+            'document_number' => '520109736',
+            'customer_vendor_code' => 'C-OL-001',
+            'item_code' => 'ITEM-OLD',
+            'dscription' => 'Item Lama',
+            'quantity' => 1,
+            'harga_jual' => 9999999,
+        ]);
+
+        // Batch terbaru: 2 item pada AR 520109736 (3.500.000 + 499.000 = 3.999.000)
+        \App\Models\CrossSelling::create([
+            'cross_selling_import_id' => $newCross->id,
+            'cabang' => 'ONLINE',
+            'posting_date' => '2026-12-24',
+            'document_number' => '520109736',
+            'customer_vendor_code' => 'C-OL-001',
+            'item_code' => 'HP-001',
+            'dscription' => 'REDMI NOTE 14 PRO',
+            'quantity' => 1,
+            'harga_jual' => 3500000,
+        ]);
+        \App\Models\CrossSelling::create([
+            'cross_selling_import_id' => $newCross->id,
+            'cabang' => 'ONLINE',
+            'posting_date' => '2026-12-24',
+            'document_number' => '520109736',
+            'customer_vendor_code' => 'C-OL-001',
+            'item_code' => 'ACC-001',
+            'dscription' => 'TEMPERED GLASS',
+            'quantity' => 1,
+            'harga_jual' => 499000,
+        ]);
+
+        // Turnover-only AR 520109738 tidak boleh dipakai untuk omzet keep karena sumber harus Cross-Selling saja
+        $turnoverImport = \App\Models\TurnoverImport::create([
+            'user_id' => $superadmin->id,
+            'original_name' => 't.xlsx',
+            'stored_path' => 'turnover-imports/t.xlsx',
+            'status' => 'completed',
+            'batch_label' => '2026-12',
+        ]);
+        \App\Models\Turnover::create([
+            'turnover_import_id' => $turnoverImport->id,
+            'cabang' => 'ONLINE',
+            'posting_date' => '2026-12-24',
+            'document_number' => '520109738',
+            'slp_name' => 'BJM.SOS.005',
+            'dpp' => 2000000,
+            'gross_profit' => 150000,
+            'total' => 2220000,
+        ]);
+
+        \App\Models\SosmedKeep::create([
+            'keep_timestamp' => '2026-12-24 09:00:00',
+            'nama' => 'Chatalia 1',
+            'nomor_wa' => '628123033880',
+            'barang_keep' => 'REDMI NOTE 14 PRO',
+            'cabang' => 'ONLINE',
+            'kode_sosmed' => 'SOSMED 5',
+            'report_ar' => '520109736',
+            'status' => 'WIN',
+            'periode' => 'Desember-26',
+        ]);
+
+        // Duplikat AR 520109736 di baris keep kedua: total_omzet KPI tetap 3.999.000 (tidak dobel)
+        \App\Models\SosmedKeep::create([
+            'keep_timestamp' => '2026-12-24 09:05:00',
+            'nama' => 'Chatalia 2',
+            'nomor_wa' => '628123033881',
+            'barang_keep' => 'TEMPERED GLASS',
+            'cabang' => 'ONLINE',
+            'kode_sosmed' => 'SOSMED 5',
+            'report_ar' => '520109736',
+            'status' => 'WIN',
+            'periode' => 'Desember-26',
+        ]);
+
+        // Keep yang AR-nya hanya ada di turnovers -> omzet_ar harus null
+        \App\Models\SosmedKeep::create([
+            'keep_timestamp' => '2026-12-24 09:10:00',
+            'nama' => 'Chatalia Turnover Only',
+            'nomor_wa' => '628123033882',
+            'barang_keep' => 'REALME C75',
+            'cabang' => 'ONLINE',
+            'kode_sosmed' => 'SOSMED 5',
+            'report_ar' => '520109738',
+            'status' => 'WIN',
+            'periode' => 'Desember-26',
+        ]);
+
+        $res = $this->actingAs($superadmin)->getJson('/api/sosmed-keeps?scope=marketplace');
+        $res->assertOk()
+            ->assertJsonPath('kpi_summary.summary.total_omzet', 3999000)
+            ->assertJsonPath('kpi_summary.summary.omzet_ar_count', 1);
+
+        $rows = collect($res->json('data'));
+        $rowCross = $rows->firstWhere('nama', 'Chatalia 1');
+        $rowTurnoverOnly = $rows->firstWhere('nama', 'Chatalia Turnover Only');
+        $this->assertEquals(3999000, $rowCross['omzet_ar']);
+        $this->assertNull($rowTurnoverOnly['omzet_ar']);
+
+        // Guest tidak boleh melihat nominal omzet
+        $resGuest = $this->actingAs($guest)->getJson('/api/sosmed-keeps?scope=marketplace');
+        $resGuest->assertOk()
+            ->assertJsonPath('kpi_summary.summary.total_omzet', 0)
+            ->assertJsonPath('kpi_summary.summary.omzet_ar_count', 0);
+        $guestRow = collect($resGuest->json('data'))->firstWhere('nama', 'Chatalia 1');
+        $this->assertNull($guestRow['omzet_ar']);
+    }
 }
 

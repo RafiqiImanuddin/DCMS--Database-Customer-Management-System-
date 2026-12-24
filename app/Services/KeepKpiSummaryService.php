@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\SosmedKeep;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class KeepKpiSummaryService
@@ -60,6 +62,117 @@ class KeepKpiSummaryService
         }
 
         return 'PENDING';
+    }
+
+    /**
+     * Ekstrak digit murni nomor dokumen AR yang valid (minimal 4 digit dan bukan nol semua).
+     */
+    public function normalizeArDocDigits(?string $reportAr): string
+    {
+        $digits = preg_replace('/\D/', '', (string) ($reportAr ?? '')) ?: '';
+        if (strlen($digits) < 4 || preg_match('/^0+$/', $digits)) {
+            return '';
+        }
+
+        return $digits;
+    }
+
+    /**
+     * Ambil peta total omset (SUM harga_jual) khusus dari tabel cross_sellings (batch import terbaru per periode)
+     * berdasarkan daftar nomor dokumen AR.
+     *
+     * @param  array<int, string|null>  $arNumbers
+     * @return array<string, float>
+     */
+    public function resolveCrossSellingOmzetMap(array $arNumbers): array
+    {
+        if (! Schema::hasTable('cross_sellings')) {
+            return [];
+        }
+
+        $docSet = [];
+        foreach ($arNumbers as $rawAr) {
+            $digits = $this->normalizeArDocDigits($rawAr);
+            if ($digits !== '') {
+                $docSet[$digits] = true;
+            }
+        }
+
+        $uniqueDocs = array_keys($docSet);
+        if (empty($uniqueDocs)) {
+            return [];
+        }
+
+        $activeCrossImportIds = Schema::hasTable('cross_selling_imports')
+            ? DB::table('cross_selling_imports')
+                ->where('status', 'completed')
+                ->groupBy('batch_label')
+                ->selectRaw('MAX(id) as id')
+                ->pluck('id')
+            : collect();
+
+        $omzetMap = [];
+        $latestImportPerDoc = [];
+
+        foreach (array_chunk($uniqueDocs, 500) as $chunk) {
+            $query = DB::table('cross_sellings')
+                ->select('document_number', 'cross_selling_import_id', DB::raw('SUM(harga_jual) as total_omzet'))
+                ->whereIn('document_number', $chunk)
+                ->groupBy('document_number', 'cross_selling_import_id');
+
+            if ($activeCrossImportIds->isNotEmpty()) {
+                $query->whereIn('cross_selling_import_id', $activeCrossImportIds);
+            }
+
+            $rows = $query->orderByDesc('cross_selling_import_id')->get();
+            foreach ($rows as $row) {
+                $doc = $this->normalizeArDocDigits((string) ($row->document_number ?? ''));
+                if ($doc === '') {
+                    continue;
+                }
+                $impId = (int) ($row->cross_selling_import_id ?? 0);
+                if (! isset($latestImportPerDoc[$doc]) || $impId > $latestImportPerDoc[$doc]) {
+                    $latestImportPerDoc[$doc] = $impId;
+                    $omzetMap[$doc] = round((float) ($row->total_omzet ?? 0), 2);
+                }
+            }
+        }
+
+        return $omzetMap;
+    }
+
+    /**
+     * Tempelkan nominal omzet_ar (khusus dari cross_sellings) ke koleksi baris sosmed_keeps.
+     *
+     * @param  Collection<int, object>  $keeps
+     * @return Collection<int, object>
+     */
+    public function attachCrossSellingOmzetToKeepCollection(Collection $keeps, ?User $user = null): Collection
+    {
+        if ($keeps->isEmpty()) {
+            return $keeps;
+        }
+
+        if ($user?->isGuest()) {
+            return $keeps->map(function ($row) {
+                $arr = (array) $row;
+                $arr['omzet_ar'] = null;
+                return (object) $arr;
+            });
+        }
+
+        $arList = $keeps->map(fn ($row) => (string) ($row->report_ar ?? ''))->all();
+        $omzetMap = $this->resolveCrossSellingOmzetMap($arList);
+
+        return $keeps->map(function ($row) use ($omzetMap) {
+            $arr = (array) $row;
+            $doc = $this->normalizeArDocDigits((string) ($arr['report_ar'] ?? ''));
+            $arr['omzet_ar'] = ($doc !== '' && array_key_exists($doc, $omzetMap))
+                ? (float) $omzetMap[$doc]
+                : null;
+
+            return (object) $arr;
+        });
     }
 
     /**
@@ -220,6 +333,8 @@ class KeepKpiSummaryService
         $cabangMap = [];
         /** @var array<string, array<string, mixed>> $sosmedMap */
         $sosmedMap = [];
+        /** @var array<string, bool> $winArDocs */
+        $winArDocs = [];
 
         foreach ($rows as $row) {
             $isMarketplace = $this->isMarketplaceRecord($row);
@@ -277,6 +392,10 @@ class KeepKpiSummaryService
 
             if ($bucket === 'WIN') {
                 $closingWin++;
+                $winArDoc = $this->normalizeArDocDigits((string) ($row->report_ar ?? ''));
+                if ($winArDoc !== '') {
+                    $winArDocs[$winArDoc] = true;
+                }
                 if ($rawStatusUpper === 'WIN') {
                     $winByStatus++;
                 } else {
@@ -351,6 +470,17 @@ class KeepKpiSummaryService
 
         $rateInfo = $this->formatClosingRate($closingWin, $totalKeep);
 
+        $totalOmzet = 0.0;
+        $omzetArCount = 0;
+        if (! $user?->isGuest() && ! empty($winArDocs)) {
+            $omzetMap = $this->resolveCrossSellingOmzetMap(array_keys($winArDocs));
+            foreach ($omzetMap as $arOmzet) {
+                $totalOmzet += (float) $arOmzet;
+                $omzetArCount++;
+            }
+        }
+        $totalOmzet = round($totalOmzet, 2);
+
         $cabangBreakdown = array_values(array_map(function (array $entry): array {
             $cabRate = $this->formatClosingRate($entry['closing_win'], $entry['total_keep']);
 
@@ -399,6 +529,8 @@ class KeepKpiSummaryService
                 'pending' => $pending,
                 'closing_rate' => $rateInfo['rate'],
                 'closing_rate_formatted' => $rateInfo['formatted'],
+                'total_omzet' => $totalOmzet,
+                'omzet_ar_count' => $omzetArCount,
             ],
             'cabang_breakdown' => $cabangBreakdown,
             'kode_sosmed_breakdown' => $sosmedBreakdown,
@@ -436,6 +568,8 @@ class KeepKpiSummaryService
                 'pending' => 0,
                 'closing_rate' => 0.0,
                 'closing_rate_formatted' => '0.00%',
+                'total_omzet' => 0.0,
+                'omzet_ar_count' => 0,
             ],
             'cabang_breakdown' => [],
             'kode_sosmed_breakdown' => [],

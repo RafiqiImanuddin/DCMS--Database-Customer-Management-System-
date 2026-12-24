@@ -52,8 +52,8 @@
             </div>
         </div>
 
-        <!-- 2. 7 KPI Summary Cards (Clickable Filters) -->
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+        <!-- 2. 8 KPI Summary Cards (Clickable Filters) -->
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-4">
             <div class="dcms-card p-4 border-l-4 border-l-orange-500 cursor-pointer hover:shadow-md transition select-none" onclick="filterMarketplaceByQuick('ALL', 'ALL')">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Online</div>
                 <div class="mt-2 flex items-baseline gap-2 flex-wrap">
@@ -115,6 +115,15 @@
                     <span class="inline-flex items-center rounded-md bg-purple-50 border border-purple-200 px-1.5 py-0.5 text-[11px] font-bold text-purple-700" id="mpClosingRateFraction">0/0</span>
                 </div>
                 <div class="mt-0.5 text-[11px] text-slate-500" id="mpUnassignSub">Unassign: 0</div>
+            </div>
+
+            <div class="dcms-card p-4 border-l-4 border-l-teal-500 cursor-pointer hover:shadow-md transition select-none" onclick="filterMarketplaceByQuick('ALL', 'WIN')" title="Total omset WIN Marketplace yang faktur AR-nya tercatat di file Cross-Selling">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-teal-800">Total Omset</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-xl font-black text-teal-700 leading-tight" id="mpTotalOmzet">Rp 0</div>
+                    <span class="inline-flex items-center rounded-md bg-teal-50 border border-teal-200 px-1.5 py-0.5 text-[11px] font-bold text-teal-700" id="mpTotalOmzetBadge">0 AR</span>
+                </div>
+                <div class="mt-0.5 text-[11px] text-slate-500" id="mpTotalOmzetSub">Sumber: File Cross-Selling</div>
             </div>
         </div>
 

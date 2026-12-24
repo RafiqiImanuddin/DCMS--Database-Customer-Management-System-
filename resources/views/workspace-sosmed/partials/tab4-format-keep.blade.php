@@ -81,7 +81,7 @@
 
                 <div id="keepTableViewContainer" class="space-y-5">
 <!-- 2. Metric Cards: Color Palette & Border-L Selaras Customer & Outreach (Clickable Filters) -->
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-4">
             <!-- Card 1: Total Keep -->
             <div id="cardKeepTotal" class="dcms-card p-4 border-l-4 border-l-brand-500 cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition duration-150 select-none" onclick="filterByKeepStatus('ALL')" title="Klik untuk menampilkan semua data keep">
                 <div class="flex items-center justify-between text-slate-500">
@@ -185,6 +185,21 @@
                     <span class="inline-flex items-center rounded-md bg-purple-50 border border-purple-200 px-1.5 py-0.5 text-[11px] font-bold text-purple-700" id="keepClosingRateFraction">0/0</span>
                 </div>
                 <div class="mt-0.5 text-[11px] text-slate-500">Rasio keberhasilan WIN</div>
+            </div>
+
+            <!-- Card 8: Total Omset (Cross-Selling) -->
+            <div id="cardKeepOmzet" class="dcms-card p-4 border-l-4 border-l-teal-500 cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition duration-150 select-none" onclick="filterByKeepStatus('WIN')" title="Total omset WIN yang faktur AR-nya tercatat di file Cross-Selling">
+                <div class="flex items-center justify-between text-slate-500">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-teal-800">Total Omset</span>
+                    <div class="grid size-7 place-items-center rounded-lg bg-teal-50 text-teal-600">
+                        <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
+                    </div>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-xl font-black text-teal-700 leading-tight" id="keepTotalOmzet">Rp 0</div>
+                    <span class="inline-flex items-center rounded-md bg-teal-50 border border-teal-200 px-1.5 py-0.5 text-[11px] font-bold text-teal-700" id="keepTotalOmzetBadge">0 AR</span>
+                </div>
+                <div class="mt-0.5 text-[11px] text-slate-500" id="keepTotalOmzetSub">Sumber: File Cross-Selling</div>
             </div>
         </div>
 
@@ -576,6 +591,7 @@ async function exportKeepDataXlsx() {
             'Kode Sosmed',
             'Cabang',
             'Report No. AR',
+            'Omset AR (Cross-Selling)',
             'Nama Tim Follow Up',
             'Nomor WhatsApp Tim FU',
             'Timestamp FU',
@@ -610,6 +626,7 @@ async function exportKeepDataXlsx() {
                 r['Kode Sosmed'] || r['kode_sosmed'] || '-',
                 cab,
                 r['REPORT AR'] || r['report_ar'] || '-',
+                (!window.IS_GUEST && typeof r['Omset AR'] === 'number') ? r['Omset AR'] : '-',
                 r['Nama Tim Follow Up'] || r['nama_tim_follow_up'] || r['fu_name'] || '-',
                 fuPhoneStr,
                 r['Timestamp FU'] || r['timestamp_fu'] || '-',
@@ -636,6 +653,7 @@ async function exportKeepDataXlsx() {
             { wch: 14 }, // Kode Sosmed
             { wch: 15 }, // Cabang
             { wch: 16 }, // Report No. AR
+            { wch: 22 }, // Omset AR (Cross-Selling)
             { wch: 22 }, // Nama Tim Follow Up
             { wch: 18 }, // Nomor WhatsApp Tim FU
             { wch: 20 }, // Timestamp FU

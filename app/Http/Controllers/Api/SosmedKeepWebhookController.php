@@ -528,8 +528,11 @@ class SosmedKeepWebhookController extends Controller
                 });
             }
 
+            $kpiService = app(KeepKpiSummaryService::class);
+            $keeps = $kpiService->attachCrossSellingOmzetToKeepCollection($keeps, $user);
+
             $kpiSummary = (! $request->has('with_kpi') || $request->boolean('with_kpi'))
-                ? app(KeepKpiSummaryService::class)->buildSummary($user, [
+                ? $kpiService->buildSummary($user, [
                     'scope' => $request->input('scope', 'regular'),
                     'periode' => $request->input('periode'),
                     'cabang' => $request->input('cabang'),
@@ -651,6 +654,10 @@ class SosmedKeepWebhookController extends Controller
             $newKeeps = $newKeeps->map($maskFn);
             $updatedKeeps = $updatedKeeps->map($maskFn);
         }
+
+        $kpiService = app(KeepKpiSummaryService::class);
+        $newKeeps = $kpiService->attachCrossSellingOmzetToKeepCollection($newKeeps, $request->user());
+        $updatedKeeps = $kpiService->attachCrossSellingOmzetToKeepCollection($updatedKeeps, $request->user());
 
         return response()->json([
             'success' => true,
