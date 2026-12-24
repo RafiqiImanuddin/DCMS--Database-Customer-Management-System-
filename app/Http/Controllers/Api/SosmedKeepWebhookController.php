@@ -301,9 +301,10 @@ class SosmedKeepWebhookController extends Controller
             // 3. DAN barang yang dibeli sama ($sameBarang)
             // Jika barangnya berbeda (misal beli HP lalu beli aksesoris) atau beda grup, TIDAK dianggap duplikat!
             if ($sameGroup && $samePhone && $sameBarang) {
-                $diffSec = abs($cand->created_at ? now()->diffInSeconds($cand->created_at) : 0);
+                $candTime = $cand->keep_timestamp ?: $cand->created_at;
+                $diffSec = abs($candTime ? $now->diffInSeconds($candTime) : 0);
                 // Batas toleransi 15 menit (900 detik)
-                if ($diffSec < 900 || empty($cand->created_at)) {
+                if ($diffSec < 900 || empty($candTime)) {
                     $foundDuplicate = $cand;
                     break;
                 }
@@ -491,7 +492,7 @@ class SosmedKeepWebhookController extends Controller
             $fields = [
                 'id', 'keep_timestamp', 'nomor_sender', 'grup_id', 'sender', 'grup', 'jenis_chat',
                 'nama', 'nomor_wa', 'barang_keep', 'tanggal_ambil', 'catatan', 'remarks',
-                'kode_sosmed', 'kode_sosmed_norm', 'report_ar', 'tanggal_input_ar', 'ar_vlookup', 'tanggal_vlookup',
+                'kode_sosmed', 'kode_sosmed_norm', 'report_ar', 'omzet_ar', 'tanggal_input_ar', 'ar_vlookup', 'tanggal_vlookup',
                 'cabang', 'evidence', 'nomor_follow_up', 'nama_tim_follow_up', 'timestamp_fu', 'status',
                 'feedback_tim_fu', 'nama_toko_kompetitor', 'user_kredit', 'periode', 'item', 'nomor_fu'
             ];
@@ -529,7 +530,13 @@ class SosmedKeepWebhookController extends Controller
             }
 
             $kpiService = app(KeepKpiSummaryService::class);
-            $keeps = $kpiService->attachCrossSellingOmzetToKeepCollection($keeps, $user);
+            if (method_exists($kpiService, 'attachCrossSellingOmzetToKeepCollection')) {
+                try {
+                    $keeps = $kpiService->attachCrossSellingOmzetToKeepCollection($keeps, $user);
+                } catch (\Throwable $omzetErr) {
+                    \Illuminate\Support\Facades\Log::warning('attachCrossSellingOmzet in getKeeps error: ' . $omzetErr->getMessage());
+                }
+            }
 
             $kpiSummary = (! $request->has('with_kpi') || $request->boolean('with_kpi'))
                 ? $kpiService->buildSummary($user, [
@@ -581,6 +588,20 @@ class SosmedKeepWebhookController extends Controller
     }
 
     /**
+     * Endpoint agregasi progres Format Keep & Total Omset Cross-Selling Month-by-Month dari SQL.
+     */
+    public function getKeepsMonthlyProgress(Request $request, KeepKpiSummaryService $kpiService): JsonResponse
+    {
+        $progress = $kpiService->buildMonthlyProgress($request->user(), [
+            'scope' => $request->input('scope', 'all'),
+            'kode_sosmed' => $request->input('kode_sosmed', 'ALL'),
+        ]);
+
+        return response()->json($progress)
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    }
+
+    /**
      * API Polling Ringan untuk Deteksi Keep Baru secara Realtime (Auto-Update & Push Notification)
      */
     public function getLatestKeeps(Request $request): JsonResponse
@@ -593,7 +614,7 @@ class SosmedKeepWebhookController extends Controller
         $fields = [
             'id', 'keep_timestamp', 'nomor_sender', 'grup_id', 'sender', 'grup', 'jenis_chat',
             'nama', 'nomor_wa', 'barang_keep', 'tanggal_ambil', 'catatan', 'remarks',
-            'kode_sosmed', 'kode_sosmed_norm', 'report_ar', 'tanggal_input_ar', 'ar_vlookup', 'tanggal_vlookup',
+            'kode_sosmed', 'kode_sosmed_norm', 'report_ar', 'omzet_ar', 'tanggal_input_ar', 'ar_vlookup', 'tanggal_vlookup',
             'cabang', 'evidence', 'nomor_follow_up', 'nama_tim_follow_up', 'timestamp_fu', 'status',
             'feedback_tim_fu', 'nama_toko_kompetitor', 'user_kredit', 'periode', 'item', 'nomor_fu',
             'updated_at'
@@ -656,8 +677,14 @@ class SosmedKeepWebhookController extends Controller
         }
 
         $kpiService = app(KeepKpiSummaryService::class);
-        $newKeeps = $kpiService->attachCrossSellingOmzetToKeepCollection($newKeeps, $request->user());
-        $updatedKeeps = $kpiService->attachCrossSellingOmzetToKeepCollection($updatedKeeps, $request->user());
+        if (method_exists($kpiService, 'attachCrossSellingOmzetToKeepCollection')) {
+            try {
+                $newKeeps = $kpiService->attachCrossSellingOmzetToKeepCollection($newKeeps, $request->user());
+                $updatedKeeps = $kpiService->attachCrossSellingOmzetToKeepCollection($updatedKeeps, $request->user());
+            } catch (\Throwable $omzetErr) {
+                \Illuminate\Support\Facades\Log::warning('attachCrossSellingOmzet in getLatestKeeps error: ' . $omzetErr->getMessage());
+            }
+        }
 
         return response()->json([
             'success' => true,
@@ -743,12 +770,23 @@ class SosmedKeepWebhookController extends Controller
         if (SosmedKeep::hasValidReportAr($cleanARDoc)) {
             $keep->status = SosmedKeep::resolveAutoStatusFromReportAr($keep->status, $cleanARDoc, true);
         }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('sosmed_keeps', 'omzet_ar')) {
+            $kpiService = app(KeepKpiSummaryService::class);
+            $arDigits = $kpiService->normalizeArDocDigits($cleanARDoc);
+            if ($arDigits !== '') {
+                $omzetMap = $kpiService->resolveCrossSellingOmzetMap([$arDigits]);
+                $keep->omzet_ar = $omzetMap[$arDigits] ?? null;
+            } else {
+                $keep->omzet_ar = null;
+            }
+        }
         $keep->save();
 
         return [
             'success' => true,
             'rowUpdated' => $keep->id,
             'reportAR' => $keep->report_ar,
+            'omzetAR' => $keep->omzet_ar ?? null,
             'status' => $keep->status,
             'message' => "Report AR keep ID {$keep->id} berhasil diupdate: {$keep->report_ar}",
         ];

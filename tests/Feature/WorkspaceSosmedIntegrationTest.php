@@ -676,5 +676,109 @@ class WorkspaceSosmedIntegrationTest extends TestCase
         $guestRow = collect($resGuest->json('data'))->firstWhere('nama', 'Chatalia 1');
         $this->assertNull($guestRow['omzet_ar']);
     }
+
+    public function test_keep_monthly_progress_and_omzet_ar_snapshot_survives_cross_selling_batch_deletion(): void
+    {
+        $superadmin = User::factory()->superadmin()->create();
+        $guest = User::factory()->create([
+            'email' => 'guest-monthly@gadgetmart.id',
+            'role' => 'guest',
+        ]);
+
+        $novImport = \App\Models\CrossSellingImport::create([
+            'user_id' => $superadmin->id,
+            'original_name' => 'nov-cross.xlsx',
+            'stored_path' => 'cross-selling-imports/nov.xlsx',
+            'status' => 'completed',
+            'batch_label' => '2026-11',
+        ]);
+        \App\Models\CrossSelling::create([
+            'cross_selling_import_id' => $novImport->id,
+            'cabang' => 'BJM',
+            'posting_date' => '2026-11-15',
+            'document_number' => '520100111',
+            'customer_vendor_code' => 'C-111',
+            'item_code' => 'HP-NOV',
+            'dscription' => 'VIVO V40',
+            'quantity' => 1,
+            'harga_jual' => 6000000,
+        ]);
+
+        $decImport = \App\Models\CrossSellingImport::create([
+            'user_id' => $superadmin->id,
+            'original_name' => 'dec-cross.xlsx',
+            'stored_path' => 'cross-selling-imports/dec.xlsx',
+            'status' => 'completed',
+            'batch_label' => '2026-12',
+        ]);
+        \App\Models\CrossSelling::create([
+            'cross_selling_import_id' => $decImport->id,
+            'cabang' => 'ONLINE',
+            'posting_date' => '2026-12-20',
+            'document_number' => '520200222',
+            'customer_vendor_code' => 'C-222',
+            'item_code' => 'HP-DEC',
+            'dscription' => 'IPHONE 16',
+            'quantity' => 1,
+            'harga_jual' => 9000000,
+        ]);
+
+        $novKeep = \App\Models\SosmedKeep::create([
+            'keep_timestamp' => '2026-11-15 10:00:00',
+            'nama' => 'Cust Nov',
+            'nomor_wa' => '628111111111',
+            'barang_keep' => 'VIVO V40',
+            'cabang' => 'BJM',
+            'report_ar' => '520100111',
+            'status' => 'WIN',
+            'periode' => 'November-26',
+        ]);
+        \App\Models\SosmedKeep::create([
+            'keep_timestamp' => '2026-11-16 11:00:00',
+            'nama' => 'Cust Nov Lose',
+            'nomor_wa' => '628111111112',
+            'barang_keep' => 'OPPO',
+            'cabang' => 'BJM',
+            'status' => 'LOSE',
+            'periode' => 'November-26',
+        ]);
+        \App\Models\SosmedKeep::create([
+            'keep_timestamp' => '2026-12-20 14:00:00',
+            'nama' => 'Cust Dec',
+            'nomor_wa' => '628222222222',
+            'barang_keep' => 'IPHONE 16',
+            'cabang' => 'ONLINE',
+            'report_ar' => '520200222',
+            'status' => 'WIN',
+            'periode' => 'Desember-26',
+        ]);
+
+        // Panggilan awal menyegarkan snapshot omzet_ar pada sosmed_keeps
+        $this->actingAs($superadmin)->getJson('/api/sosmed-keeps')->assertOk();
+        $this->assertEquals(6000000.0, (float) $novKeep->fresh()->omzet_ar);
+
+        // Hapus batch Cross-Selling November dari SQL -> omzet historis November tetap aman via snapshot omzet_ar
+        \App\Models\CrossSelling::where('cross_selling_import_id', $novImport->id)->delete();
+        $novImport->delete();
+
+        $resProgress = $this->actingAs($superadmin)->getJson(route('api.sosmed.keeps_monthly_progress', ['scope' => 'all']));
+        $resProgress->assertOk()
+            ->assertJsonPath('totals.total_keep', 3)
+            ->assertJsonPath('totals.closing_win', 2)
+            ->assertJsonPath('totals.total_omzet', 15000000)
+            ->assertJsonCount(2, 'months')
+            ->assertJsonPath('months.0.month_key', '2026-11')
+            ->assertJsonPath('months.0.total_omzet', 6000000)
+            ->assertJsonPath('months.0.closing_rate', 50)
+            ->assertJsonPath('months.1.month_key', '2026-12')
+            ->assertJsonPath('months.1.total_omzet', 9000000)
+            ->assertJsonPath('months.1.omzet_mom_pct', 50);
+
+        $resGuestProgress = $this->actingAs($guest)->getJson(route('api.sosmed.keeps_monthly_progress', ['scope' => 'all']));
+        $resGuestProgress->assertOk()
+            ->assertJsonPath('totals.total_omzet', 0)
+            ->assertJsonPath('months.0.total_omzet', 0)
+            ->assertJsonPath('months.1.total_omzet', 0);
+    }
 }
 

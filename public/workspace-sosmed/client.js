@@ -2504,6 +2504,9 @@ async function loadKeepData(callbackOrSilent = false, maybeCallback = null) {
         if (typeof rawCrosellingRows !== 'undefined' && rawCrosellingRows.length > 0 && typeof runARMissingSosmedAudit === 'function') {
           runARMissingSosmedAudit();
         }
+        if (typeof loadKeepMonthlyProgressChart === 'function') {
+          loadKeepMonthlyProgressChart();
+        }
         if (typeof callback === 'function') {
           try { callback(); } catch (cbErr) { console.error('loadKeepData callback error:', cbErr); }
         }
@@ -8690,7 +8693,18 @@ async function triggerBackgroundReportARSync(rawWA, newAR, oldAR, onRollback, ke
   if (!normWA && !keepId) return;
 
   try {
-    await updateReportARInGoogleSheets(rawWA, newAR, keepId);
+    const result = await updateReportARInGoogleSheets(rawWA, newAR, keepId);
+    if (result && result.omzetAR !== undefined && !window.IS_GUEST && Array.isArray(rawKeepRows)) {
+      const nextOmzet = (result.omzetAR !== null && result.omzetAR !== undefined) ? Number(result.omzetAR) : null;
+      rawKeepRows.forEach(k => {
+        if (keepId !== null && keepId !== undefined ? String(k.id) === String(keepId) : (String(k['Nomor WA'] || '').replace(/\D/g, '') === normWA)) {
+          k['Omset AR'] = nextOmzet;
+        }
+      });
+      if (typeof applyKeepFilters === 'function') applyKeepFilters();
+      if (typeof applyMarketplaceFilters === 'function') applyMarketplaceFilters();
+      if (typeof loadKeepMonthlyProgressChart === 'function') loadKeepMonthlyProgressChart();
+    }
   } catch (err) {
     console.error('Realtime update Report AR gagal:', err);
     if (typeof onRollback === 'function') {
@@ -21097,6 +21111,158 @@ window.switchKeepView = switchKeepView;
 window.matchRowToKaryawan = matchRowToKaryawan;
 window.resolveAdminSosmedName = resolveAdminSosmedName;
 window.renderKeepAdminDashboard = renderKeepAdminDashboard;
+
+// =========================================================================
+// PROGRESS OMSET CROSS-SELLING & CLOSING RATE (MONTH-BY-MONTH)
+// =========================================================================
+let keepMonthlyProgressChartInstance = null;
+
+async function loadKeepMonthlyProgressChart() {
+  const section = document.getElementById('keepMonthlyProgressSection');
+  if (!section) return;
+
+  const scopeSel = document.getElementById('keepMonthlyScopeSelect');
+  const scope = scopeSel ? scopeSel.value : 'all';
+  const tbody = document.getElementById('keepMonthlyProgressTableBody');
+
+  try {
+    const res = await fetch(`/api/sosmed-keeps/monthly-progress?scope=${encodeURIComponent(scope)}&t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload = await res.json();
+    const months = Array.isArray(payload?.months) ? payload.months : [];
+    const totals = payload?.totals || {};
+
+    const keepSumEl = document.getElementById('keepMonthlySummaryKeep');
+    const rateSumEl = document.getElementById('keepMonthlySummaryRate');
+    const omzetSumEl = document.getElementById('keepMonthlySummaryOmzet');
+
+    if (keepSumEl) keepSumEl.innerText = `Total Keep: ${Number(totals.total_keep || 0).toLocaleString('id-ID')} (${Number(totals.closing_win || 0).toLocaleString('id-ID')} WIN)`;
+    if (rateSumEl) rateSumEl.innerText = `Closing Rate: ${totals.closing_rate_formatted || '0.00%'}`;
+    if (omzetSumEl) {
+      omzetSumEl.innerText = window.IS_GUEST
+        ? 'Total Omset Crosselling: Rp ••••••'
+        : `Total Omset Crosselling: ${formatRupiah(Number(totals.total_omzet || 0))}`;
+    }
+
+    if (tbody) {
+      if (months.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Belum ada data historis bulanan untuk filter ini.</td></tr>';
+      } else {
+        tbody.innerHTML = [...months].reverse().map(m => {
+          let momBadge = '<span class="text-slate-400">-</span>';
+          if (!window.IS_GUEST && m.omzet_mom_pct !== null && m.omzet_mom_pct !== undefined) {
+            const momVal = Number(m.omzet_mom_pct);
+            if (momVal > 0) {
+              momBadge = `<span class="inline-flex items-center rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">+${momVal.toFixed(1)}%</span>`;
+            } else if (momVal < 0) {
+              momBadge = `<span class="inline-flex items-center rounded bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">${momVal.toFixed(1)}%</span>`;
+            } else {
+              momBadge = '<span class="text-[10px] font-bold text-slate-500">0.0%</span>';
+            }
+          }
+          const omzetCell = window.IS_GUEST ? 'Rp ••••' : formatRupiah(Number(m.total_omzet || 0));
+          return `
+            <tr class="hover:bg-slate-50/70 transition">
+              <td class="px-3 py-2 font-bold text-slate-800 whitespace-nowrap">${escapeHtml(m.month_label || m.month_key)}</td>
+              <td class="px-2 py-2 text-right font-semibold text-slate-700">${Number(m.total_keep || 0).toLocaleString('id-ID')}</td>
+              <td class="px-2 py-2 text-right font-bold text-emerald-700">${Number(m.closing_win || 0).toLocaleString('id-ID')}</td>
+              <td class="px-2 py-2 text-right font-bold text-purple-700">${escapeHtml(m.closing_rate_formatted || '0.00%')}</td>
+              <td class="px-3 py-2 text-right font-mono font-bold text-teal-700 whitespace-nowrap">${omzetCell}</td>
+              <td class="px-2 py-2 text-right whitespace-nowrap">${momBadge}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    const canvas = document.getElementById('keepMonthlyProgressChart');
+    if (canvas && typeof Chart !== 'undefined') {
+      if (keepMonthlyProgressChartInstance) {
+        keepMonthlyProgressChartInstance.destroy();
+      }
+      const labels = months.map(m => m.month_label || m.month_key);
+      const omzetValues = months.map(m => window.IS_GUEST ? 0 : Math.round((Number(m.total_omzet || 0) / 1000000) * 100) / 100);
+      const rateValues = months.map(m => Number(m.closing_rate || 0));
+
+      keepMonthlyProgressChartInstance = new Chart(canvas, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            {
+              type: 'bar',
+              label: window.IS_GUEST ? 'Omset (Terbatas)' : 'Total Omset Cross-Selling (Rp Juta)',
+              data: omzetValues,
+              backgroundColor: 'rgba(13, 148, 136, 0.78)',
+              borderColor: '#0f766e',
+              borderWidth: 1,
+              borderRadius: 6,
+              yAxisID: 'yOmzet',
+            },
+            {
+              type: 'line',
+              label: 'Closing Rate (%)',
+              data: rateValues,
+              borderColor: '#7c3aed',
+              backgroundColor: '#7c3aed',
+              borderWidth: 2.5,
+              pointRadius: 4,
+              pointHoverRadius: 6,
+              tension: 0.25,
+              yAxisID: 'yRate',
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11, weight: 'bold' } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const row = months[ctx.dataIndex] || {};
+                  if (ctx.dataset.yAxisID === 'yOmzet') {
+                    return window.IS_GUEST
+                      ? 'Omset: Tersembunyi'
+                      : `Omset Cross-Selling: ${formatRupiah(Number(row.total_omzet || 0))} (${row.omzet_ar_count || 0} AR)`;
+                  }
+                  return `Closing Rate: ${row.closing_rate_formatted || '0.00%'} (${row.closing_win || 0}/${row.total_keep || 0})`;
+                },
+              },
+            },
+          },
+          scales: {
+            yOmzet: {
+              type: 'linear',
+              position: 'left',
+              beginAtZero: true,
+              title: { display: true, text: 'Omset (Rp Juta)', font: { size: 11, weight: 'bold' } },
+              ticks: { callback: v => window.IS_GUEST ? '••' : `Rp ${v}Jt`, font: { size: 10 } },
+            },
+            yRate: {
+              type: 'linear',
+              position: 'right',
+              beginAtZero: true,
+              max: 100,
+              grid: { drawOnChartArea: false },
+              title: { display: true, text: 'Closing Rate (%)', font: { size: 11, weight: 'bold' } },
+              ticks: { callback: v => `${v}%`, font: { size: 10 } },
+            },
+            x: { ticks: { font: { size: 11, weight: 'bold' } } },
+          },
+        },
+      });
+    }
+  } catch (err) {
+    console.warn('Gagal memuat chart progres bulanan keep:', err);
+    if (tbody) {
+      tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-rose-500">Gagal memuat progres bulanan. Silakan klik Refresh.</td></tr>';
+    }
+  }
+}
+window.loadKeepMonthlyProgressChart = loadKeepMonthlyProgressChart;
 // =========================================================================
 // GLOBAL BULLETPROOF SEARCH AUTOFILL PURGER
 // Mencegah dan membersihkan otomatis autofill email/password manager pada seluruh search input

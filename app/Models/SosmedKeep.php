@@ -28,6 +28,7 @@ class SosmedKeep extends Model
         'timestamp_fu' => 'datetime',
         'tanggal_input_ar' => 'datetime',
         'fu_h1_sent_at' => 'datetime',
+        'omzet_ar' => 'float',
         'reaction_queue' => 'array',
     ];
 
@@ -41,6 +42,10 @@ class SosmedKeep extends Model
                 $keep->nomor_fu,
                 $keep->nomor_follow_up
             );
+
+            if (Schema::hasColumn($keep->getTable(), 'omzet_ar') && ! self::hasValidReportAr($keep->report_ar)) {
+                $keep->omzet_ar = null;
+            }
 
             if (Schema::hasColumn($keep->getTable(), 'timestamp_fu')) {
                 $hasFu = self::hasAssignedFollowUpData(

@@ -103,46 +103,53 @@ class KeepKpiSummaryService
             return [];
         }
 
-        $activeCrossImportIds = Schema::hasTable('cross_selling_imports')
-            ? DB::table('cross_selling_imports')
-                ->where('status', 'completed')
-                ->groupBy('batch_label')
-                ->selectRaw('MAX(id) as id')
-                ->pluck('id')
-            : collect();
-
         $omzetMap = [];
         $latestImportPerDoc = [];
 
-        foreach (array_chunk($uniqueDocs, 500) as $chunk) {
-            $query = DB::table('cross_sellings')
-                ->select('document_number', 'cross_selling_import_id', DB::raw('SUM(harga_jual) as total_omzet'))
-                ->whereIn('document_number', $chunk)
-                ->groupBy('document_number', 'cross_selling_import_id');
+        try {
+            $activeCrossImportIds = Schema::hasTable('cross_selling_imports')
+                ? DB::table('cross_selling_imports')
+                    ->where('status', 'completed')
+                    ->groupBy('batch_label')
+                    ->selectRaw('MAX(id) as id')
+                    ->pluck('id')
+                : collect();
 
-            if ($activeCrossImportIds->isNotEmpty()) {
-                $query->whereIn('cross_selling_import_id', $activeCrossImportIds);
-            }
+            foreach (array_chunk($uniqueDocs, 500) as $chunk) {
+                $query = DB::table('cross_sellings')
+                    ->select('document_number', 'cross_selling_import_id', DB::raw('SUM(harga_jual) as total_omzet'))
+                    ->whereIn('document_number', $chunk)
+                    ->groupBy('document_number', 'cross_selling_import_id');
 
-            $rows = $query->orderByDesc('cross_selling_import_id')->get();
-            foreach ($rows as $row) {
-                $doc = $this->normalizeArDocDigits((string) ($row->document_number ?? ''));
-                if ($doc === '') {
-                    continue;
+                if ($activeCrossImportIds->isNotEmpty()) {
+                    $query->whereIn('cross_selling_import_id', $activeCrossImportIds);
                 }
-                $impId = (int) ($row->cross_selling_import_id ?? 0);
-                if (! isset($latestImportPerDoc[$doc]) || $impId > $latestImportPerDoc[$doc]) {
-                    $latestImportPerDoc[$doc] = $impId;
-                    $omzetMap[$doc] = round((float) ($row->total_omzet ?? 0), 2);
+
+                $rows = $query->orderByDesc('cross_selling_import_id')->get();
+                foreach ($rows as $row) {
+                    $doc = $this->normalizeArDocDigits((string) ($row->document_number ?? ''));
+                    if ($doc === '') {
+                        continue;
+                    }
+                    $impId = (int) ($row->cross_selling_import_id ?? 0);
+                    if (! isset($latestImportPerDoc[$doc]) || $impId > $latestImportPerDoc[$doc]) {
+                        $latestImportPerDoc[$doc] = $impId;
+                        $omzetMap[$doc] = round((float) ($row->total_omzet ?? 0), 2);
+                    }
                 }
             }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('resolveCrossSellingOmzetMap error: ' . $e->getMessage());
+
+            return [];
         }
 
         return $omzetMap;
     }
 
     /**
-     * Tempelkan nominal omzet_ar (khusus dari cross_sellings) ke koleksi baris sosmed_keeps.
+     * Tempelkan nominal omzet_ar (khusus dari cross_sellings, fallback ke snapshot kolom omzet_ar)
+     * ke koleksi baris sosmed_keeps, sekaligus menyegarkan snapshot di database bila nilai baru tersedia.
      *
      * @param  Collection<int, object>  $keeps
      * @return Collection<int, object>
@@ -157,22 +164,51 @@ class KeepKpiSummaryService
             return $keeps->map(function ($row) {
                 $arr = (array) $row;
                 $arr['omzet_ar'] = null;
+
                 return (object) $arr;
             });
         }
 
         $arList = $keeps->map(fn ($row) => (string) ($row->report_ar ?? ''))->all();
         $omzetMap = $this->resolveCrossSellingOmzetMap($arList);
+        $hasSnapshotCol = Schema::hasColumn('sosmed_keeps', 'omzet_ar');
+        $snapshotUpdates = [];
 
-        return $keeps->map(function ($row) use ($omzetMap) {
+        $enriched = $keeps->map(function ($row) use ($omzetMap, $hasSnapshotCol, &$snapshotUpdates) {
             $arr = (array) $row;
             $doc = $this->normalizeArDocDigits((string) ($arr['report_ar'] ?? ''));
-            $arr['omzet_ar'] = ($doc !== '' && array_key_exists($doc, $omzetMap))
-                ? (float) $omzetMap[$doc]
-                : null;
+
+            if ($doc !== '' && array_key_exists($doc, $omzetMap)) {
+                $liveOmzet = (float) $omzetMap[$doc];
+                if ($hasSnapshotCol && ! empty($arr['id'])) {
+                    $storedSnapshot = isset($arr['omzet_ar']) && $arr['omzet_ar'] !== null ? round((float) $arr['omzet_ar'], 2) : null;
+                    if ($storedSnapshot === null || abs($storedSnapshot - $liveOmzet) >= 0.01) {
+                        $snapshotUpdates[(int) $arr['id']] = $liveOmzet;
+                    }
+                }
+                $arr['omzet_ar'] = $liveOmzet;
+            } elseif ($doc !== '' && isset($arr['omzet_ar']) && $arr['omzet_ar'] !== null) {
+                $arr['omzet_ar'] = (float) $arr['omzet_ar'];
+            } else {
+                $arr['omzet_ar'] = null;
+            }
 
             return (object) $arr;
         });
+
+        if ($hasSnapshotCol && ! empty($snapshotUpdates)) {
+            try {
+                foreach ($snapshotUpdates as $keepId => $val) {
+                    DB::table('sosmed_keeps')
+                        ->where('id', $keepId)
+                        ->update(['omzet_ar' => $val]);
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('attachCrossSellingOmzet snapshot update error: ' . $e->getMessage());
+            }
+        }
+
+        return $enriched;
     }
 
     /**
@@ -310,7 +346,7 @@ class KeepKpiSummaryService
         $desiredFields = [
             'id', 'keep_timestamp', 'grup_id', 'grup', 'nama', 'nomor_wa',
             'barang_keep', 'catatan', 'remarks', 'kode_sosmed', 'kode_sosmed_norm',
-            'report_ar', 'cabang', 'nomor_follow_up', 'nomor_fu', 'nama_tim_follow_up',
+            'report_ar', 'omzet_ar', 'cabang', 'nomor_follow_up', 'nomor_fu', 'nama_tim_follow_up',
             'status', 'feedback_tim_fu', 'user_kredit', 'periode',
         ];
         $existingCols = Schema::getColumnListing('sosmed_keeps');
@@ -333,8 +369,8 @@ class KeepKpiSummaryService
         $cabangMap = [];
         /** @var array<string, array<string, mixed>> $sosmedMap */
         $sosmedMap = [];
-        /** @var array<string, bool> $winArDocs */
-        $winArDocs = [];
+        /** @var array<string, float> $winArSnapshotFallback */
+        $winArSnapshotFallback = [];
 
         foreach ($rows as $row) {
             $isMarketplace = $this->isMarketplaceRecord($row);
@@ -395,6 +431,9 @@ class KeepKpiSummaryService
                 $winArDoc = $this->normalizeArDocDigits((string) ($row->report_ar ?? ''));
                 if ($winArDoc !== '') {
                     $winArDocs[$winArDoc] = true;
+                    if (isset($row->omzet_ar) && $row->omzet_ar !== null && ! isset($winArSnapshotFallback[$winArDoc])) {
+                        $winArSnapshotFallback[$winArDoc] = (float) $row->omzet_ar;
+                    }
                 }
                 if ($rawStatusUpper === 'WIN') {
                     $winByStatus++;
@@ -474,9 +513,12 @@ class KeepKpiSummaryService
         $omzetArCount = 0;
         if (! $user?->isGuest() && ! empty($winArDocs)) {
             $omzetMap = $this->resolveCrossSellingOmzetMap(array_keys($winArDocs));
-            foreach ($omzetMap as $arOmzet) {
-                $totalOmzet += (float) $arOmzet;
-                $omzetArCount++;
+            foreach (array_keys($winArDocs) as $docKey) {
+                $val = $omzetMap[$docKey] ?? ($winArSnapshotFallback[$docKey] ?? null);
+                if ($val !== null) {
+                    $totalOmzet += (float) $val;
+                    $omzetArCount++;
+                }
             }
         }
         $totalOmzet = round($totalOmzet, 2);
@@ -573,6 +615,250 @@ class KeepKpiSummaryService
             ],
             'cabang_breakdown' => [],
             'kode_sosmed_breakdown' => [],
+        ];
+    }
+
+    /**
+     * Resolusi kunci bulan (YYYY-MM) dari keep_timestamp atau label periode (misal Desember-26 -> 2026-12).
+     */
+    private function resolveKeepMonthKey(?string $keepTimestamp, ?string $periode): string
+    {
+        $ts = trim((string) ($keepTimestamp ?? ''));
+        if ($ts !== '') {
+            try {
+                return Carbon::parse($ts)->format('Y-m');
+            } catch (\Throwable) {
+                if (preg_match('/^(\d{4})-(\d{2})/', $ts, $m)) {
+                    return "{$m[1]}-{$m[2]}";
+                }
+            }
+        }
+
+        $p = strtolower(trim((string) ($periode ?? '')));
+        if ($p !== '') {
+            $monthMap = [
+                'januari' => '01', 'jan' => '01',
+                'februari' => '02', 'feb' => '02', 'pebruari' => '02',
+                'maret' => '03', 'mar' => '03',
+                'april' => '04', 'apr' => '04',
+                'mei' => '05', 'may' => '05',
+                'juni' => '06', 'jun' => '06',
+                'juli' => '07', 'jul' => '07',
+                'agustus' => '08', 'agu' => '08', 'aug' => '08', 'agust' => '08',
+                'september' => '09', 'sep' => '09', 'sept' => '09',
+                'oktober' => '10', 'okt' => '10', 'oct' => '10',
+                'november' => '11', 'nov' => '11', 'nopember' => '11',
+                'desember' => '12', 'des' => '12', 'dec' => '12',
+            ];
+            foreach ($monthMap as $name => $mm) {
+                if (str_contains($p, $name) && preg_match('/(\d{2,4})/', $p, $ym)) {
+                    $year = strlen($ym[1]) === 2 ? '20' . $ym[1] : $ym[1];
+
+                    return "{$year}-{$mm}";
+                }
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Format month_key (YYYY-MM) menjadi label ringkas bahasa Indonesia (mis. Des 2026).
+     */
+    private function formatMonthLabel(string $monthKey): string
+    {
+        if (! preg_match('/^(\d{4})-(\d{2})$/', $monthKey, $m)) {
+            return $monthKey;
+        }
+        $labels = [
+            '01' => 'Jan', '02' => 'Feb', '03' => 'Mar', '04' => 'Apr',
+            '05' => 'Mei', '06' => 'Jun', '07' => 'Jul', '08' => 'Agu',
+            '09' => 'Sep', '10' => 'Okt', '11' => 'Nov', '12' => 'Des',
+        ];
+
+        return ($labels[$m[2]] ?? $m[2]) . ' ' . $m[1];
+    }
+
+    /**
+     * Bangun agregasi progres Format Keep & Total Omset Cross-Selling bulan-per-bulan (Month-by-Month)
+     * langsung dari seluruh baris sosmed_keeps di SQL tanpa terpotong limit frontend.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    public function buildMonthlyProgress(?User $user = null, array $filters = []): array
+    {
+        if (! Schema::hasTable('sosmed_keeps')) {
+            return [
+                'success' => true,
+                'meta' => ['scope' => 'all', 'generated_at' => now('Asia/Makassar')->toIso8601String()],
+                'totals' => ['total_keep' => 0, 'closing_win' => 0, 'closing_rate' => 0.0, 'total_omzet' => 0.0, 'omzet_ar_count' => 0],
+                'months' => [],
+            ];
+        }
+
+        $scope = strtolower(trim((string) ($filters['scope'] ?? 'all')));
+        if (! in_array($scope, ['all', 'regular', 'marketplace'], true)) {
+            $scope = 'all';
+        }
+        $kodeSosmed = trim((string) ($filters['kode_sosmed'] ?? ''));
+
+        $query = SosmedKeep::query()->visibleTo($user);
+        if ($kodeSosmed !== '' && strtoupper($kodeSosmed) !== 'ALL') {
+            $norm = User::normalizeKodeSosmed($kodeSosmed);
+            if ($norm !== '' && Schema::hasColumn('sosmed_keeps', 'kode_sosmed_norm')) {
+                $query->where('kode_sosmed_norm', $norm);
+            } else {
+                $query->where('kode_sosmed', $kodeSosmed);
+            }
+        }
+
+        $desiredFields = [
+            'id', 'keep_timestamp', 'grup_id', 'grup', 'barang_keep', 'catatan', 'remarks',
+            'kode_sosmed', 'report_ar', 'omzet_ar', 'cabang', 'nomor_follow_up', 'nomor_fu',
+            'nama_tim_follow_up', 'status', 'periode',
+        ];
+        $existingCols = Schema::getColumnListing('sosmed_keeps');
+        $selectFields = ! empty($existingCols) ? array_values(array_intersect($desiredFields, $existingCols)) : ['*'];
+
+        $rows = $query->toBase()->get($selectFields);
+
+        $isGuest = (bool) $user?->isGuest();
+        /** @var array<string, array<string, mixed>> $monthBuckets */
+        $monthBuckets = [];
+        /** @var array<string, bool> $allWinArDocs */
+        $allWinArDocs = [];
+
+        foreach ($rows as $row) {
+            $isMarketplace = $this->isMarketplaceRecord($row);
+            if ($scope === 'regular' && $isMarketplace) {
+                continue;
+            }
+            if ($scope === 'marketplace' && ! $isMarketplace) {
+                continue;
+            }
+
+            $effectiveStatus = $this->resolveEffectiveStatus(
+                $row->status ?? null,
+                $row->report_ar ?? null,
+                $row->nama_tim_follow_up ?? null,
+                $row->nomor_fu ?? null,
+                $row->nomor_follow_up ?? null
+            );
+            $bucket = $this->classifyBucket($effectiveStatus);
+            if ($bucket === 'DELETED') {
+                continue;
+            }
+
+            $monthKey = $this->resolveKeepMonthKey(
+                isset($row->keep_timestamp) ? (string) $row->keep_timestamp : null,
+                isset($row->periode) ? (string) $row->periode : null
+            );
+            if ($monthKey === '') {
+                continue;
+            }
+
+            if (! isset($monthBuckets[$monthKey])) {
+                $monthBuckets[$monthKey] = [
+                    'month_key' => $monthKey,
+                    'month_label' => $this->formatMonthLabel($monthKey),
+                    'total_keep' => 0,
+                    'closing_win' => 0,
+                    'ar_docs' => [],
+                    'ar_snapshots' => [],
+                ];
+            }
+
+            $monthBuckets[$monthKey]['total_keep']++;
+
+            if ($bucket === 'WIN') {
+                $monthBuckets[$monthKey]['closing_win']++;
+                $arDigits = $this->normalizeArDocDigits((string) ($row->report_ar ?? ''));
+                if ($arDigits !== '') {
+                    $allWinArDocs[$arDigits] = true;
+                    $monthBuckets[$monthKey]['ar_docs'][$arDigits] = true;
+                    if (! $isGuest && isset($row->omzet_ar) && $row->omzet_ar !== null && ! isset($monthBuckets[$monthKey]['ar_snapshots'][$arDigits])) {
+                        $monthBuckets[$monthKey]['ar_snapshots'][$arDigits] = (float) $row->omzet_ar;
+                    }
+                }
+            }
+        }
+
+        ksort($monthBuckets);
+
+        $liveOmzetMap = (! $isGuest && ! empty($allWinArDocs))
+            ? $this->resolveCrossSellingOmzetMap(array_keys($allWinArDocs))
+            : [];
+
+        $months = [];
+        $prevOmzet = null;
+        $overallKeep = 0;
+        $overallWin = 0;
+        $overallOmzet = 0.0;
+        $overallMatchedArSet = [];
+
+        foreach ($monthBuckets as $mKey => $entry) {
+            $monthOmzet = 0.0;
+            $matchedArCount = 0;
+            $winWithArCount = count($entry['ar_docs']);
+
+            if (! $isGuest) {
+                foreach (array_keys($entry['ar_docs']) as $arDoc) {
+                    $val = $liveOmzetMap[$arDoc] ?? ($entry['ar_snapshots'][$arDoc] ?? null);
+                    if ($val !== null) {
+                        $monthOmzet += (float) $val;
+                        $matchedArCount++;
+                        $overallMatchedArSet[$arDoc] = true;
+                    }
+                }
+            }
+            $monthOmzet = round($monthOmzet, 2);
+
+            $rateInfo = $this->formatClosingRate($entry['closing_win'], $entry['total_keep']);
+
+            $momPct = null;
+            if (! $isGuest && $prevOmzet !== null && $prevOmzet > 0) {
+                $momPct = round((($monthOmzet - $prevOmzet) / $prevOmzet) * 100, 2);
+            }
+            $prevOmzet = $monthOmzet;
+
+            $overallKeep += $entry['total_keep'];
+            $overallWin += $entry['closing_win'];
+            $overallOmzet += $monthOmzet;
+
+            $months[] = [
+                'month_key' => $mKey,
+                'month_label' => $entry['month_label'],
+                'total_keep' => $entry['total_keep'],
+                'closing_win' => $entry['closing_win'],
+                'closing_rate' => $rateInfo['rate'],
+                'closing_rate_formatted' => $rateInfo['formatted'],
+                'total_omzet' => $isGuest ? 0.0 : $monthOmzet,
+                'omzet_ar_count' => $isGuest ? 0 : $matchedArCount,
+                'win_with_ar_count' => $winWithArCount,
+                'omzet_mom_pct' => $isGuest ? null : $momPct,
+            ];
+        }
+
+        $overallRate = $this->formatClosingRate($overallWin, $overallKeep);
+
+        return [
+            'success' => true,
+            'meta' => [
+                'scope' => $scope,
+                'source' => 'cross_sellings_with_snapshot',
+                'excludes_deleted_in_group' => true,
+                'generated_at' => now('Asia/Makassar')->toIso8601String(),
+            ],
+            'totals' => [
+                'total_keep' => $overallKeep,
+                'closing_win' => $overallWin,
+                'closing_rate' => $overallRate['rate'],
+                'closing_rate_formatted' => $overallRate['formatted'],
+                'total_omzet' => $isGuest ? 0.0 : round($overallOmzet, 2),
+                'omzet_ar_count' => $isGuest ? 0 : count($overallMatchedArSet),
+            ],
+            'months' => $months,
         ];
     }
 }
