@@ -3889,11 +3889,120 @@ function initOLADashboardState() {
   } catch (e) {}
 }
 
+function computeKeepResponseDurationSeconds(r) {
+  if (!r || !r['Timestamp'] || !r['Timestamp FU']) return null;
+  const rawFu = String(r['Timestamp FU']).trim();
+  if (!rawFu || rawFu === '-') return null;
+
+  const keepDate = parseKeepDateObj(r['Timestamp']);
+  const fuDate = parseKeepDateObj(rawFu);
+  if (!keepDate || !fuDate) return null;
+
+  const diffSec = Math.round((fuDate.getTime() - keepDate.getTime()) / 1000);
+  // Abaikan durasi negatif (clock skew / edit manual mundur) & outlier backfill > 24 jam (86400 dtk)
+  if (!Number.isFinite(diffSec) || diffSec < 0 || diffSec > 86400) return null;
+  return diffSec;
+}
+
+function computeAvgResponseStats(secondsList) {
+  if (!Array.isArray(secondsList) || secondsList.length === 0) {
+    return { count: 0, avgSeconds: null, medianSeconds: null };
+  }
+  const sorted = [...secondsList].sort((a, b) => a - b);
+  const sum = sorted.reduce((acc, v) => acc + v, 0);
+  const avgSeconds = Math.round(sum / sorted.length);
+  const mid = Math.floor(sorted.length / 2);
+  const medianSeconds = sorted.length % 2 === 1
+    ? sorted[mid]
+    : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+
+  return {
+    count: sorted.length,
+    avgSeconds,
+    medianSeconds
+  };
+}
+
+function formatResponseDurationShort(seconds) {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return '-';
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) {
+    return `${s} dtk`;
+  }
+  if (s < 3600) {
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return rem > 0 ? `${m} mnt ${rem} dtk` : `${m} mnt`;
+  }
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return m > 0 ? `${h} jam ${m} mnt` : `${h} jam`;
+}
+
+function getResponseSlaBadgeMeta(avgSeconds) {
+  if (avgSeconds === null || avgSeconds === undefined || !Number.isFinite(avgSeconds)) {
+    return {
+      label: '-',
+      shortLabel: '-',
+      badgeClass: 'bg-slate-100 border-slate-200 text-slate-600',
+      textClass: 'text-slate-600'
+    };
+  }
+  if (avgSeconds <= 900) {
+    return {
+      label: '🟢 Cepat · ≤15m',
+      shortLabel: 'Cepat · ≤15m',
+      badgeClass: 'bg-emerald-50 border-emerald-200 text-emerald-700',
+      textClass: 'text-emerald-700'
+    };
+  }
+  if (avgSeconds <= 1800) {
+    return {
+      label: '🟡 Sedang · 16-30m',
+      shortLabel: 'Sedang',
+      badgeClass: 'bg-amber-50 border-amber-200 text-amber-700',
+      textClass: 'text-amber-700'
+    };
+  }
+  return {
+    label: '🔴 Lambat · >30m',
+    shortLabel: 'Lambat · >30m',
+    badgeClass: 'bg-rose-50 border-rose-200 text-rose-700',
+    textClass: 'text-rose-700'
+  };
+}
+
+function renderResponseTimeBadgeHtml(stats, totalCount = 0) {
+  if (!stats || stats.avgSeconds === null || stats.count === 0) {
+    return `<span class="text-slate-400 text-[11px]" title="Belum ada Timestamp FU yang valid">-</span>`;
+  }
+  const meta = getResponseSlaBadgeMeta(stats.avgSeconds);
+  const avgTxt = formatResponseDurationShort(stats.avgSeconds);
+  const medianTxt = formatResponseDurationShort(stats.medianSeconds);
+  const tooltip = `Median: ${medianTxt} • Dari ${stats.count}/${totalCount} data FU valid (0 dtk–24 jam)`;
+  return `
+    <div class="inline-flex flex-col items-center gap-0.5" title="${tooltip}">
+      <span class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold font-mono ${meta.badgeClass}">
+        ⏱️ ${avgTxt}
+      </span>
+      <span class="text-[10px] font-medium text-slate-400">${stats.count}/${totalCount} FU</span>
+    </div>
+  `;
+}
+
 function getBranchOLASummary(sourceRows, scope = 'PERIOD') {
   if (!Array.isArray(sourceRows) || sourceRows.length === 0) {
     return {
       branches: [],
-      totals: { totalKeep: 0, totalOnTime: 0, totalOverdue: 0, totalPending: 0, totalWin: 0, networkComplianceRate: 0 }
+      totals: {
+        totalKeep: 0,
+        totalOnTime: 0,
+        totalOverdue: 0,
+        totalPending: 0,
+        totalWin: 0,
+        networkComplianceRate: 0,
+        avgResponseStats: { count: 0, avgSeconds: null, medianSeconds: null }
+      }
     };
   }
 
@@ -3926,12 +4035,18 @@ function getBranchOLASummary(sourceRows, scope = 'PERIOD') {
         overdue: 0,
         pending: 0,
         win: 0,
-        lose: 0
+        lose: 0,
+        responseDurations: []
       };
     }
 
     const b = branchMap[cab];
     b.total++;
+
+    const respSec = computeKeepResponseDurationSeconds(r);
+    if (respSec !== null) {
+      b.responseDurations.push(respSec);
+    }
 
     const rawSt = resolveEffectiveKeepStatus(r);
     if (rawSt === 'WIN') b.win++;
@@ -3954,10 +4069,12 @@ function getBranchOLASummary(sourceRows, scope = 'PERIOD') {
   const branchList = Object.values(branchMap).map(b => {
     const complianceRate = b.total > 0 ? Math.round((b.onTime / b.total) * 100) : 0;
     const winRate = formatKeepClosingRate(b.win, b.total);
+    const avgResponseStats = computeAvgResponseStats(b.responseDurations);
     return {
       ...b,
       complianceRate,
-      winRate
+      winRate,
+      avgResponseStats
     };
   });
 
@@ -3978,6 +4095,7 @@ function getBranchOLASummary(sourceRows, scope = 'PERIOD') {
   let totalOverdue = 0;
   let totalPending = 0;
   let totalWin = 0;
+  const allDurations = [];
 
   branchList.forEach(b => {
     totalKeep += b.total;
@@ -3985,9 +4103,13 @@ function getBranchOLASummary(sourceRows, scope = 'PERIOD') {
     totalOverdue += b.overdue;
     totalPending += b.pending;
     totalWin += b.win;
+    if (Array.isArray(b.responseDurations) && b.responseDurations.length > 0) {
+      allDurations.push(...b.responseDurations);
+    }
   });
 
   const networkComplianceRate = totalKeep > 0 ? Math.round((totalOnTime / totalKeep) * 100) : 0;
+  const avgResponseStats = computeAvgResponseStats(allDurations);
 
   return {
     branches: branchList,
@@ -3997,7 +4119,8 @@ function getBranchOLASummary(sourceRows, scope = 'PERIOD') {
       totalOverdue,
       totalPending,
       totalWin,
-      networkComplianceRate
+      networkComplianceRate,
+      avgResponseStats
     }
   };
 }
@@ -4333,7 +4456,8 @@ function getPicOLASummary(sourceRows, scope = 'PERIOD') {
         overdue: 0,
         pending: 0,
         win: 0,
-        lose: 0
+        lose: 0,
+        responseDurations: []
       };
     }
 
@@ -4341,6 +4465,11 @@ function getPicOLASummary(sourceRows, scope = 'PERIOD') {
     p.total++;
     if (cab !== 'LAINNYA' && p.cabang === 'LAINNYA') {
       p.cabang = cab;
+    }
+
+    const respSec = computeKeepResponseDurationSeconds(r);
+    if (respSec !== null) {
+      p.responseDurations.push(respSec);
     }
 
     const rawSt = resolveEffectiveKeepStatus(r);
@@ -4364,10 +4493,12 @@ function getPicOLASummary(sourceRows, scope = 'PERIOD') {
   const list = Object.values(picMap).map(p => {
     const complianceRate = p.total > 0 ? Math.round((p.onTime / p.total) * 100) : 0;
     const winRate = formatKeepClosingRate(p.win, p.total);
+    const avgResponseStats = computeAvgResponseStats(p.responseDurations);
     return {
       ...p,
       complianceRate,
-      winRate
+      winRate,
+      avgResponseStats
     };
   });
 
@@ -4388,7 +4519,7 @@ function renderTab10PicLeaderboard(pics) {
   if (!tbody) return;
 
   if (!pics || pics.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">Tidak ada data PIC follow up untuk filter yang dipilih.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="px-4 py-8 text-center text-slate-400">Tidak ada data PIC follow up untuk filter yang dipilih.</td></tr>`;
     return;
   }
 
@@ -4461,6 +4592,9 @@ function renderTab10PicLeaderboard(pics) {
               ${p.complianceRate}%
             </span>
           </div>
+        </td>
+        <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+          ${renderResponseTimeBadgeHtml(p.avgResponseStats, p.total)}
         </td>
         <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
           <div class="text-xs font-bold text-slate-900">${p.win} Deal</div>
@@ -4581,8 +4715,57 @@ function renderTab10OLADashboard() {
     lose: tab10Lose,
   });
 
-  // 1. Update 4 Metric KPI Cards OLA
+  // 1. Update 5 Metric KPI Cards OLA & Header Avg FU Badge
   const { branches, totals } = getBranchOLASummary(periodRows, currentTab10Scope);
+
+  const updateAvgFuIndicators = (avgStats, totalLeads, topBranchObj) => {
+    const stats = avgStats || { count: 0, avgSeconds: null, medianSeconds: null };
+    const hasAvg = stats.count > 0 && stats.avgSeconds !== null;
+    const avgTxt = hasAvg ? formatResponseDurationShort(stats.avgSeconds) : '-';
+    const medianTxt = hasAvg ? formatResponseDurationShort(stats.medianSeconds) : '-';
+    const meta = getResponseSlaBadgeMeta(stats.avgSeconds);
+
+    const elHeaderBadge = document.getElementById('tab10HeaderAvgFuBadge');
+    if (elHeaderBadge) {
+      elHeaderBadge.className = `inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-bold ${meta.badgeClass}`;
+      elHeaderBadge.innerHTML = `⏱️ Rata-rata FU: <span class="font-mono font-black">${avgTxt}</span>`;
+      elHeaderBadge.title = hasAvg
+        ? `Rata-rata Timestamp FU PIC: ${avgTxt} (Median: ${medianTxt}, dari ${stats.count}/${totalLeads} data FU valid)`
+        : 'Belum ada data Timestamp FU valid untuk filter ini';
+    }
+
+    const elAvgTime = document.getElementById('tab10AvgFuTime');
+    const elAvgBadge = document.getElementById('tab10AvgFuSlaBadge');
+    const elAvgMeta = document.getElementById('tab10AvgFuMeta');
+    if (elAvgTime) {
+      elAvgTime.innerText = avgTxt;
+      elAvgTime.className = `mt-2 text-2xl font-black font-mono tracking-tight ${hasAvg ? meta.textClass : 'text-teal-700'}`;
+    }
+    if (elAvgBadge) {
+      elAvgBadge.innerText = hasAvg ? meta.shortLabel : '-';
+      elAvgBadge.className = `inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${meta.badgeClass}`;
+    }
+    if (elAvgMeta) {
+      elAvgMeta.innerText = hasAvg
+        ? `${stats.count.toLocaleString('id-ID')}/${totalLeads.toLocaleString('id-ID')} data FU • Median ${medianTxt}`
+        : 'Belum ada data Timestamp FU valid';
+    }
+
+    const elTopAvgBadge = document.getElementById('tab10TopBranchAvgBadge');
+    if (elTopAvgBadge) {
+      const topStats = topBranchObj?.avgResponseStats;
+      if (topStats && topStats.count > 0 && topStats.avgSeconds !== null) {
+        const topMeta = getResponseSlaBadgeMeta(topStats.avgSeconds);
+        const topAvgTxt = formatResponseDurationShort(topStats.avgSeconds);
+        elTopAvgBadge.classList.remove('hidden');
+        elTopAvgBadge.className = `inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold font-mono shrink-0 ${topMeta.badgeClass}`;
+        elTopAvgBadge.innerText = `⏱️ ${topAvgTxt}`;
+        elTopAvgBadge.title = `Rata-rata respon FU ${topBranchObj.name}: ${topAvgTxt} (Median: ${formatResponseDurationShort(topStats.medianSeconds)}, dari ${topStats.count} data FU)`;
+      } else {
+        elTopAvgBadge.classList.add('hidden');
+      }
+    }
+  };
 
   if (selectedBranch !== 'ALL') {
     const targetBranch = branches.find(b => b.name === selectedBranch);
@@ -4605,6 +4788,7 @@ function renderTab10OLADashboard() {
     if (elWinMeta && targetBranch) {
       elWinMeta.innerText = `Closing rate: ${targetBranch.winRate}% (${targetBranch.win} transaksi deal)`;
     }
+    updateAvgFuIndicators(targetBranch?.avgResponseStats, targetBranch ? targetBranch.total : 0, targetBranch);
   } else {
     const topBranch = branches[0];
     const elTopName = document.getElementById('tab10TopBranchName');
@@ -4627,6 +4811,7 @@ function renderTab10OLADashboard() {
       const winRate = formatKeepClosingRate(totals.totalWin, totals.totalKeep);
       elWinMeta.innerText = `Closing rate: ${winRate}% (${totals.totalWin} transaksi deal)`;
     }
+    updateAvgFuIndicators(totals.avgResponseStats, totals.totalKeep, topBranch);
   }
 
   // 2. Render Leaderboard Matrix Table Cabang
@@ -4634,7 +4819,7 @@ function renderTab10OLADashboard() {
   if (tbody) {
     const displayBranches = selectedBranch !== 'ALL' ? branches.filter(b => b.name === selectedBranch) : branches;
     if (displayBranches.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">Tidak ada data cabang untuk filter yang dipilih.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="10" class="px-4 py-8 text-center text-slate-400">Tidak ada data cabang untuk filter yang dipilih.</td></tr>`;
     } else {
       let tbodyHtml = '';
       displayBranches.forEach((b, idx) => {
@@ -4691,6 +4876,9 @@ function renderTab10OLADashboard() {
                   ${b.complianceRate}%
                 </span>
               </div>
+            </td>
+            <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+              ${renderResponseTimeBadgeHtml(b.avgResponseStats, b.total)}
             </td>
             <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
               <div class="text-xs font-bold text-slate-900">${b.win} Deal</div>
@@ -5144,7 +5332,7 @@ function renderTab14PicLeaderboard(pics) {
   if (!tbody) return;
 
   if (!pics || pics.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">Tidak ada data PIC follow up untuk filter yang dipilih.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="px-4 py-8 text-center text-slate-400">Tidak ada data PIC follow up untuk filter yang dipilih.</td></tr>`;
     return;
   }
 

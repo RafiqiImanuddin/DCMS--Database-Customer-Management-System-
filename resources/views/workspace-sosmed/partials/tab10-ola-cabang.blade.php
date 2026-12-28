@@ -59,8 +59,11 @@
                     </div>
                 </div>
 
-                <!-- Live Indicator Pill -->
-                <div class="flex items-center gap-2 text-xs text-slate-500">
+                <!-- Live Indicator Pill & Avg FU KPI Badge -->
+                <div class="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+                    <span id="tab10HeaderAvgFuBadge" class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-1 font-bold text-slate-600" title="Rata-rata waktu respon Timestamp FU PIC sesuai filter aktif">
+                        <span>⏱️ Avg FU: -</span>
+                    </span>
                     <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 font-semibold text-emerald-700">
                         <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         <span id="tab10LiveStatusText">Standar OLA: Maksimal 15 Menit</span>
@@ -146,14 +149,17 @@
         </div>
 
         <!-- 3.5. Metric KPI Cards Khusus OLA / SLA -->
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <!-- Card 1: Top Cabang #1 -->
             <div class="dcms-card p-4 border-l-4 border-l-amber-500">
-                <div class="flex items-center justify-between text-slate-500">
+                <div class="flex items-center justify-between text-slate-500 gap-1">
                     <span class="text-[11px] font-bold uppercase tracking-wider text-amber-700">🥇 Cabang Terdisiplin #1</span>
-                    <span class="text-xs font-black bg-amber-100 text-amber-800 px-2 py-0.5 rounded-lg">Rank 1</span>
+                    <span class="text-xs font-black bg-amber-100 text-amber-800 px-2 py-0.5 rounded-lg shrink-0">Rank 1</span>
                 </div>
-                <div class="mt-2 text-xl font-black text-slate-900 truncate" id="tab10TopBranchName">-</div>
+                <div class="mt-2 flex items-baseline gap-2 flex-wrap">
+                    <div class="text-xl font-black text-slate-900 truncate" id="tab10TopBranchName">-</div>
+                    <span id="tab10TopBranchAvgBadge" class="hidden inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold font-mono">⏱️ -</span>
+                </div>
                 <div class="mt-0.5 text-[11px] text-amber-700 font-semibold" id="tab10TopBranchMeta">Kepatuhan OLA: 0%</div>
             </div>
 
@@ -191,6 +197,16 @@
                 </div>
                 <div class="mt-2 text-2xl font-black text-indigo-700" id="tab10TotalWin">0</div>
                 <div class="mt-0.5 text-[11px] text-slate-500" id="tab10WinMeta">Closing rate dari keep ter-claim</div>
+            </div>
+
+            <!-- Card 5: Rata-rata Waktu Timestamp FU PIC -->
+            <div class="dcms-card p-4 border-l-4 border-l-teal-500 col-span-2 lg:col-span-1" title="Rata-rata selisih Timestamp FU PIC dikurangi Timestamp masuk Format Keep (0 s/d 24 jam)">
+                <div class="flex items-center justify-between text-slate-500 gap-1">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-teal-800">⏱️ Rata-rata Waktu FU</span>
+                    <span id="tab10AvgFuSlaBadge" class="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 shrink-0">-</span>
+                </div>
+                <div class="mt-2 text-2xl font-black text-teal-700 font-mono tracking-tight" id="tab10AvgFuTime">-</div>
+                <div class="mt-0.5 text-[11px] text-slate-500" id="tab10AvgFuMeta">Belum ada data Timestamp FU</div>
             </div>
         </div>
 
@@ -309,44 +325,46 @@
 
             <!-- TAMPILAN 1: TABEL LEADERBOARD PER CABANG -->
             <div id="tab10BranchTableWrapper" class="overflow-x-auto rounded-xl border border-slate-200/80">
-                <table class="w-full min-w-[850px] text-left text-xs" id="tab10LeaderboardTable">
+                <table class="w-full min-w-[960px] text-left text-xs" id="tab10LeaderboardTable">
                     <thead class="bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                         <tr>
-                            <th class="px-4 py-3 text-center" style="width: 8%;">Rank</th>
-                            <th class="px-4 py-3 text-left" style="width: 22%;">Cabang Toko</th>
-                            <th class="px-3 py-3 text-center" style="width: 10%;">Total Keep</th>
-                            <th class="px-3 py-3 text-center" style="width: 12%;">Tepat Waktu (&le;15m)</th>
-                            <th class="px-3 py-3 text-center" style="width: 12%;">Overdue (&gt;15m)</th>
-                            <th class="px-3 py-3 text-center" style="width: 10%;">Pending</th>
-                            <th class="px-4 py-3 text-left" style="width: 16%;">Kepatuhan OLA</th>
+                            <th class="px-4 py-3 text-center" style="width: 7%;">Rank</th>
+                            <th class="px-4 py-3 text-left" style="width: 20%;">Cabang Toko</th>
+                            <th class="px-3 py-3 text-center" style="width: 9%;">Total Keep</th>
+                            <th class="px-3 py-3 text-center" style="width: 11%;">Tepat Waktu (&le;15m)</th>
+                            <th class="px-3 py-3 text-center" style="width: 10%;">Overdue (&gt;15m)</th>
+                            <th class="px-3 py-3 text-center" style="width: 8%;">Pending</th>
+                            <th class="px-4 py-3 text-left" style="width: 14%;">Kepatuhan OLA</th>
+                            <th class="px-3 py-3 text-center" style="width: 11%;">Rata-rata FU</th>
                             <th class="px-3 py-3 text-center" style="width: 10%;">Closing WIN</th>
-                            <th class="px-3 py-3 text-center" style="width: 8%;">Aksi</th>
+                            <th class="px-3 py-3 text-center" style="width: 7%;">Aksi</th>
                         </tr>
                     </thead>
                     <tbody id="tab10LeaderboardBody" class="divide-y divide-slate-100">
-                        <tr><td colspan="9" class="px-4 py-8 text-center text-xs text-slate-400">Memuat data performa OLA cabang...</td></tr>
+                        <tr><td colspan="10" class="px-4 py-8 text-center text-xs text-slate-400">Memuat data performa OLA cabang...</td></tr>
                     </tbody>
                 </table>
             </div>
 
             <!-- TAMPILAN 2: TABEL LEADERBOARD SLA / OLA PER PIC CABANG -->
             <div id="tab10PicTableWrapper" class="overflow-x-auto rounded-xl border border-slate-200/80 hidden">
-                <table class="w-full min-w-[880px] text-left text-xs" id="tab10LeaderboardPicTable">
+                <table class="w-full min-w-[980px] text-left text-xs" id="tab10LeaderboardPicTable">
                     <thead class="bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                         <tr>
-                            <th class="px-4 py-3 text-center" style="width: 7%;">Rank</th>
-                            <th class="px-4 py-3 text-left" style="width: 25%;">PIC Sales (Follow Up)</th>
-                            <th class="px-3 py-3 text-center" style="width: 14%;">Cabang Toko</th>
-                            <th class="px-3 py-3 text-center" style="width: 10%;">Total Keep</th>
-                            <th class="px-3 py-3 text-center" style="width: 11%;">Tepat Waktu (&le;15m)</th>
-                            <th class="px-3 py-3 text-center" style="width: 10%;">Overdue</th>
-                            <th class="px-4 py-3 text-left" style="width: 15%;">Kepatuhan SLA</th>
+                            <th class="px-4 py-3 text-center" style="width: 6%;">Rank</th>
+                            <th class="px-4 py-3 text-left" style="width: 22%;">PIC Sales (Follow Up)</th>
+                            <th class="px-3 py-3 text-center" style="width: 12%;">Cabang Toko</th>
+                            <th class="px-3 py-3 text-center" style="width: 9%;">Total Keep</th>
+                            <th class="px-3 py-3 text-center" style="width: 10%;">Tepat Waktu (&le;15m)</th>
+                            <th class="px-3 py-3 text-center" style="width: 9%;">Overdue</th>
+                            <th class="px-4 py-3 text-left" style="width: 13%;">Kepatuhan SLA</th>
+                            <th class="px-3 py-3 text-center" style="width: 11%;">Rata-rata FU</th>
                             <th class="px-3 py-3 text-center" style="width: 10%;">Closing WIN</th>
-                            <th class="px-3 py-3 text-center" style="width: 8%;">Aksi</th>
+                            <th class="px-3 py-3 text-center" style="width: 7%;">Aksi</th>
                         </tr>
                     </thead>
                     <tbody id="tab10LeaderboardPicBody" class="divide-y divide-slate-100">
-                        <tr><td colspan="9" class="px-4 py-8 text-center text-xs text-slate-400">Memuat data performa PIC sales...</td></tr>
+                        <tr><td colspan="10" class="px-4 py-8 text-center text-xs text-slate-400">Memuat data performa PIC sales...</td></tr>
                     </tbody>
                 </table>
             </div>
