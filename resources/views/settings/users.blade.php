@@ -586,9 +586,9 @@
             </div>
 
             <div>
-                <label class="block text-xs font-bold text-slate-700">Kode Admin Sosmed (Khusus Admin Sosmed)</label>
-                <input type="text" name="kode_sosmed" placeholder="Contoh: SOSMED 17 (kosongkan jika Manager)" class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-mono font-medium text-slate-800 placeholder-slate-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/10">
-                <p class="mt-1 text-[10px] text-slate-400">Akun Admin hanya melihat data Format Keep, Master Customer, dan CRM dengan kode sosmed yang sama.</p>
+                <label class="block text-xs font-bold text-slate-700">Sales ID / Kode Sosmed (Wajib untuk isolasi data Admin)</label>
+                <input type="text" name="kode_sosmed" placeholder="Contoh: SOSMED 17 atau BJM.SC.017 (kosongkan jika Manager)" class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-mono font-medium text-slate-800 placeholder-slate-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/10">
+                <p class="mt-1 text-[10px] text-slate-400">Akun Admin hanya melihat data Format Keep, Master Customer, dan CRM sesuai Sales ID / Kode Sosmed ini (kosong = tidak tampil data apapun).</p>
             </div>
 
             <div>
@@ -650,9 +650,25 @@
 
             <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button type="button" onclick="closeGenerateSosmedModal()" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer">Batal</button>
-                <button type="submit" class="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white shadow-sm shadow-indigo-600/30 hover:bg-indigo-700 transition cursor-pointer">Generate Sekarang</button>
+                <button type="submit" class="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white shadow-sm shadow-indigo-600/30 hover:bg-indigo-700 transition cursor-pointer">Generate Range</button>
             </div>
         </form>
+
+        <div class="px-6 pb-6 pt-2 border-t border-slate-100 bg-slate-50/80">
+            <form method="POST" action="{{ route('settings.users.seed_default_sosmed') }}" class="space-y-2.5">
+                @csrf
+                <input type="hidden" name="default_password" value="admin123">
+                <div class="text-[11px] font-bold text-slate-700">Atau Buat 7 Akun Default Tim Aktif Sekaligus:</div>
+                <div class="flex flex-wrap gap-1 text-[10px] font-mono font-bold text-indigo-700">
+                    @foreach ([5, 15, 17, 18, 22, 23, 24] as $num)
+                        <span class="rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.5">SOSMED {{ $num }}</span>
+                    @endforeach
+                </div>
+                <button type="submit" class="w-full rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 transition cursor-pointer">
+                    ⚡ Buat 7 Akun Default Sosmed (Password: admin123)
+                </button>
+            </form>
+        </div>
     </div>
 </div>
 

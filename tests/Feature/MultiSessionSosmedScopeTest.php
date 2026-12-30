@@ -997,4 +997,98 @@ class MultiSessionSosmedScopeTest extends TestCase
         $this->assertSame('LOSE', $keepNewer->fresh()->status);
         $this->assertSame('Limit kredivo hanya 3 juta', $keepNewer->fresh()->feedback_tim_fu);
     }
+
+    public function test_admin_without_sales_id_fails_closed_on_keeps_and_predictions(): void
+    {
+        $unassignedAdmin = User::factory()->create([
+            'name' => 'Admin Tanpa Kode',
+            'email' => 'tanpakode@dcms.local',
+            'username' => 'tanpakode',
+            'role' => 'admin',
+            'kode_sosmed' => null,
+            'kode_sosmed_norm' => null,
+            'permissions' => ['predictions', 'workspace_format_keep'],
+        ]);
+
+        SosmedKeep::create([
+            'nama' => 'Customer Rahasia 5',
+            'nomor_wa' => '6281111111105',
+            'barang_keep' => 'iPhone 15',
+            'kode_sosmed' => 'SOSMED 5',
+            'status' => 'PENDING',
+        ]);
+
+        RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'CUST-R5',
+            'customer_vendor_name' => 'Pelanggan Rahasia 5',
+            'no_hp_customer' => '6281111111105',
+            'kode_sosmed' => 'SOSMED 5',
+            'kode_sosmed_norm' => 'SOSMED 5',
+            'item_code' => 'GAD.APL.IP15',
+            'classification' => 'tinggi',
+        ]);
+
+        $this->assertSame(0, SosmedKeep::query()->visibleTo($unassignedAdmin)->count());
+        $this->assertSame(0, RepeatOrderPrediction::query()->visibleTo($unassignedAdmin)->count());
+
+        $this->actingAs($unassignedAdmin)
+            ->getJson('/api/sosmed-keeps')
+            ->assertOk()
+            ->assertJsonPath('total', 0);
+
+        $this->followingRedirects()
+            ->actingAs($unassignedAdmin)
+            ->get(route('predictions.index'))
+            ->assertOk()
+            ->assertDontSee('Pelanggan Rahasia 5');
+    }
+
+    public function test_default_seven_sosmed_accounts_seeder_and_endpoint_isolate_each_account(): void
+    {
+        $superadmin = User::factory()->create(['role' => 'superadmin']);
+
+        // 1. Seed via Superadmin endpoint
+        $this->actingAs($superadmin)
+            ->post(route('settings.users.seed_default_sosmed'), ['default_password' => 'admin123'])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $expectedNums = [5, 15, 17, 18, 22, 23, 24];
+        foreach ($expectedNums as $num) {
+            $acc = User::where('username', "sosmed {$num}")->first();
+            $this->assertNotNull($acc, "Akun sosmed {$num} harus terbuat");
+            $this->assertSame('admin', $acc->role);
+            $this->assertSame("SOSMED {$num}", $acc->kode_sosmed_norm);
+            $this->assertSame("sosmed{$num}@dcms.local", $acc->email);
+        }
+
+        // 2. Idempoten: jalankan seeder ulang tidak menduplikasi
+        $second = \Database\Seeders\SosmedDefaultAccountsSeeder::seedAccounts();
+        $this->assertSame(0, $second['created']);
+        $this->assertSame(7, $second['skipped']);
+
+        // 3. Verifikasi isolasi antar akun default (misal SOSMED 5 vs SOSMED 24)
+        SosmedKeep::create([
+            'nama' => 'Cust S5',
+            'nomor_wa' => '6285550000005',
+            'barang_keep' => 'Oppo A5',
+            'kode_sosmed' => 'SOSMED 5',
+            'status' => 'PENDING',
+        ]);
+        SosmedKeep::create([
+            'nama' => 'Cust S24',
+            'nomor_wa' => '6285550000024',
+            'barang_keep' => 'Vivo V24',
+            'kode_sosmed' => 'SOSMED 24',
+            'status' => 'PENDING',
+        ]);
+
+        $this->post(route('logout'));
+        $this->post(route('login'), ['email' => 'sosmed 24', 'password' => 'admin123'])
+            ->assertRedirect(route('predictions.index'));
+
+        $res24 = $this->getJson('/api/sosmed-keeps');
+        $res24->assertOk()->assertJsonPath('total', 1);
+        $this->assertSame('Cust S24', $res24->json('data.0.nama'));
+    }
 }

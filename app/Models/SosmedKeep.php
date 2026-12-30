@@ -173,7 +173,8 @@ class SosmedKeep extends Model
 
         $userNorm = $user->normalizedKodeSosmed();
         if ($userNorm === '') {
-            return $query;
+            // Fail-closed: akun non-manager tanpa Sales ID / Kode Sosmed tidak boleh melihat data akun lain
+            return $query->whereRaw('1 = 0');
         }
 
         if (Schema::hasColumn($this->getTable(), 'kode_sosmed_norm')) {

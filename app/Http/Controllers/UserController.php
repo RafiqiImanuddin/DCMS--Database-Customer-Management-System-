@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use Database\Seeders\SosmedDefaultAccountsSeeder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -433,64 +434,30 @@ class UserController extends Controller
 
         $start = (int) $validated['start_number'];
         $end = (int) $validated['end_number'];
-        $passwordHash = Hash::make($validated['default_password']);
-        $defaultPerms = User::defaultSosmedAdminPermissions();
-        $hasUsername = Schema::hasColumn('users', 'username');
-        $hasKode = Schema::hasColumn('users', 'kode_sosmed');
-        $hasKodeNorm = Schema::hasColumn('users', 'kode_sosmed_norm');
-        $hasPerms = Schema::hasColumn('users', 'permissions');
+        $result = SosmedDefaultAccountsSeeder::seedAccounts(
+            $validated['default_password'],
+            range($start, $end)
+        );
 
-        $created = 0;
-        $skipped = 0;
+        return back()->with('success', "Berhasil membuat {$result['created']} akun Admin Sosmed baru (dilewati karena sudah ada: {$result['skipped']}). Login menggunakan username mis. \"sosmed {$start}\".");
+    }
 
-        for ($num = $start; $num <= $end; $num++) {
-            $kodeNorm = "SOSMED {$num}";
-            $username = "sosmed {$num}";
-            $email = "sosmed{$num}@dcms.local";
+    /**
+     * Buat 7 akun default Admin Sosmed aktif (5, 15, 17, 18, 22, 23, 24).
+     */
+    public function seedDefaultSosmedAccounts(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()?->isSuperAdmin(), 403, 'Akses terbatas.');
 
-            $exists = User::query()
-                ->where(function ($q) use ($username, $email, $kodeNorm, $hasUsername, $hasKodeNorm): void {
-                    $q->where('email', $email);
-                    if ($hasUsername) {
-                        $q->orWhereRaw('LOWER(TRIM(COALESCE(username, ""))) = ?', [$username]);
-                    }
-                    if ($hasKodeNorm) {
-                        $q->orWhere(function ($sub) use ($kodeNorm): void {
-                            $sub->where('kode_sosmed_norm', $kodeNorm)->where('role', 'admin');
-                        });
-                    }
-                })
-                ->exists();
+        $validated = $request->validate([
+            'default_password' => ['nullable', 'string', 'min:6', 'max:64'],
+        ]);
 
-            if ($exists) {
-                $skipped++;
-                continue;
-            }
+        $password = trim((string) ($validated['default_password'] ?? '')) ?: SosmedDefaultAccountsSeeder::DEFAULT_PASSWORD;
+        $result = SosmedDefaultAccountsSeeder::seedAccounts($password);
+        $codesText = implode(', ', array_map(fn (int $n): string => "SOSMED {$n}", SosmedDefaultAccountsSeeder::DEFAULT_NUMBERS));
 
-            $payload = [
-                'name' => "Admin {$kodeNorm}",
-                'email' => $email,
-                'password' => $passwordHash,
-                'role' => 'admin',
-            ];
-            if ($hasUsername) {
-                $payload['username'] = $username;
-            }
-            if ($hasKode) {
-                $payload['kode_sosmed'] = $kodeNorm;
-            }
-            if ($hasKodeNorm) {
-                $payload['kode_sosmed_norm'] = $kodeNorm;
-            }
-            if ($hasPerms) {
-                $payload['permissions'] = $defaultPerms;
-            }
-
-            User::create($payload);
-            $created++;
-        }
-
-        return back()->with('success', "Berhasil membuat {$created} akun Admin Sosmed baru (dilewati karena sudah ada: {$skipped}). Login menggunakan username mis. \"sosmed {$start}\".");
+        return back()->with('success', "Berhasil membuat {$result['created']} akun default ({$codesText}); dilewati karena sudah ada: {$result['skipped']}. Login memakai username mis. \"sosmed 5\" dengan password \"{$password}\".");
     }
 
     /**
