@@ -494,6 +494,61 @@ class UserController extends Controller
     }
 
     /**
+     * Masuk sebagai akun lain tanpa logout dari Superadmin (Login As / Impersonation).
+     */
+    public function impersonate(Request $request, User $user): RedirectResponse
+    {
+        $actor = $request->user();
+        $impersonatorId = $request->session()->get('impersonator_id');
+        $originalSuperadmin = null;
+
+        if ($actor && $actor->isSuperAdmin()) {
+            $originalSuperadmin = $actor;
+        } elseif ($impersonatorId) {
+            $candidateSuper = User::find($impersonatorId);
+            if ($candidateSuper && $candidateSuper->isSuperAdmin()) {
+                $originalSuperadmin = $candidateSuper;
+            }
+        }
+
+        abort_unless($originalSuperadmin !== null, 403, 'Akses terbatas: Hanya Superadmin yang dapat menggunakan fitur Login As.');
+
+        if ($user->isSuperAdmin()) {
+            return back()->with('error', 'Fitur Login As hanya tersedia untuk akun selain Superadmin.');
+        }
+
+        Auth::login($user);
+        $request->session()->regenerate();
+        $request->session()->put([
+            'impersonator_id' => $originalSuperadmin->id,
+            'impersonator_name' => $originalSuperadmin->name,
+        ]);
+
+        $targetLabel = $user->kode_sosmed_norm ? "{$user->name} ({$user->kode_sosmed_norm})" : $user->name;
+
+        return redirect()->to($user->getFirstAccessibleRoute())
+            ->with('success', "Login As aktif: Anda sekarang masuk sebagai {$targetLabel}.");
+    }
+
+    /**
+     * Kembali dari mode Login As ke akun Superadmin asal tanpa logout.
+     */
+    public function leaveImpersonation(Request $request): RedirectResponse
+    {
+        $impersonatorId = $request->session()->get('impersonator_id');
+        $superadmin = $impersonatorId ? User::find($impersonatorId) : null;
+
+        abort_unless($superadmin && $superadmin->isSuperAdmin(), 403, 'Sesi Login As Superadmin tidak ditemukan.');
+
+        $request->session()->forget(['impersonator_id', 'impersonator_name']);
+        Auth::login($superadmin);
+        $request->session()->regenerate();
+
+        return redirect()->to(\App\Support\RouteCipher::url('settings.users.index'))
+            ->with('success', "Anda telah kembali ke akun Superadmin ({$superadmin->name}).");
+    }
+
+    /**
      * Update checklist hak akses fitur dan/atau role untuk user tertentu (Khusus Superadmin).
      */
     public function updatePermissions(Request $request, User $user): RedirectResponse

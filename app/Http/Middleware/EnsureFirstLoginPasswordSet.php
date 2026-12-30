@@ -22,7 +22,8 @@ class EnsureFirstLoginPasswordSet
 
         if (
             $request->is('first-login*', 'logout', 'api/*', 'up', 'media/*', 'public-dashboard*', 'display*', 'live-dashboard*')
-            || $request->routeIs('first-login.password.*', 'logout')
+            || $request->routeIs('first-login.password.*', 'logout', 'settings.users.leave_impersonation', 'settings.users.login_as')
+            || $request->session()->has('impersonator_id')
         ) {
             return $next($request);
         }

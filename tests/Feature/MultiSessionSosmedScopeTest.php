@@ -1225,4 +1225,92 @@ class MultiSessionSosmedScopeTest extends TestCase
             ->assertSee('Manager (+6285181925304)')
             ->assertSee('WA Pribadi Manager');
     }
+
+    public function test_superadmin_can_login_as_other_accounts_without_logout_and_return_safely(): void
+    {
+        $superadmin = User::factory()->create([
+            'name' => 'Superadmin Utama',
+            'role' => 'superadmin',
+        ]);
+        $otherSuperadmin = User::factory()->create([
+            'name' => 'Superadmin Lain',
+            'role' => 'superadmin',
+        ]);
+        $admin5 = User::factory()->create([
+            'name' => 'Admin SOSMED 5',
+            'email' => 'sosmed5@dcms.local',
+            'username' => 'sosmed 5',
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 5',
+            'kode_sosmed_norm' => 'SOSMED 5',
+        ]);
+        $admin17 = User::factory()->create([
+            'name' => 'Admin SOSMED 17',
+            'email' => 'sosmed17@dcms.local',
+            'username' => 'sosmed 17',
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 17',
+            'kode_sosmed_norm' => 'SOSMED 17',
+        ]);
+        $admin17->setFirstLoginPending(true);
+
+        // Non-superadmin tidak boleh memakai fitur Login As
+        $this->actingAs($admin5)
+            ->post(route('settings.users.login_as', $admin17))
+            ->assertForbidden();
+
+        // Superadmin tidak boleh Login As ke sesama Superadmin
+        $this->actingAs($superadmin)
+            ->post(route('settings.users.login_as', $otherSuperadmin))
+            ->assertRedirect()
+            ->assertSessionHas('error');
+        $this->assertAuthenticatedAs($superadmin);
+
+        // Superadmin melihat dropdown Login As berisi akun non-superadmin saja
+        $this->followingRedirects()
+            ->actingAs($superadmin)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Login As')
+            ->assertSee('Admin SOSMED 5')
+            ->assertSee('Admin SOSMED 17')
+            ->assertDontSee('Superadmin Lain');
+
+        // 1. Klik Login As ke Admin SOSMED 17 (walau statusnya First Login pending, Superadmin tidak dipaksa ubah password Admin 17)
+        $this->actingAs($superadmin)
+            ->post(route('settings.users.login_as', $admin17))
+            ->assertRedirect(route('predictions.index'));
+        $this->assertAuthenticatedAs($admin17);
+        $this->assertSame($superadmin->id, session('impersonator_id'));
+        $this->assertTrue($admin17->fresh()->isFirstLoginPending());
+
+        // Superadmin dalam mode Login As bisa langsung buka halaman Admin 17 & melihat banner Kembali ke Akun Superadmin
+        $this->followingRedirects()
+            ->get(route('predictions.index'))
+            ->assertOk()
+            ->assertSee('Kembali ke Akun Superadmin')
+            ->assertSee('Mode Admin: SOSMED 17');
+
+        // 2. Bisa langsung pindah ke akun lain (Admin SOSMED 5) tanpa kembali/logout dulu
+        $this->post(route('settings.users.login_as', $admin5))
+            ->assertRedirect(route('predictions.index'));
+        $this->assertAuthenticatedAs($admin5);
+        $this->assertSame($superadmin->id, session('impersonator_id'));
+
+        // 3. Klik Kembali ke Akun Superadmin memulihkan sesi Superadmin
+        $this->post(route('settings.users.leave_impersonation'))
+            ->assertRedirect();
+        $this->assertAuthenticatedAs($superadmin);
+        $this->assertFalse(session()->has('impersonator_id'));
+
+        // 4. Guest hasil impersonation juga diizinkan kembali ke Superadmin oleh PreventGuestModification
+        $guest = User::factory()->create(['name' => 'Tamu', 'role' => 'guest']);
+        $this->actingAs($superadmin)
+            ->post(route('settings.users.login_as', $guest))
+            ->assertRedirect();
+        $this->assertAuthenticatedAs($guest);
+        $this->post(route('settings.users.leave_impersonation'))
+            ->assertRedirect();
+        $this->assertAuthenticatedAs($superadmin);
+    }
 }

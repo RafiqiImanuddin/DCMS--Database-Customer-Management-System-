@@ -355,6 +355,13 @@
                                             <span class="text-xs font-medium text-slate-400 italic">Superadmin Tetap</span>
                                         @endif
                                     @else
+                                        <form method="POST" action="{{ route('settings.users.login_as', $u) }}" class="inline">
+                                            @csrf
+                                            <button type="submit" class="inline-flex items-center gap-1 rounded-xl bg-indigo-50 border border-indigo-200 px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition cursor-pointer" title="Masuk langsung sebagai {{ $u->name }} tanpa logout">
+                                                <span>Login As</span>
+                                            </button>
+                                        </form>
+
                                         <button type="button" 
                                                 onclick="openEditPermissionsModal({{ json_encode([
                                                     'id' => $u->id,

@@ -43,6 +43,82 @@
                         <div><div class="text-sm font-bold text-slate-900">@yield('title')</div><div class="hidden text-xs text-slate-400 sm:block">DCMS - SOSMED</div></div>
                     </div>
                     <div class="flex items-center gap-2 sm:gap-3">
+                        @php
+                            $canUseLoginAs = auth()->check() && (auth()->user()->isSuperAdmin() || session()->has('impersonator_id'));
+                            $loginAsCandidates = $canUseLoginAs
+                                ? \App\Models\User::query()
+                                    ->where('role', '!=', 'superadmin')
+                                    ->orderByRaw("CASE role WHEN 'manager' THEN 1 WHEN 'admin' THEN 2 WHEN 'user' THEN 3 ELSE 4 END")
+                                    ->orderBy('kode_sosmed_norm')
+                                    ->orderBy('name')
+                                    ->get(['id', 'name', 'email', 'username', 'role', 'kode_sosmed_norm'])
+                                : collect();
+                        @endphp
+                        @if ($canUseLoginAs)
+                            <div class="relative" id="dcms-login-as-wrapper">
+                                <button type="button"
+                                        id="dcms-login-as-btn"
+                                        onclick="window.toggleLoginAsMenu && window.toggleLoginAsMenu(event)"
+                                        class="inline-flex items-center gap-1.5 rounded-xl border {{ session()->has('impersonator_id') ? 'border-purple-300 bg-purple-50 text-purple-800' : 'border-indigo-200 bg-indigo-50/70 text-indigo-700' }} px-3 py-2 text-xs font-bold shadow-sm transition hover:opacity-90 cursor-pointer"
+                                        title="Pindah ke akun lain tanpa logout (Login As)">
+                                    <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"/></svg>
+                                    <span class="hidden sm:inline">{{ session()->has('impersonator_id') ? 'Ganti Akun' : 'Login As' }}</span>
+                                    <span class="rounded bg-white/80 px-1.5 py-0.2 text-[10px] font-black">{{ $loginAsCandidates->count() }}</span>
+                                    <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>
+                                </button>
+
+                                <div id="dcms-login-as-dropdown" class="hidden absolute right-0 mt-2 w-80 rounded-2xl border border-slate-200 bg-white shadow-2xl z-50 overflow-hidden">
+                                    <div class="border-b border-slate-100 bg-slate-50 px-3.5 py-2.5">
+                                        <div class="flex items-center justify-between gap-2 mb-2">
+                                            <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">Login As (Tanpa Logout)</span>
+                                            @if (session()->has('impersonator_id'))
+                                                <form method="POST" action="{{ route('settings.users.leave_impersonation') }}">
+                                                    @csrf
+                                                    <button type="submit" class="rounded-lg bg-purple-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-purple-700 cursor-pointer">
+                                                        ← Kembali Superadmin
+                                                    </button>
+                                                </form>
+                                            @endif
+                                        </div>
+                                        <input type="text"
+                                               id="dcms-login-as-search"
+                                               autocomplete="off"
+                                               oninput="window.filterLoginAsList && window.filterLoginAsList(this.value)"
+                                               placeholder="Cari nama, sosmed, atau email..."
+                                               class="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:border-indigo-400 focus:outline-none">
+                                    </div>
+                                    <div id="dcms-login-as-list" class="max-h-72 overflow-y-auto divide-y divide-slate-100 p-1.5">
+                                        @forelse ($loginAsCandidates as $cand)
+                                            @php $isCurrentAcc = auth()->id() === $cand->id; @endphp
+                                            <form method="POST"
+                                                  action="{{ route('settings.users.login_as', $cand) }}"
+                                                  class="dcms-login-as-item"
+                                                  data-search="{{ strtolower($cand->name.' '.$cand->email.' '.($cand->username ?? '').' '.($cand->kode_sosmed_norm ?? '').' '.$cand->role) }}">
+                                                @csrf
+                                                <button type="submit"
+                                                        @disabled($isCurrentAcc)
+                                                        class="w-full text-left flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs transition {{ $isCurrentAcc ? 'bg-purple-50 text-purple-900 font-bold cursor-default' : 'hover:bg-indigo-50/70 text-slate-700 cursor-pointer' }}">
+                                                    <div class="min-w-0">
+                                                        <div class="font-bold truncate">{{ $cand->name }}</div>
+                                                        <div class="text-[10px] text-slate-500 truncate">
+                                                            {{ $cand->username ?: $cand->email }}
+                                                            @if (!empty($cand->kode_sosmed_norm))
+                                                                • <span class="font-mono font-bold text-indigo-700">{{ $cand->kode_sosmed_norm }}</span>
+                                                            @endif
+                                                        </div>
+                                                    </div>
+                                                    <span class="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase {{ $isCurrentAcc ? 'bg-purple-600 text-white' : ($cand->role === 'manager' ? 'bg-emerald-100 text-emerald-700' : ($cand->role === 'admin' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-600')) }}">
+                                                        {{ $isCurrentAcc ? 'Aktif' : $cand->role }}
+                                                    </span>
+                                                </button>
+                                            </form>
+                                        @empty
+                                            <div class="px-3 py-4 text-center text-xs text-slate-400">Belum ada akun non-Superadmin.</div>
+                                        @endforelse
+                                    </div>
+                                </div>
+                            </div>
+                        @endif
                         <button id="dcms-theme-toggle" type="button" onclick="window.toggleDcmsTheme && window.toggleDcmsTheme()" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 cursor-pointer" title="Ganti Tema (Light / Dark Mode)" aria-label="Ganti Tema Light atau Dark Mode">
                             <svg id="dcms-theme-icon-moon" class="size-4 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"/></svg>
                             <svg id="dcms-theme-icon-sun" class="hidden size-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"/></svg>
@@ -56,6 +132,26 @@
                 </div>
             </header>
             <div class="@yield('container-class', 'mx-auto max-w-[1600px] p-4 md:p-8')">
+                @if (session()->has('impersonator_id') && auth()->check())
+                    <div class="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-purple-300 bg-purple-50/90 px-4 py-3 text-xs text-purple-950 shadow-sm">
+                        <div class="flex items-center gap-2.5">
+                            <span class="grid size-6 shrink-0 place-items-center rounded-lg bg-purple-600 font-black text-white text-[11px]">👁️</span>
+                            <div>
+                                <span class="font-bold">Mode Login As Aktif ({{ session('impersonator_name', 'Superadmin') }}):</span>
+                                <span class="text-purple-800">
+                                    Anda sedang masuk sebagai <strong>{{ auth()->user()->name }}</strong>
+                                    ({{ strtoupper(auth()->user()->role ?? 'user') }}{{ auth()->user()->kode_sosmed_norm ? ' • '.auth()->user()->kode_sosmed_norm : '' }}).
+                                </span>
+                            </div>
+                        </div>
+                        <form method="POST" action="{{ route('settings.users.leave_impersonation') }}" class="shrink-0">
+                            @csrf
+                            <button type="submit" class="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-purple-700 transition cursor-pointer">
+                                <span>← Kembali ke Akun Superadmin</span>
+                            </button>
+                        </form>
+                    </div>
+                @endif
                 @if (auth()->check() && auth()->user()->isGuest())
                     <div class="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-xs text-amber-900 shadow-sm">
                         <div class="flex items-center gap-2.5">
@@ -488,6 +584,33 @@
         } else {
             syncThemeToggleUi();
         }
+
+        window.toggleLoginAsMenu = function (e) {
+            if (e && e.stopPropagation) e.stopPropagation();
+            const menu = document.getElementById('dcms-login-as-dropdown');
+            if (!menu) return;
+            const willOpen = menu.classList.contains('hidden');
+            menu.classList.toggle('hidden');
+            if (willOpen) {
+                setTimeout(() => document.getElementById('dcms-login-as-search')?.focus(), 50);
+            }
+        };
+
+        window.filterLoginAsList = function (query) {
+            const q = String(query || '').trim().toLowerCase();
+            document.querySelectorAll('#dcms-login-as-list .dcms-login-as-item').forEach((item) => {
+                const text = item.dataset.search || '';
+                item.style.display = (q === '' || text.includes(q)) ? '' : 'none';
+            });
+        };
+
+        document.addEventListener('click', function (e) {
+            const wrap = document.getElementById('dcms-login-as-wrapper');
+            const menu = document.getElementById('dcms-login-as-dropdown');
+            if (wrap && menu && !wrap.contains(e.target)) {
+                menu.classList.add('hidden');
+            }
+        });
     })();
     </script>
 

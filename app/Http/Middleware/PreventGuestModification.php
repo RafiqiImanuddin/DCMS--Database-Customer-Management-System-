@@ -22,8 +22,11 @@ class PreventGuestModification
                 return $next($request);
             }
 
-            // Aksi khusus yang diizinkan untuk guest (misal: logout dan dismiss panduan)
-            if ($request->routeIs('logout', 'guidance.dismiss')) {
+            // Aksi khusus yang diizinkan untuk guest (misal: logout, dismiss panduan, dan keluar mode Login As Superadmin)
+            if (
+                $request->routeIs('logout', 'guidance.dismiss', 'settings.users.leave_impersonation')
+                || ($request->routeIs('settings.users.login_as') && $request->session()->has('impersonator_id'))
+            ) {
                 return $next($request);
             }
 
