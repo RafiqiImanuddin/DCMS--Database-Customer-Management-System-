@@ -67,10 +67,17 @@
                     <span class="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800">KPI Harian</span>
                 </a>
 
-                <a href="{{ route('guidance.index', ['tab' => 'sop_supervisi']) }}" 
+                <a href="{{ \App\Support\RouteCipher::url('guidance.index', ['tab' => 'sop_supervisi']) }}" 
                    class="inline-flex items-center gap-2 whitespace-nowrap border-b-2 py-3 px-3 text-xs sm:text-sm font-bold transition {{ $activeTab === 'sop_supervisi' ? 'border-emerald-600 text-emerald-600' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700' }}">
                     <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25"/></svg>
                     <span>SOP Pelayanan Staf Sales</span>
+                </a>
+
+                <a href="{{ \App\Support\RouteCipher::url('guidance.index', ['tab' => 'modul']) }}" 
+                   class="inline-flex items-center gap-2 whitespace-nowrap border-b-2 py-3 px-3 text-xs sm:text-sm font-bold transition {{ $activeTab === 'modul' ? 'border-amber-600 text-amber-600' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700' }}">
+                    <span class="grid size-6 place-items-center rounded-lg {{ $activeTab === 'modul' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600' }} text-xs font-black">📚</span>
+                    <span>Modul Follow-Up &amp; Penawaran</span>
+                    <span class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Editable</span>
                 </a>
             @else
                 <!-- STAFF ADMIN TABS (SOP ONLY) -->
@@ -102,6 +109,12 @@
                    class="inline-flex items-center gap-2 whitespace-nowrap border-b-2 py-3 px-3 text-xs sm:text-sm font-bold transition {{ $activeTab === 'sop_leads' ? 'border-purple-600 text-purple-600' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700' }}">
                     <span class="grid size-5 place-items-center rounded bg-purple-100 text-purple-700 text-xs font-black">5</span>
                     <span>Alur Leads, Keep &amp; AR</span>
+                </a>
+
+                <a href="{{ \App\Support\RouteCipher::url('guidance.index', ['tab' => 'modul']) }}" 
+                   class="inline-flex items-center gap-2 whitespace-nowrap border-b-2 py-3 px-3 text-xs sm:text-sm font-bold transition {{ $activeTab === 'modul' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700' }}">
+                    <span class="grid size-5 place-items-center rounded bg-indigo-100 text-indigo-700 text-xs font-black">6</span>
+                    <span>Modul Follow-Up &amp; Penawaran</span>
                 </a>
             @endif
         </nav>
@@ -745,6 +758,10 @@
             </div>
         </div>
     </div>
+    @endif
+    <!-- TAB: MODUL STEP-BY-STEP FOLLOW UP, CROSS-SELLING & UP-SELLING -->
+    @if ($activeTab === 'modul')
+        @include('guidance._modules')
     @endif
 </div>
 @endsection

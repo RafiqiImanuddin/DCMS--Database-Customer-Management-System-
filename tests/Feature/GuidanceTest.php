@@ -142,4 +142,115 @@ class GuidanceTest extends TestCase
         $response->assertJson(['success' => true]);
         $this->assertFalse(session()->has('show_login_guidance'));
     }
+
+    public function test_staff_and_superadmin_can_view_modul_tab_and_encrypted_sidebar_route(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $superadmin = User::factory()->superadmin()->create();
+
+        $adminResp = $this->actingAs($admin)->get(route('encrypted.route', ['token' => 'a91f-4e2c-8b3d']));
+        $adminResp->assertOk();
+        $adminResp->assertSee('Modul Follow-Up &amp; Penawaran', false);
+        $adminResp->assertSee('SOP Follow-Up User Step-by-Step');
+        $adminResp->assertSee('Antigores, Case HP, Kartu Perdana');
+        $adminResp->assertDontSee('+ Tambah Modul Baru');
+        $adminResp->assertDontSee('Update Modul');
+
+        $superResp = $this->actingAs($superadmin)->get(route('encrypted.route', ['token' => 'a91f-4e2c-8b3d']));
+        $superResp->assertOk();
+        $superResp->assertSee('+ Tambah Modul Baru');
+        $superResp->assertSee('Update Modul');
+    }
+
+    public function test_non_superadmin_cannot_modify_or_reset_modules(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)->post(route('guidance.modules.save'), [
+            'order' => 1,
+            'category' => 'Cross-Selling',
+            'title' => 'Ilegal Edit',
+            'role_target' => 'Admin',
+            'steps' => [
+                ['title' => 'Step 1', 'instruction' => 'Test'],
+            ],
+        ])->assertForbidden();
+
+        $this->actingAs($admin)->post(route('guidance.modules.reset'))->assertForbidden();
+        $this->actingAs($admin)->delete(route('guidance.modules.destroy', 'mod_followup_user'))->assertForbidden();
+    }
+
+    public function test_superadmin_can_create_update_delete_and_reset_modules(): void
+    {
+        $superadmin = User::factory()->superadmin()->create();
+        $admin = User::factory()->admin()->create();
+        $modulMaskedUrl = route('encrypted.route', ['token' => 'a91f-4e2c-8b3d']);
+
+        // 1. Tambah modul baru oleh Superadmin
+        $createResp = $this->actingAs($superadmin)->post(route('guidance.modules.save'), [
+            'order' => 5,
+            'category' => 'Cross-Selling',
+            'title' => 'Modul Khusus Bundling Charger & ATG',
+            'role_target' => 'Admin Sosmed & Kasir',
+            'items_badge' => 'Antigores • Case HP • Kartu Perdana',
+            'summary' => 'Panduan bundling aksesoris tambahan terbaru.',
+            'catatan_template' => 'sdh ditawarkan paket bundling baru',
+            'steps' => [
+                [
+                    'title' => 'Langkah 1 Penawaran Awal',
+                    'pic' => 'Admin Sosmed',
+                    'instruction' => 'Tawarkan paket aksesoris lengkap setelah unit HP dipilih.',
+                    'script' => 'Halo Kak, sekalian siapin ATG & Case ya!',
+                    'output' => 'Tercatat di kolom Catatan Format Keep.',
+                ],
+            ],
+        ]);
+
+        $createResp->assertRedirect();
+        $createResp->assertSessionHas('success');
+
+        // Staff melihat update modul yang baru disimpan Superadmin
+        $staffCheck = $this->actingAs($admin)->get($modulMaskedUrl);
+        $staffCheck->assertOk();
+        $staffCheck->assertSee('Modul Khusus Bundling Charger &amp; ATG', false);
+        $staffCheck->assertSee('Halo Kak, sekalian siapin ATG &amp; Case ya!', false);
+
+        // 2. Update modul bawaan yang sudah ada
+        $updateResp = $this->actingAs($superadmin)->post(route('guidance.modules.save'), [
+            'id' => 'mod_crosssell_atg_case_perdana',
+            'order' => 3,
+            'category' => 'Cross-Selling',
+            'title' => 'Modul 3 Updated: Promo ATG 15%',
+            'role_target' => 'Tim Follow-Up & Kasir',
+            'steps' => [
+                [
+                    'title' => 'Tawarkan ATG Promo 15%',
+                    'pic' => 'Kasir Store',
+                    'instruction' => 'Tawarkan saat unboxing HP baru.',
+                    'script' => 'Khusus hari ini ATG diskon 15% Kak.',
+                    'output' => 'Faktur AR tercatat.',
+                ],
+            ],
+        ]);
+        $updateResp->assertRedirect();
+
+        $this->actingAs($admin)->get($modulMaskedUrl)
+            ->assertSee('Modul 3 Updated: Promo ATG 15%');
+
+        // 3. Hapus modul
+        $this->actingAs($superadmin)
+            ->delete(route('guidance.modules.destroy', 'mod_crosssell_atg_case_perdana'))
+            ->assertRedirect();
+
+        $this->actingAs($admin)->get($modulMaskedUrl)
+            ->assertDontSee('Modul 3 Updated: Promo ATG 15%');
+
+        // 4. Reset ke template standar
+        $this->actingAs($superadmin)
+            ->post(route('guidance.modules.reset'))
+            ->assertRedirect();
+
+        $this->actingAs($admin)->get($modulMaskedUrl)
+            ->assertSee('Modul 3: Penawaran Cross-Selling 3 Item Utama (Antigores, Case HP, Kartu Perdana)');
+    }
 }

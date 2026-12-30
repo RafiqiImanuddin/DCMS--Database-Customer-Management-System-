@@ -179,8 +179,11 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/kpi-criteria/{criterion}', [EmployeeSettingController::class, 'destroyKpiCriterion'])->name('settings.kpi_criteria.destroy');
     Route::post('/settings/monthly-targets', [EmployeeSettingController::class, 'updateMonthlyTargets'])->name('settings.monthly_targets.update');
 
-    // Guidance & SOP (Rumus Potensi & Penilaian untuk Superadmin, Guidance Umum untuk Staff)
+    // Guidance & SOP (Rumus Potensi & Penilaian untuk Superadmin, Guidance Umum untuk Staff, serta Modul Step-by-Step)
     Route::get('/guidance', [GuidanceController::class, 'index'])->name('guidance.index');
+    Route::post('/guidance/modules', [GuidanceController::class, 'saveModule'])->name('guidance.modules.save');
+    Route::post('/guidance/modules/reset', [GuidanceController::class, 'resetModules'])->name('guidance.modules.reset');
+    Route::delete('/guidance/modules/{moduleId}', [GuidanceController::class, 'deleteModule'])->name('guidance.modules.destroy');
     Route::post('/guidance/dismiss', [GuidanceController::class, 'dismissLoginPrompt'])->name('guidance.dismiss');
 
     // Manajemen Akun & Checklist Hak Akses Fitur (Khusus Superadmin)

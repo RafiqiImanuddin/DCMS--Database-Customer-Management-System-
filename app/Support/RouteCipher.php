@@ -175,6 +175,7 @@ class RouteCipher
         '32d9-b236-5d5d' => ['route' => 'quotations.create', 'params' => []],
         'd2b6-d192-fed7' => ['route' => 'file-manager.index', 'params' => []],
         'f75c-eb16-c76b' => ['route' => 'guidance.index', 'params' => []],
+        'a91f-4e2c-8b3d' => ['route' => 'guidance.index', 'params' => ['tab' => 'modul']],
         '72a4-239c-bc58' => ['route' => 'imports.index', 'params' => []],
         '5938-494d-edc4' => ['route' => 'settings.watzap.index', 'params' => []],
         '8e4b-91c2-7f30' => ['route' => 'settings.baileys_logs.index', 'params' => []],
