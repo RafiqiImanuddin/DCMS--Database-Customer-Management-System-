@@ -11,6 +11,10 @@ function setSidebar(open) {
 }
 
 document.querySelectorAll('#sidebar-toggle, [data-sidebar-toggle]').forEach(btn => {
+    // Hindari double-trigger jika tombol sudah memiliki handler onclick inline
+    if (btn.hasAttribute('onclick')) {
+        return;
+    }
     btn.addEventListener('click', (e) => {
         e.preventDefault();
         if (window.toggleDcmsSidebar) {

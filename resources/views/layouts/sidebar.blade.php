@@ -50,7 +50,7 @@
 }
 </style>
 
-<aside id="sidebar" style="font-family: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important; width: 18rem !important; min-width: 18rem !important; max-width: 18rem !important; flex-shrink: 0 !important;" class="fixed inset-y-0 left-0 z-40 flex flex-col w-72 shrink-0 -translate-x-full border-r border-slate-800 bg-slate-950 text-white shadow-2xl transition-transform duration-200 md:sticky md:top-0 md:h-screen md:translate-x-0">
+<aside id="sidebar" style="font-family: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important; width: 18rem !important; min-width: 18rem !important; max-width: 18rem !important; flex-shrink: 0 !important;" class="fixed inset-y-0 left-0 z-50 flex flex-col w-72 shrink-0 -translate-x-full border-r border-slate-800 bg-slate-950 text-white shadow-2xl transition-transform duration-200 md:sticky md:top-0 md:z-40 md:h-screen md:translate-x-0">
     <div class="flex h-20 items-center justify-between border-b border-white/10 px-5 shrink-0">
         <div class="min-w-0 flex-1">
             <div class="text-lg font-black tracking-tight leading-tight">DCMS</div>
@@ -59,7 +59,7 @@
         <button type="button" 
                 onclick="if(window.toggleDcmsSidebar){window.toggleDcmsSidebar(false)}" 
                 class="grid size-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white transition cursor-pointer" 
-                title="Sembunyikan Sidebar (Ctrl+B)" 
+                title="Sembunyikan Sidebar (Ctrl+B / Alt+S)" 
                 aria-label="Sembunyikan Sidebar">
             <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M18.75 19.5l-7.5-7.5 7.5-7.5m-6 15L5.25 12l7.5-7.5" />
