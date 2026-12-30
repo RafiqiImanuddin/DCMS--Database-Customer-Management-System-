@@ -44,7 +44,11 @@
                     </div>
                     <div class="flex items-center gap-2 sm:gap-3">
                         @php
-                            $canUseLoginAs = auth()->check() && (auth()->user()->isSuperAdmin() || session()->has('impersonator_id'));
+                            $hasLoginAsRoutes = \Illuminate\Support\Facades\Route::has('settings.users.login_as')
+                                && \Illuminate\Support\Facades\Route::has('settings.users.leave_impersonation');
+                            $canUseLoginAs = $hasLoginAsRoutes
+                                && auth()->check()
+                                && (auth()->user()->isSuperAdmin() || session()->has('impersonator_id'));
                             $loginAsCandidates = $canUseLoginAs
                                 ? \App\Models\User::query()
                                     ->where('role', '!=', 'superadmin')
@@ -67,7 +71,7 @@
                                     <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>
                                 </button>
 
-                                <div id="dcms-login-as-dropdown" class="hidden absolute right-0 mt-2 w-80 rounded-2xl border border-slate-200 bg-white shadow-2xl z-50 overflow-hidden">
+                                <div id="dcms-login-as-dropdown" class="hidden absolute right-0 mt-2 w-72 sm:w-80 rounded-2xl border border-slate-200 bg-white shadow-2xl z-50 overflow-hidden">
                                     <div class="border-b border-slate-100 bg-slate-50 px-3.5 py-2.5">
                                         <div class="flex items-center justify-between gap-2 mb-2">
                                             <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">Login As (Tanpa Logout)</span>
@@ -132,7 +136,7 @@
                 </div>
             </header>
             <div class="@yield('container-class', 'mx-auto max-w-[1600px] p-4 md:p-8')">
-                @if (session()->has('impersonator_id') && auth()->check())
+                @if (session()->has('impersonator_id') && auth()->check() && \Illuminate\Support\Facades\Route::has('settings.users.leave_impersonation'))
                     <div class="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-purple-300 bg-purple-50/90 px-4 py-3 text-xs text-purple-950 shadow-sm">
                         <div class="flex items-center gap-2.5">
                             <span class="grid size-6 shrink-0 place-items-center rounded-lg bg-purple-600 font-black text-white text-[11px]">👁️</span>
