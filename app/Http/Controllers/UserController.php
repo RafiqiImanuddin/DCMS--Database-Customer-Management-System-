@@ -343,6 +343,8 @@ class UserController extends Controller
 
         $featureKeys = array_keys(User::availableFeatures());
 
+        $requireFirstLogin = $request->boolean('require_first_login', false);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'username' => ['nullable', 'string', 'max:80', 'unique:users,username'],
@@ -350,7 +352,7 @@ class UserController extends Controller
             'phone' => ['nullable', 'string', 'max:25'],
             'role' => ['required', 'string', 'in:manager,admin,user'],
             'kode_sosmed' => ['nullable', 'string', 'max:80'],
-            'password' => ['required', 'string', 'min:6'],
+            'password' => [$requireFirstLogin ? 'nullable' : 'required', 'string', 'min:6'],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', 'in:' . implode(',', $featureKeys)],
         ], [
@@ -392,10 +394,13 @@ class UserController extends Controller
                 ? User::defaultSosmedAdminPermissions()
                 : User::defaultPermissionsForRole($role));
 
+        $rawPassword = trim((string) ($validated['password'] ?? ''));
+        $passwordToHash = $rawPassword !== '' ? $rawPassword : Str::random(24);
+
         $userData = [
             'name' => trim($validated['name']),
             'email' => $email,
-            'password' => Hash::make($validated['password']),
+            'password' => Hash::make($passwordToHash),
             'role' => $role,
         ];
         if (Schema::hasColumn('users', 'username') && $rawUsername !== '') {
@@ -414,9 +419,16 @@ class UserController extends Controller
             $userData['permissions'] = $permissions;
         }
 
-        User::create($userData);
+        $createdUser = User::create($userData);
+        if ($requireFirstLogin) {
+            $createdUser->setFirstLoginPending(true);
+        }
 
-        return back()->with('success', 'Akun ' . $validated['name'] . ' berhasil ditambahkan beserta izin checklist fiturnya.');
+        $firstLoginNote = $requireFirstLogin
+            ? ' Akun berstatus First Login (cukup login pakai email/username untuk buat password sendiri).'
+            : '';
+
+        return back()->with('success', 'Akun ' . $validated['name'] . ' berhasil ditambahkan beserta izin checklist fiturnya.' . $firstLoginNote);
     }
 
     /**
@@ -429,21 +441,26 @@ class UserController extends Controller
         $validated = $request->validate([
             'start_number' => ['required', 'integer', 'min:1', 'max:99'],
             'end_number' => ['required', 'integer', 'min:1', 'max:99', 'gte:start_number'],
-            'default_password' => ['required', 'string', 'min:6', 'max:64'],
+            'default_password' => ['nullable', 'string', 'min:6', 'max:64'],
         ]);
 
         $start = (int) $validated['start_number'];
         $end = (int) $validated['end_number'];
+        $password = trim((string) ($validated['default_password'] ?? '')) ?: SosmedDefaultAccountsSeeder::DEFAULT_PASSWORD;
+        $requireFirstLogin = $request->boolean('require_first_login', false);
+
         $result = SosmedDefaultAccountsSeeder::seedAccounts(
-            $validated['default_password'],
-            range($start, $end)
+            $password,
+            range($start, $end),
+            $requireFirstLogin,
+            false
         );
 
-        return back()->with('success', "Berhasil membuat {$result['created']} akun Admin Sosmed baru (dilewati karena sudah ada: {$result['skipped']}). Login menggunakan username mis. \"sosmed {$start}\".");
+        return back()->with('success', "Berhasil membuat {$result['created']} akun Admin Sosmed baru (dilewati karena sudah ada: {$result['skipped']}). Login menggunakan email atau username mis. \"sosmed {$start}\".");
     }
 
     /**
-     * Buat 7 akun default Admin Sosmed aktif (5, 15, 17, 18, 22, 23, 24).
+     * Buat 7 akun default Admin Sosmed aktif (5, 15, 17, 18, 22, 23, 24) dengan mode First Login aktif.
      */
     public function seedDefaultSosmedAccounts(Request $request): RedirectResponse
     {
@@ -454,10 +471,26 @@ class UserController extends Controller
         ]);
 
         $password = trim((string) ($validated['default_password'] ?? '')) ?: SosmedDefaultAccountsSeeder::DEFAULT_PASSWORD;
-        $result = SosmedDefaultAccountsSeeder::seedAccounts($password);
+        $result = SosmedDefaultAccountsSeeder::seedAccounts($password, SosmedDefaultAccountsSeeder::DEFAULT_NUMBERS, true, true);
         $codesText = implode(', ', array_map(fn (int $n): string => "SOSMED {$n}", SosmedDefaultAccountsSeeder::DEFAULT_NUMBERS));
 
-        return back()->with('success', "Berhasil membuat {$result['created']} akun default ({$codesText}); dilewati karena sudah ada: {$result['skipped']}. Login memakai username mis. \"sosmed 5\" dengan password \"{$password}\".");
+        return back()->with('success', "Berhasil menyiapkan 7 akun default ({$codesText}) — baru dibuat: {$result['created']}, sudah ada: {$result['skipped']}. Seluruhnya aktif dalam mode First Login: cukup login pakai email (mis. sosmed5@dcms.local) untuk membuat password rahasia sendiri.");
+    }
+
+    /**
+     * Aktifkan kembali mode First Login untuk akun tertentu agar dapat membuat password baru (Khusus Superadmin).
+     */
+    public function forceFirstLogin(Request $request, User $user): RedirectResponse
+    {
+        abort_unless($request->user()?->isSuperAdmin(), 403, 'Akses terbatas.');
+
+        if ($user->isSuperAdmin()) {
+            return back()->with('error', 'Akun Superadmin tidak menggunakan mode reset First Login.');
+        }
+
+        $user->setFirstLoginPending(true);
+
+        return back()->with('success', "Mode First Login diaktifkan untuk {$user->name} ({$user->email}). Saat login berikutnya cukup masukkan email/username untuk membuat password baru.");
     }
 
     /**

@@ -23,8 +23,15 @@
                 @error('email')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
             </div>
             <div>
-                <label class="mb-2 block text-sm font-semibold" for="password">Password</label>
-                <input id="password" name="password" type="password" required class="dcms-input">
+                <div class="mb-2 flex items-center justify-between gap-2">
+                    <label class="block text-sm font-semibold" for="password">Password</label>
+                    <span class="text-[11px] font-semibold text-brand-600">First login? Boleh dikosongkan</span>
+                </div>
+                <input id="password" name="password" type="password" placeholder="Kosongkan jika baru pertama kali login" class="dcms-input">
+                @error('password')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+                <p class="mt-1.5 text-[11px] text-slate-400 leading-snug">
+                    Untuk <strong>First Login</strong>, cukup masukkan Email atau Username lalu klik Masuk untuk membuat password rahasia Anda sendiri.
+                </p>
             </div>
             <label class="flex items-center gap-2 text-sm text-slate-600">
                 <input type="checkbox" name="remember" value="1" class="rounded border-slate-300">

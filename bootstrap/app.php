@@ -23,6 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'system/*',
         ]);
         $middleware->web(append: [
+            \App\Http\Middleware\EnsureFirstLoginPasswordSet::class,
             \App\Http\Middleware\PreventGuestModification::class,
             \App\Http\Middleware\MaskRouteUrlMiddleware::class,
         ]);

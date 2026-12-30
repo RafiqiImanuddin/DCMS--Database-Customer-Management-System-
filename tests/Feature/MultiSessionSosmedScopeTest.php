@@ -1083,13 +1083,77 @@ class MultiSessionSosmedScopeTest extends TestCase
             'status' => 'PENDING',
         ]);
 
+        // 3. Karena mode First Login aktif, login dengan email saja langsung diarahkan ke halaman buat password baru
         $this->post(route('logout'));
-        $this->post(route('login'), ['email' => 'sosmed 24', 'password' => 'admin123'])
-            ->assertRedirect(route('predictions.index'));
+        $this->post(route('login'), ['email' => 'sosmed24@dcms.local', 'password' => ''])
+            ->assertRedirect(route('first-login.password.form'));
 
+        // Selama belum membuat password baru, akses route lain dipaksa kembali ke form First Login
+        $this->get(route('predictions.index'))
+            ->assertRedirect(route('first-login.password.form'));
+
+        // Simpan password rahasia baru
+        $this->post(route('first-login.password.store'), [
+            'password' => 'Rahasia24!',
+            'password_confirmation' => 'Rahasia24!',
+        ])->assertRedirect(route('predictions.index'));
+
+        $acc24 = User::where('username', 'sosmed 24')->firstOrFail();
+        $this->assertFalse($acc24->isFirstLoginPending());
+
+        // Verifikasi isolasi antar akun default (SOSMED 24 hanya melihat Cust S24)
         $res24 = $this->getJson('/api/sosmed-keeps');
         $res24->assertOk()->assertJsonPath('total', 1);
         $this->assertSame('Cust S24', $res24->json('data.0.nama'));
+
+        // Setelah password baru dibuat, login tanpa password HARUS ditolak
+        $this->post(route('logout'));
+        $this->post(route('login'), ['email' => 'sosmed24@dcms.local', 'password' => ''])
+            ->assertSessionHasErrors('password');
+        $this->assertGuest();
+
+        // Login menggunakan password rahasia baru berhasil langsung ke Workspace
+        $this->post(route('login'), ['email' => 'sosmed24@dcms.local', 'password' => 'Rahasia24!'])
+            ->assertRedirect(route('predictions.index'));
+    }
+
+    public function test_superadmin_can_create_user_with_first_login_and_force_reset_existing_user(): void
+    {
+        $superadmin = User::factory()->create(['role' => 'superadmin']);
+
+        // 1. Buat akun baru tanpa mengisi password sementara (mode First Login)
+        $this->actingAs($superadmin)
+            ->post(route('settings.users.store'), [
+                'name' => 'Admin Cabang Baru',
+                'email' => 'baru@dcms.local',
+                'username' => 'sosmed 31',
+                'role' => 'admin',
+                'kode_sosmed' => 'SOSMED 31',
+                'require_first_login' => '1',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $newAdmin = User::where('email', 'baru@dcms.local')->firstOrFail();
+        $this->assertTrue($newAdmin->isFirstLoginPending());
+
+        // Login pertama pakai email saja -> buat password rahasia
+        $this->post(route('logout'));
+        $this->post(route('login'), ['email' => 'baru@dcms.local'])
+            ->assertRedirect(route('first-login.password.form'));
+        $this->post(route('first-login.password.store'), [
+            'password' => 'Secret31!',
+            'password_confirmation' => 'Secret31!',
+        ])->assertRedirect(route('predictions.index'));
+        $this->assertFalse($newAdmin->fresh()->isFirstLoginPending());
+
+        // 2. Superadmin dapat mengaktifkan kembali mode First Login pada akun tersebut (misal lupa password)
+        $this->post(route('logout'));
+        $this->actingAs($superadmin)
+            ->post(route('settings.users.force_first_login', $newAdmin))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+        $this->assertTrue($newAdmin->fresh()->isFirstLoginPending());
     }
 
     public function test_admin_without_own_device_does_not_see_or_use_manager_global_broadcast_device(): void

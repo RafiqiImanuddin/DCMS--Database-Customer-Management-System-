@@ -284,8 +284,15 @@
                                     </span>
                                 @endif
                                 @if (!empty($u->kode_sosmed))
-                                    <div class="mt-1.5">
+                                    <div class="mt-1.5 flex flex-wrap items-center gap-1">
                                         <span class="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700">{{ $u->kode_sosmed }}</span>
+                                        @if ($u->isFirstLoginPending())
+                                            <span class="inline-flex items-center rounded-md bg-amber-100 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800" title="User cukup login pakai email untuk membuat password rahasia sendiri">First Login</span>
+                                        @endif
+                                    </div>
+                                @elseif ($u->isFirstLoginPending())
+                                    <div class="mt-1.5">
+                                        <span class="inline-flex items-center rounded-md bg-amber-100 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800" title="User cukup login pakai email untuk membuat password rahasia sendiri">First Login</span>
                                     </div>
                                 @endif
                             </td>
@@ -367,6 +374,12 @@
                                         </button>
 
                                         @if ($u->id !== auth()->id())
+                                        <form method="POST" action="{{ route('settings.users.force_first_login', $u) }}" class="inline">
+                                            @csrf
+                                            <button type="button" onclick="confirmForm(this, { title: 'Aktifkan Mode First Login?', message: 'User cukup login memakai email atau username saja pada login berikutnya untuk membuat password rahasia baru.', confirmText: 'Ya, Aktifkan', type: 'warning', itemName: '{{ addslashes($u->name) }}' })" class="grid size-8 place-items-center rounded-lg text-amber-600 hover:bg-amber-50 transition cursor-pointer" title="Aktifkan Mode First Login (Buat Password Baru)">
+                                                🔑
+                                            </button>
+                                        </form>
                                         <form method="POST" action="{{ route('settings.users.destroy', $u) }}" class="inline">
                                             @csrf
                                             @method('DELETE')
@@ -591,10 +604,20 @@
                 <p class="mt-1 text-[10px] text-slate-400">Akun Admin hanya melihat data Format Keep, Master Customer, dan CRM sesuai Sales ID / Kode Sosmed ini (kosong = tidak tampil data apapun).</p>
             </div>
 
+            <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                <label class="flex items-start gap-2.5 text-xs font-bold text-amber-900 cursor-pointer select-none">
+                    <input type="checkbox" name="require_first_login" value="1" checked onchange="const pw = document.getElementById('add-user-password-input'); if(pw){ pw.required = !this.checked; }" class="mt-0.5 rounded border-amber-300 text-amber-600">
+                    <span>
+                        Aktifkan Mode First Login (Disarankan)
+                        <span class="block font-normal text-[11px] text-amber-800 mt-0.5">User cukup login memakai email/username tanpa password sementara, lalu langsung diminta membuat password rahasianya sendiri.</span>
+                    </span>
+                </label>
+            </div>
+
             <div>
-                <label class="block text-xs font-bold text-slate-700">Kata Sandi Akun <span class="text-rose-500">*</span></label>
-                <input type="password" name="password" minlength="6" required placeholder="Minimal 6 karakter" class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/10">
-                <p class="mt-1 text-[11px] text-slate-400">Pengguna dapat mengganti kata sandi ini sewaktu-waktu di halaman Pengaturan Akun mereka.</p>
+                <label class="block text-xs font-bold text-slate-700">Kata Sandi Sementara (Opsional jika First Login aktif)</label>
+                <input type="password" id="add-user-password-input" name="password" minlength="6" placeholder="Kosongkan jika pakai mode First Login" class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/10">
+                <p class="mt-1 text-[11px] text-slate-400">Jika diisi, minimal 6 karakter. Pengguna tetap dapat menggantinya di halaman Pengaturan Akun.</p>
             </div>
 
             <div class="rounded-xl border border-purple-200 bg-purple-50/50 p-3 text-xs text-purple-900 leading-relaxed">
@@ -643,9 +666,13 @@
             </div>
 
             <div>
-                <label class="block text-xs font-bold text-slate-700">Password Default Semua Akun</label>
-                <input type="text" name="default_password" value="admin123" minlength="6" required class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-mono font-bold text-slate-800 focus:border-indigo-500 focus:outline-none">
-                <p class="mt-1 text-[10px] text-slate-400">Otomatis membuat akun username <span class="font-mono font-semibold text-slate-600">sosmed 1</span> s/d <span class="font-mono font-semibold text-slate-600">sosmed 30</span> dengan role <strong>Admin</strong> &amp; kode sosmed masing-masing. Akun yang sudah ada akan dilewati.</p>
+                <label class="block text-xs font-bold text-slate-700">Password Sementara (Opsional jika First Login aktif)</label>
+                <input type="text" name="default_password" value="admin123" minlength="6" class="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-mono font-bold text-slate-800 focus:border-indigo-500 focus:outline-none">
+                <label class="mt-2.5 flex items-center gap-2 text-xs font-bold text-indigo-900 cursor-pointer">
+                    <input type="checkbox" name="require_first_login" value="1" checked class="rounded border-indigo-300 text-indigo-600">
+                    <span>Aktifkan Mode First Login (user buat password rahasia sendiri)</span>
+                </label>
+                <p class="mt-1 text-[10px] text-slate-400">Otomatis membuat akun username <span class="font-mono font-semibold text-slate-600">sosmed 1</span> s/d <span class="font-mono font-semibold text-slate-600">sosmed 30</span> dengan role <strong>Admin</strong> &amp; kode sosmed masing-masing.</p>
             </div>
 
             <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
@@ -658,14 +685,14 @@
             <form method="POST" action="{{ route('settings.users.seed_default_sosmed') }}" class="space-y-2.5">
                 @csrf
                 <input type="hidden" name="default_password" value="admin123">
-                <div class="text-[11px] font-bold text-slate-700">Atau Buat 7 Akun Default Tim Aktif Sekaligus:</div>
+                <div class="text-[11px] font-bold text-slate-700">Atau Buat &amp; Aktifkan First Login untuk 7 Akun Default Tim Aktif:</div>
                 <div class="flex flex-wrap gap-1 text-[10px] font-mono font-bold text-indigo-700">
                     @foreach ([5, 15, 17, 18, 22, 23, 24] as $num)
                         <span class="rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.5">SOSMED {{ $num }}</span>
                     @endforeach
                 </div>
                 <button type="submit" class="w-full rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 transition cursor-pointer">
-                    ⚡ Buat 7 Akun Default Sosmed (Password: admin123)
+                    ⚡ Buat &amp; Aktifkan First Login 7 Akun Default
                 </button>
             </form>
         </div>

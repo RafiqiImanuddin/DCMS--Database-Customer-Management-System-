@@ -50,6 +50,8 @@ Route::middleware('auth')->group(function () {
         ->where('token', '^[a-zA-Z0-9]{4}-[a-zA-Z0-9]{4}-[a-zA-Z0-9]{4}$');
 
     Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
+    Route::get('/first-login/password', [AuthController::class, 'showFirstLoginPasswordForm'])->name('first-login.password.form');
+    Route::post('/first-login/password', [AuthController::class, 'storeFirstLoginPassword'])->name('first-login.password.store');
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
 
     // Dashboard Repeat Order dialihkan langsung ke Master Customer
@@ -191,6 +193,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/settings/users', [\App\Http\Controllers\UserController::class, 'storeByAdmin'])->name('settings.users.store');
     Route::post('/settings/users/generate-sosmed', [\App\Http\Controllers\UserController::class, 'generateSosmedAccounts'])->name('settings.users.generate_sosmed');
     Route::post('/settings/users/seed-default-sosmed', [\App\Http\Controllers\UserController::class, 'seedDefaultSosmedAccounts'])->name('settings.users.seed_default_sosmed');
+    Route::post('/settings/users/{user}/force-first-login', [\App\Http\Controllers\UserController::class, 'forceFirstLogin'])->name('settings.users.force_first_login');
     Route::post('/settings/users/sync-sosmed-defaults', [\App\Http\Controllers\UserController::class, 'syncSosmedDefaultPermissions'])->name('settings.users.sync_sosmed_defaults');
     Route::put('/settings/users/{user}/permissions', [\App\Http\Controllers\UserController::class, 'updatePermissions'])->name('settings.users.permissions.update');
     Route::delete('/settings/users/{user}', [\App\Http\Controllers\UserController::class, 'destroy'])->name('settings.users.destroy');

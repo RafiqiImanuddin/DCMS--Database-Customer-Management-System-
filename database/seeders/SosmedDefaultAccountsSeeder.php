@@ -23,7 +23,7 @@ class SosmedDefaultAccountsSeeder extends Seeder
      */
     public function run(): void
     {
-        self::seedAccounts(self::DEFAULT_PASSWORD);
+        self::seedAccounts(self::DEFAULT_PASSWORD, self::DEFAULT_NUMBERS, true, false);
     }
 
     /**
@@ -32,8 +32,12 @@ class SosmedDefaultAccountsSeeder extends Seeder
      * @param  array<int, int>  $numbers
      * @return array{created: int, skipped: int, accounts: array<int, array{kode_sosmed: string, username: string, email: string}>}
      */
-    public static function seedAccounts(string $defaultPassword = self::DEFAULT_PASSWORD, array $numbers = self::DEFAULT_NUMBERS): array
-    {
+    public static function seedAccounts(
+        string $defaultPassword = self::DEFAULT_PASSWORD,
+        array $numbers = self::DEFAULT_NUMBERS,
+        bool $markFirstLogin = false,
+        bool $markExistingForFirstLogin = false
+    ): array {
         $passwordHash = Hash::make($defaultPassword);
         $defaultPerms = User::defaultSosmedAdminPermissions();
         $hasUsername = Schema::hasColumn('users', 'username');
@@ -55,7 +59,7 @@ class SosmedDefaultAccountsSeeder extends Seeder
             $username = "sosmed {$num}";
             $email = "sosmed{$num}@dcms.local";
 
-            $exists = User::query()
+            $existing = User::query()
                 ->where(function ($q) use ($username, $email, $kodeNorm, $hasUsername, $hasKodeNorm): void {
                     $q->where('email', $email);
                     if ($hasUsername) {
@@ -67,7 +71,7 @@ class SosmedDefaultAccountsSeeder extends Seeder
                         });
                     }
                 })
-                ->exists();
+                ->first();
 
             $accounts[] = [
                 'kode_sosmed' => $kodeNorm,
@@ -75,7 +79,10 @@ class SosmedDefaultAccountsSeeder extends Seeder
                 'email' => $email,
             ];
 
-            if ($exists) {
+            if ($existing) {
+                if ($markExistingForFirstLogin) {
+                    $existing->setFirstLoginPending(true);
+                }
                 $skipped++;
                 continue;
             }
@@ -99,7 +106,10 @@ class SosmedDefaultAccountsSeeder extends Seeder
                 $payload['permissions'] = $defaultPerms;
             }
 
-            User::create($payload);
+            $newUser = User::create($payload);
+            if ($markFirstLogin) {
+                $newUser->setFirstLoginPending(true);
+            }
             $created++;
         }
 

@@ -37,6 +37,7 @@ class MaskRouteUrlMiddleware
             'media/*',
             'up',
             'login*',
+            'first-login*',
             'register*',
             'logout*',
             'public-dashboard*',

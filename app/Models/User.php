@@ -503,6 +503,60 @@ class User extends Authenticatable
     }
 
     /**
+     * Cek apakah akun masih wajib membuat password rahasia saat login pertama (First Login).
+     */
+    public function isFirstLoginPending(): bool
+    {
+        return Setting::get("first_login_pending:{$this->id}") === '1';
+    }
+
+    /**
+     * Atur status First Login (wajib buat password baru saat login pertama).
+     */
+    public function setFirstLoginPending(bool $pending): void
+    {
+        if ($pending) {
+            Setting::set("first_login_pending:{$this->id}", '1');
+        } else {
+            Setting::forget("first_login_pending:{$this->id}");
+        }
+    }
+
+    /**
+     * Cari akun berdasarkan Email, Username, atau Kode Admin Sosmed.
+     */
+    public static function findForLoginIdentifier(string $loginInput): ?self
+    {
+        $trimmed = trim($loginInput);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if (filter_var($trimmed, FILTER_VALIDATE_EMAIL)) {
+            return static::where('email', strtolower($trimmed))->first();
+        }
+
+        $lowerLogin = strtolower($trimmed);
+        $compactLogin = preg_replace('/\s+/', '', $lowerLogin) ?? $lowerLogin;
+        $normSosmed = static::normalizeKodeSosmed($trimmed);
+
+        return static::query()
+            ->where(function ($q) use ($lowerLogin, $compactLogin, $normSosmed): void {
+                if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'username')) {
+                    $q->whereRaw('LOWER(TRIM(COALESCE(username, ""))) = ?', [$lowerLogin])
+                        ->orWhereRaw('REPLACE(LOWER(TRIM(COALESCE(username, ""))), " ", "") = ?', [$compactLogin]);
+                }
+                if ($normSosmed !== '' && \Illuminate\Support\Facades\Schema::hasColumn('users', 'kode_sosmed_norm')) {
+                    $q->orWhere(function ($sub) use ($normSosmed): void {
+                        $sub->where('kode_sosmed_norm', $normSosmed)
+                            ->whereIn('role', ['admin', 'user']);
+                    });
+                }
+            })
+            ->first();
+    }
+
+    /**
      * Rute pertama yang dapat diakses oleh user ini saat redirect setelah login.
      */
     public function getFirstAccessibleRoute(): string
