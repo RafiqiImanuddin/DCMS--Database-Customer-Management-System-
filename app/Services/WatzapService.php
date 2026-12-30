@@ -273,21 +273,8 @@ class WatzapService
                 ->get();
         }
 
-        $owned = BroadcastDevice::query()
-            ->ownedBy($user)
-            ->orderBy('id')
-            ->get();
-
-        if ($onlyOwnedForAdmin || $owned->isNotEmpty()) {
-            return $owned;
-        }
-
-        // Fallback untuk Admin yang belum scan QR pribadi: pakai perangkat global tanpa pemilik khusus
         return BroadcastDevice::query()
-            ->whereNull('user_id')
-            ->where(function ($q): void {
-                $q->whereNull('kode_sosmed_norm')->orWhere('kode_sosmed_norm', '');
-            })
+            ->ownedBy($user)
             ->orderBy('id')
             ->get();
     }

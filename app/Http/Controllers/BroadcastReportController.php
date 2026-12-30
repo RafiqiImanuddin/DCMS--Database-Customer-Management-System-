@@ -1315,12 +1315,38 @@ class BroadcastReportController extends Controller
      */
     private function ensureGatewayTargetAuthorized(Request $request, string $gatewayTarget): void
     {
-        if (! str_starts_with($gatewayTarget, 'device:')) {
+        $user = $request->user();
+        $isManagerScope = $user && $user->canViewAllOperationalData();
+
+        if (in_array($gatewayTarget, ['default', 'broadcast'], true)) {
+            abort_unless(
+                $isManagerScope,
+                403,
+                'Akses ditolak: Nomor Gateway Utama / Global hanya dapat digunakan oleh Manager & Superadmin. Silakan hubungkan nomor WhatsApp Anda sendiri di Pengaturan WhatsApp.'
+            );
+
             return;
+        }
+
+        if ($gatewayTarget === 'rotate') {
+            if (! $isManagerScope) {
+                $hasOwnedPool = app(BroadcastService::class)->resolveRotationPool($user)->isNotEmpty();
+                abort_unless(
+                    $hasOwnedPool,
+                    403,
+                    'Akses ditolak: Anda belum memiliki nomor WhatsApp Broadcast aktif untuk rotasi.'
+                );
+            }
+
+            return;
+        }
+
+        if (! str_starts_with($gatewayTarget, 'device:')) {
+            abort(403, 'Akses ditolak: Target pengirim broadcast tidak valid.');
         }
 
         $deviceId = (int) substr($gatewayTarget, 7);
         $device = \App\Models\BroadcastDevice::find($deviceId);
-        abort_unless($device && $device->isUsableForBroadcastBy($request->user()), 403, 'Akses ditolak: Nomor pengirim broadcast ini dimiliki admin lain.');
+        abort_unless($device && $device->isUsableForBroadcastBy($user), 403, 'Akses ditolak: Nomor pengirim broadcast ini dimiliki admin atau manager lain.');
     }
 }

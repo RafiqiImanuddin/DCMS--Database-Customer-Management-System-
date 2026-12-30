@@ -1091,4 +1091,74 @@ class MultiSessionSosmedScopeTest extends TestCase
         $res24->assertOk()->assertJsonPath('total', 1);
         $this->assertSame('Cust S24', $res24->json('data.0.nama'));
     }
+
+    public function test_admin_without_own_device_does_not_see_or_use_manager_global_broadcast_device(): void
+    {
+        Setting::set('baileys_bot_enabled', '1');
+        Setting::set('baileys_broadcast_enabled', '1');
+        Setting::set('baileys_broadcast_url', 'https://bc-bot.example.com');
+
+        // Global / Manager broadcast device (user_id null atau milik Manager)
+        $manager = User::factory()->create(['role' => 'manager']);
+        $globalManagerDevice = BroadcastDevice::create([
+            'user_id' => null,
+            'kode_sosmed_norm' => null,
+            'label' => 'Manager',
+            'session_key' => 'broadcast',
+            'phone' => '6285181925304',
+            'status' => 'disconnected',
+            'is_active' => true,
+        ]);
+        $ownedManagerDevice = BroadcastDevice::create([
+            'user_id' => $manager->id,
+            'kode_sosmed_norm' => null,
+            'label' => 'WA Pribadi Manager',
+            'session_key' => 'bc_mgr_only',
+            'phone' => '6285181929999',
+            'status' => 'connected',
+            'is_active' => true,
+        ]);
+
+        $admin23 = User::factory()->create([
+            'name' => 'Admin SOSMED 23',
+            'username' => 'sosmed 23',
+            'email' => 'sosmed23@dcms.local',
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 23',
+            'kode_sosmed_norm' => 'SOSMED 23',
+        ]);
+
+        // 1. Dropdown Pengirim di Leads Customer & Master Customer tidak boleh menampilkan nomor Manager / QR Global
+        $leadsRes = $this->followingRedirects()->actingAs($admin23)->get(route('leads.index'));
+        $leadsRes->assertOk()
+            ->assertDontSee('Manager (+6285181925304)')
+            ->assertDontSee('WA Pribadi Manager')
+            ->assertDontSee('QR 1 — Gateway Utama')
+            ->assertDontSee('QR 2 — Broadcast Outbound')
+            ->assertSee('Belum ada nomor WA Anda');
+
+        // 2. Backend wajib menolak (403) jika Admin mencoba memaksa kirim lewat device Manager atau jalur default/broadcast
+        $pred23 = RepeatOrderPrediction::create([
+            'customer_vendor_code' => 'C-23',
+            'customer_vendor_name' => 'Customer 23',
+            'no_hp_customer' => '6281234562323',
+            'kode_sosmed' => 'SOSMED 23',
+            'kode_sosmed_norm' => 'SOSMED 23',
+            'item_code' => 'GAD.SAM.A55',
+            'classification' => 'tinggi',
+        ]);
+
+        foreach (['device:'.$globalManagerDevice->id, 'device:'.$ownedManagerDevice->id, 'default', 'broadcast', 'rotate'] as $forbiddenTarget) {
+            $this->actingAs($admin23)->post(route('broadcasts.store', $pred23), [
+                'message' => 'Promo Test',
+                'gateway_target' => $forbiddenTarget,
+            ])->assertStatus(403);
+        }
+
+        // 3. Manager tetap bisa melihat & memakai nomor global maupun pribadinya
+        $this->followingRedirects()->actingAs($manager)->get(route('leads.index'))
+            ->assertOk()
+            ->assertSee('Manager (+6285181925304)')
+            ->assertSee('WA Pribadi Manager');
+    }
 }

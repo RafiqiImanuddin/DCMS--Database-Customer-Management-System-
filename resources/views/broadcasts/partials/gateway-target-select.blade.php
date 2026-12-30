@@ -16,11 +16,15 @@
     $rotationRemainingSum = $rotationDevices->sum(fn ($d): int => (int) ($senderStats['device:'.$d->id]['remaining_quota'] ?? $perDeviceLimit));
     $rotationTotalCap = $rotationDevices->count() * $perDeviceLimit;
 
+    $isManagerScope = ! auth()->check() || auth()->user()->canViewAllOperationalData();
+
     if ($rotationPoolCount >= 2) {
         $defaultGwTarget = 'rotate';
     } elseif ($activeBroadcastDevices->isNotEmpty()) {
         $firstConnected = $activeBroadcastDevices->firstWhere('status', 'connected') ?? $activeBroadcastDevices->first();
         $defaultGwTarget = 'device:'.$firstConnected->id;
+    } elseif (! $isManagerScope) {
+        $defaultGwTarget = '';
     } elseif (! empty($broadcastGateway['enabled'])) {
         $defaultGwTarget = 'broadcast';
     } elseif (! empty($primaryGateway['enabled'])) {
@@ -57,16 +61,26 @@
             </option>
         @endforeach
 
-        @if($activeBroadcastDevices->isEmpty())
+        @if($activeBroadcastDevices->isEmpty() && ! $isManagerScope)
+            <option value="" selected disabled>⚠️ Belum ada nomor WA Anda — Scan QR di Pengaturan WhatsApp</option>
+        @endif
+
+        @if($activeBroadcastDevices->isEmpty() && $isManagerScope)
             <option value="broadcast" @selected($selectedGwTarget === 'broadcast')>
                 QR 2 — Broadcast Outbound ({{ $broadcastPhoneLabel }})@if(isset($broadcastGateway['online'])) {{ ! empty($broadcastGateway['online']) ? '• Online' : '• Offline' }}@endif • Sisa {{ $bcRem }}/{{ $perDeviceLimit }}
             </option>
         @endif
 
-        @if(!auth()->check() || auth()->user()->canViewAllOperationalData() || $activeBroadcastDevices->isEmpty())
+        @if($isManagerScope)
             <option value="default" @selected($selectedGwTarget === 'default')>
                 QR 1 — Gateway Utama ({{ $primaryPhoneLabel }})@if(isset($primaryGateway['online'])) {{ ! empty($primaryGateway['online']) ? '• Online' : '• Offline' }}@endif • Sisa {{ $defRem }}/{{ $perDeviceLimit }}
             </option>
         @endif
     </select>
+    @if($activeBroadcastDevices->isEmpty() && ! $isManagerScope)
+        <p class="mt-1 text-[11px] font-medium text-amber-700">
+            Hubungkan nomor WhatsApp Anda terlebih dahulu di menu
+            <a href="{{ \App\Support\RouteCipher::url('settings.watzap.index') }}" class="underline font-bold hover:text-amber-900">Pengaturan WhatsApp</a>.
+        </p>
+    @endif
 </div>

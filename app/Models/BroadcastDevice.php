@@ -84,6 +84,7 @@ class BroadcastDevice extends Model
 
     /**
      * Cek apakah user berhak memakai perangkat ini untuk mengirim broadcast.
+     * Perangkat global/tanpa pemilik khusus (milik Manager/Superadmin) hanya boleh dipakai Manager/Superadmin.
      */
     public function isUsableForBroadcastBy(?User $user): bool
     {
@@ -91,12 +92,7 @@ class BroadcastDevice extends Model
             return false;
         }
 
-        if ($user->canViewAllOperationalData() || $this->isManageableBy($user)) {
-            return true;
-        }
-
-        // Perangkat global/shared tanpa pemilik khusus boleh dipakai fallback oleh admin bila diaktifkan
-        return $this->user_id === null && ($this->kode_sosmed_norm === null || $this->kode_sosmed_norm === '');
+        return $user->canViewAllOperationalData() || $this->isManageableBy($user);
     }
 
     public function effectiveUrl(?WatzapService $watzap = null): string
