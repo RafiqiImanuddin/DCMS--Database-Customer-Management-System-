@@ -180,7 +180,13 @@
                                 </div>
                             </td>
                             <td class="px-5 py-4 font-mono font-semibold text-slate-600">
-                                {{ $emp->nik }}
+                                <div>{{ $emp->nik }}</div>
+                                @php $linkedSosmed = $emp->resolvedKodeSosmed($employeeSosmedMap ?? []); @endphp
+                                @if ($linkedSosmed !== '')
+                                    <span class="mt-1 inline-flex items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 font-sans text-[10px] font-bold text-indigo-700 border border-indigo-200">
+                                        🔗 {{ $linkedSosmed }}
+                                    </span>
+                                @endif
                             </td>
                             <td class="px-5 py-4">
                                 <div class="inline-flex items-center gap-1.5 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
@@ -236,7 +242,7 @@
                                 @if ($isSuperAdmin)
                                 <div class="flex items-center justify-end gap-1.5">
                                     <button type="button" 
-                                            onclick="openEditEmployeeModal({{ json_encode($emp) }})" 
+                                            onclick="openEditEmployeeModal({{ json_encode($emp) }}, {{ json_encode(($employeeSosmedMap[$emp->id] ?? '') ?: '') }})" 
                                             class="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition" 
                                             title="Edit Data Karyawan">
                                         <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10"/></svg>
@@ -831,9 +837,20 @@
                 </div>
             </div>
 
-            <div>
-                <label class="block text-xs font-bold text-slate-700">Email (Opsional)</label>
-                <input type="email" id="empEmail" name="email" placeholder="sales@gadgetmart.id" class="dcms-input mt-1">
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700">Email (Opsional)</label>
+                    <input type="email" id="empEmail" name="email" placeholder="sales@gadgetmart.id" class="dcms-input mt-1">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700">Akun / Kode Sosmed (Rapor Pribadi)</label>
+                    <select id="empKodeSosmed" name="kode_sosmed" class="dcms-select mt-1 w-full">
+                        <option value="">Otomatis dari NIK / Nama</option>
+                        @foreach ($sosmedOptions ?? [] as $optKode)
+                            <option value="{{ $optKode }}">{{ $optKode }}</option>
+                        @endforeach
+                    </select>
+                </div>
             </div>
 
             <div>
@@ -947,6 +964,7 @@ function openCreateEmployeeModal() {
     if (document.getElementById('empPhone')) document.getElementById('empPhone').value = '';
     if (document.getElementById('empEmail')) document.getElementById('empEmail').value = '';
     if (document.getElementById('empStatus')) document.getElementById('empStatus').value = 'active';
+    if (document.getElementById('empKodeSosmed')) document.getElementById('empKodeSosmed').value = '';
     if (document.getElementById('empNotes')) document.getElementById('empNotes').value = '';
     
     const modal = document.getElementById('employeeModal');
@@ -956,7 +974,7 @@ function openCreateEmployeeModal() {
     }
 }
 
-function openEditEmployeeModal(emp) {
+function openEditEmployeeModal(emp, mappedSosmed = '') {
     if (!emp) return;
     const titleEl = document.getElementById('employeeModalTitle');
     if (titleEl) titleEl.innerText = 'Edit Data Karyawan: ' + (emp.name || '');
@@ -974,6 +992,17 @@ function openEditEmployeeModal(emp) {
     if (document.getElementById('empPhone')) document.getElementById('empPhone').value = emp.phone || '';
     if (document.getElementById('empEmail')) document.getElementById('empEmail').value = emp.email || '';
     if (document.getElementById('empStatus')) document.getElementById('empStatus').value = emp.status || 'active';
+    if (document.getElementById('empKodeSosmed')) {
+        const kodeSelect = document.getElementById('empKodeSosmed');
+        const kodeVal = String(mappedSosmed || '').trim();
+        if (kodeVal && !Array.from(kodeSelect.options).some((opt) => opt.value === kodeVal)) {
+            const extraOpt = document.createElement('option');
+            extraOpt.value = kodeVal;
+            extraOpt.textContent = kodeVal;
+            kodeSelect.appendChild(extraOpt);
+        }
+        kodeSelect.value = kodeVal;
+    }
     if (document.getElementById('empNotes')) document.getElementById('empNotes').value = emp.notes || '';
     
     const modal = document.getElementById('employeeModal');

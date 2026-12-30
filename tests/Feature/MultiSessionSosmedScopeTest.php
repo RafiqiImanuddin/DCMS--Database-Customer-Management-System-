@@ -1313,4 +1313,186 @@ class MultiSessionSosmedScopeTest extends TestCase
             ->assertRedirect();
         $this->assertAuthenticatedAs($superadmin);
     }
+
+    public function test_personal_rapor_performa_shows_scoped_format_keep_and_kpi_per_sosmed(): void
+    {
+        $superadmin = User::factory()->create(['role' => 'superadmin']);
+
+        // Simulasikan akun Sosmed lama yang tersimpan sebelum monitoring_sales ditambahkan ke defaultSosmedAdminPermissions()
+        $admin15 = User::factory()->create([
+            'name' => 'Admin SOSMED 15',
+            'email' => 'sosmed15@dcms.local',
+            'username' => 'sosmed 15',
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 15',
+            'kode_sosmed_norm' => 'SOSMED 15',
+            'permissions' => [
+                'predictions',
+                'leads',
+                'crm',
+                'broadcasts',
+                'broadcasts_create',
+                'workspace_format_keep',
+                'guidance',
+                'watzap_settings',
+            ],
+        ]);
+
+        $admin5 = User::factory()->create([
+            'name' => 'Admin SOSMED 5',
+            'email' => 'sosmed5@dcms.local',
+            'username' => 'sosmed 5',
+            'role' => 'admin',
+            'kode_sosmed' => 'SOSMED 5',
+            'kode_sosmed_norm' => 'SOSMED 5',
+        ]);
+
+        $this->assertTrue($admin15->canAccessFeature('monitoring_sales'));
+        $this->assertTrue($admin5->canAccessFeature('monitoring_sales'));
+
+        $emp15 = \App\Models\Employee::create([
+            'nik' => 'BJM.SOS.015',
+            'name' => 'Ryan Pratama',
+            'role' => 'Admin Sales',
+            'cabang' => 'BJMC',
+            'phone' => '081211110015',
+            'status' => 'active',
+        ]);
+
+        $emp5 = \App\Models\Employee::create([
+            'nik' => 'SLS-BJMA-05',
+            'name' => 'Sinta Dewi',
+            'role' => 'Admin Sales',
+            'cabang' => 'BJMA',
+            'phone' => '081211110005',
+            'status' => 'active',
+        ]);
+        \App\Models\Employee::setSosmedMapping($emp5->id, 'SOSMED 5');
+
+        $today = \Illuminate\Support\Carbon::now('Asia/Makassar')->format('Y-m-d');
+        $nowWita = \Illuminate\Support\Carbon::now('Asia/Makassar');
+
+        $ass15 = \App\Models\SalesAssessment::create([
+            'employee_id' => $emp15->id,
+            'period' => $today,
+            'final_score' => 91.50,
+            'grade' => 'A',
+            'scores' => ['chat_reply' => 92, 'resp_time' => 90, 'ethics' => 95, 'promo_check' => 89],
+            'evaluator_name' => 'Manager Utama',
+        ]);
+
+        $ass5 = \App\Models\SalesAssessment::create([
+            'employee_id' => $emp5->id,
+            'period' => $today,
+            'final_score' => 72.00,
+            'grade' => 'C',
+            'scores' => ['chat_reply' => 72, 'resp_time' => 70, 'ethics' => 75, 'promo_check' => 71],
+            'evaluator_name' => 'Manager Utama',
+        ]);
+
+        // Seed Format Keep bulan ini: 3 row milik SOSMED 15 (1 WIN, 1 ON PROGRESS, 1 DIHAPUS GRUP) + 1 WIN milik SOSMED 5
+        SosmedKeep::create([
+            'cabang' => 'BJMC',
+            'nama_customer' => 'Cust Keep 15 Win',
+            'nomor_wa' => '628111111151',
+            'barang_keep' => 'iPhone 15',
+            'kode_sosmed' => 'BJM.SOS.015 - SOSMED 15',
+            'report_ar' => 'AR-15001',
+            'status' => 'WIN',
+            'keep_timestamp' => $nowWita->copy()->subMinutes(40),
+            'timestamp_fu' => $nowWita->copy()->subMinutes(34), // 6 menit
+        ]);
+
+        SosmedKeep::create([
+            'cabang' => 'BJMC',
+            'nama_customer' => 'Cust Keep 15 Pending Overdue',
+            'nomor_wa' => '628111111152',
+            'barang_keep' => 'Redmi Note 14',
+            'kode_sosmed' => 'SOSMED 15',
+            'status' => 'PENDING',
+            'keep_timestamp' => $nowWita->copy()->subMinutes(30),
+        ]);
+
+        SosmedKeep::create([
+            'cabang' => 'BJMC',
+            'nama_customer' => 'Cust Keep 15 Dihapus',
+            'nomor_wa' => '628111111153',
+            'barang_keep' => 'Batal Grup',
+            'kode_sosmed' => 'SOSMED 15',
+            'status' => 'DIHAPUS GRUP',
+            'keep_timestamp' => $nowWita->copy()->subMinutes(20),
+        ]);
+
+        SosmedKeep::create([
+            'cabang' => 'BJMA',
+            'nama_customer' => 'Cust Keep 5 Win',
+            'nomor_wa' => '628555555501',
+            'barang_keep' => 'Galaxy A55',
+            'kode_sosmed' => 'SOSMED 5',
+            'report_ar' => 'AR-5001',
+            'status' => 'WIN',
+            'keep_timestamp' => $nowWita->copy()->subMinutes(10),
+        ]);
+
+        // Admin SOSMED 15 membuka Rapor Performa (di-redirect RouteCipher secara aman lewat followingRedirects)
+        $response = $this->followingRedirects()
+            ->actingAs($admin15)
+            ->get(route('monitoring.sales.index'));
+
+        $response->assertOk()
+            ->assertSee('Rapor Performa Saya (SOSMED 15)')
+            ->assertSee('Statistik Operasional Format Keep Bulan Ini')
+            ->assertSee('50.0%') // 1 WIN / 2 Keep valid SOSMED 15 (DIHAPUS GRUP dikecualikan)
+            ->assertSee('1 Overdue')
+            ->assertSee('Ryan Pratama')
+            ->assertDontSee('Sinta Dewi');
+
+        // Endpoint showAssessment harus terisolasi: SOSMED 15 hanya bisa buka miliknya sendiri
+        $this->actingAs($admin15)
+            ->getJson(route('monitoring.sales.assessment.show', $ass15))
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->actingAs($admin15)
+            ->getJson(route('monitoring.sales.assessment.show', $ass5))
+            ->assertForbidden();
+
+        // Admin SOSMED 15 tidak boleh input nilai / trigger WA / export
+        $this->actingAs($admin15)
+            ->postJson(route('monitoring.sales.assessment.store'), [
+                'employee_id' => $emp15->id,
+                'period' => $today,
+                'scores' => ['chat_reply' => 100],
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($admin15)
+            ->postJson(route('monitoring.sales.assessment.send_wa', $ass15))
+            ->assertForbidden();
+
+        // Superadmin tetap melihat semua sales & bisa memetakan Kode Sosmed lewat Karyawan Settings
+        $this->followingRedirects()
+            ->actingAs($superadmin)
+            ->get(route('monitoring.sales.index'))
+            ->assertOk()
+            ->assertSee('Ryan Pratama')
+            ->assertSee('Sinta Dewi')
+            ->assertDontSee('Statistik Operasional Format Keep Bulan Ini');
+
+        $this->actingAs($superadmin)
+            ->put(route('settings.karyawan.update', $emp15), [
+                'nik' => $emp15->nik,
+                'name' => $emp15->name,
+                'role' => $emp15->role,
+                'level' => 'Karyawan',
+                'target' => 500000000,
+                'cabang' => 'BJMC',
+                'phone' => $emp15->phone,
+                'status' => 'active',
+                'kode_sosmed' => 'SOSMED 15',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('SOSMED 15', \App\Models\Employee::getSosmedMap()[$emp15->id] ?? null);
+    }
 }

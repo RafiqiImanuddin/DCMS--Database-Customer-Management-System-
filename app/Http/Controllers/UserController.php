@@ -564,6 +564,7 @@ class UserController extends Controller
         if ($action === 'reset_default') {
             $user->permissions = null;
             $user->save();
+            \App\Models\Setting::forget("sosmed_monitoring_optout:{$user->id}");
 
             $presetLabel = $user->isSosmedAdminAccount() ? 'ADMIN SOSMED' : strtoupper($user->role);
 
@@ -604,7 +605,15 @@ class UserController extends Controller
         }
 
         if (Schema::hasColumn('users', 'permissions')) {
-            $user->permissions = array_values($validated['permissions'] ?? []);
+            $newPermissions = array_values($validated['permissions'] ?? []);
+            $user->permissions = $newPermissions;
+            if ($user->isSosmedAdminAccount()) {
+                if (in_array('monitoring_sales', $newPermissions, true)) {
+                    \App\Models\Setting::forget("sosmed_monitoring_optout:{$user->id}");
+                } else {
+                    \App\Models\Setting::set("sosmed_monitoring_optout:{$user->id}", '1');
+                }
+            }
         }
         $user->save();
 
@@ -650,6 +659,7 @@ class UserController extends Controller
 
             $target->permissions = $defaultPerms;
             $target->save();
+            \App\Models\Setting::forget("sosmed_monitoring_optout:{$target->id}");
             $updated++;
         }
 

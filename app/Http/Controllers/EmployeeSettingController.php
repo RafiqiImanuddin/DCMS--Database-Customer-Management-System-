@@ -126,6 +126,9 @@ class EmployeeSettingController extends Controller
             }
         }
 
+        $employeeSosmedMap = Employee::getSosmedMap();
+        $sosmedOptions = Employee::availableSosmedOptions();
+
         return view('settings.karyawan', compact(
             'employees',
             'kpiCriteria',
@@ -144,7 +147,9 @@ class EmployeeSettingController extends Controller
             'targetPeriodKey',
             'periodTargetData',
             'periodTeamTarget',
-            'activeSalesEmployees'
+            'activeSalesEmployees',
+            'employeeSosmedMap',
+            'sosmedOptions'
         ));
     }
 
@@ -176,7 +181,11 @@ class EmployeeSettingController extends Controller
             'joined_date' => ['nullable', 'date'],
             'avatar_color' => ['nullable', 'string', 'max:20'],
             'notes' => ['nullable', 'string', 'max:1000'],
+            'kode_sosmed' => ['nullable', 'string', 'max:80'],
         ]);
+
+        $kodeSosmedInput = $validated['kode_sosmed'] ?? null;
+        unset($validated['kode_sosmed']);
 
         if (empty($validated['level'])) {
             $validated['level'] = 'Karyawan';
@@ -198,7 +207,8 @@ class EmployeeSettingController extends Controller
             unset($validated['level']);
         }
 
-        Employee::create($validated);
+        $createdEmployee = Employee::create($validated);
+        Employee::setSosmedMapping($createdEmployee->id, $kodeSosmedInput);
 
         return redirect()->route('settings.karyawan.index', ['tab' => 'employees'])
             ->with('success', "Data karyawan {$validated['name']} ({$validated['nik']}) berhasil ditambahkan.");
@@ -232,7 +242,11 @@ class EmployeeSettingController extends Controller
             'joined_date' => ['nullable', 'date'],
             'avatar_color' => ['nullable', 'string', 'max:20'],
             'notes' => ['nullable', 'string', 'max:1000'],
+            'kode_sosmed' => ['nullable', 'string', 'max:80'],
         ]);
+
+        $kodeSosmedInput = $validated['kode_sosmed'] ?? null;
+        unset($validated['kode_sosmed']);
 
         if (empty($validated['level'])) {
             $validated['level'] = $employee->level ?? 'Karyawan';
@@ -250,6 +264,9 @@ class EmployeeSettingController extends Controller
         }
 
         $employee->update($validated);
+        if ($request->has('kode_sosmed')) {
+            Employee::setSosmedMapping($employee->id, $kodeSosmedInput);
+        }
 
         return redirect()->route('settings.karyawan.index', ['tab' => 'employees'])
             ->with('success', "Data karyawan {$employee->name} berhasil diperbarui.");
@@ -263,7 +280,9 @@ class EmployeeSettingController extends Controller
         abort_unless($request->user()->isSuperAdmin(), 403, 'Akses terbatas: Hanya Superadmin yang berwenang menghapus data karyawan.');
 
         $name = $employee->name;
+        $empId = $employee->id;
         $employee->delete();
+        Employee::setSosmedMapping($empId, null);
 
         return redirect()->route('settings.karyawan.index', ['tab' => 'employees'])
             ->with('success', "Data karyawan {$name} telah dihapus.");

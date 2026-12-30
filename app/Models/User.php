@@ -413,6 +413,7 @@ class User extends Authenticatable
             'broadcasts',
             'broadcasts_create',
             'workspace_format_keep',
+            'monitoring_sales',
             'guidance',
             'watzap_settings',
         ];
@@ -472,7 +473,19 @@ class User extends Authenticatable
         }
 
         if ($this->permissions !== null && is_array($this->permissions)) {
-            return in_array($feature, $this->permissions, true);
+            if (in_array($feature, $this->permissions, true)) {
+                return true;
+            }
+
+            if ($feature === 'monitoring_sales'
+                && $this->isSosmedAdminAccount()
+                && in_array('guidance', $this->permissions, true)
+                && Setting::get("sosmed_monitoring_optout:{$this->id}") !== '1'
+            ) {
+                return true;
+            }
+
+            return false;
         }
 
         // Fallback izin bawaan jika permissions belum diatur secara eksplisit (selaras dengan defaultPermissions)
@@ -496,7 +509,16 @@ class User extends Authenticatable
         }
 
         if ($this->permissions !== null && is_array($this->permissions)) {
-            return $this->permissions;
+            $perms = $this->permissions;
+            if ($this->isSosmedAdminAccount()
+                && in_array('guidance', $perms, true)
+                && ! in_array('monitoring_sales', $perms, true)
+                && Setting::get("sosmed_monitoring_optout:{$this->id}") !== '1'
+            ) {
+                $perms[] = 'monitoring_sales';
+            }
+
+            return $perms;
         }
 
         return $this->defaultPermissions();

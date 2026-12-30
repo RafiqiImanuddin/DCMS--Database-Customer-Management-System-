@@ -7,6 +7,8 @@ use App\Models\Employee;
 use App\Models\KpiCriterion;
 use App\Models\LeadCustomer;
 use App\Models\SalesAssessment;
+use App\Models\SosmedKeep;
+use App\Models\User;
 use App\Services\WatzapService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -48,14 +50,19 @@ class SalesMonitoringController extends Controller
             $selectedMonth = substr($selectedPeriod, 0, 7);
         }
 
-        $selectedCabang = $request->string('cabang')->trim()->toString();
+        $user = $request->user();
+        $isPersonalScope = $user !== null && ! $user->canViewAllOperationalData();
+        $personalKodeSosmed = $isPersonalScope ? $user->normalizedKodeSosmed() : '';
+
+        $selectedCabang = $isPersonalScope ? '' : $request->string('cabang')->trim()->toString();
         $selectedGrade = $request->string('grade')->trim()->toString();
-        $search = $request->string('search')->trim()->toString();
+        $search = $isPersonalScope ? '' : $request->string('search')->trim()->toString();
 
         $kpiCriteria = KpiCriterion::query()->active()->orderBy('sort_order')->get();
 
         $employeeQuery = Employee::query()
             ->where('status', 'active')
+            ->forSosmedUser($user)
             ->with(['assessmentForPeriod' => function ($q) use ($selectedPeriod) {
                 $q->where('period', $selectedPeriod);
             }]);
@@ -124,26 +131,32 @@ class SalesMonitoringController extends Controller
 
         $averageTeamScore = $evaluatedCount > 0 ? round($totalScoreSum / $evaluatedCount, 1) : 0.0;
 
-        // Fetch list of available branches directly from active employees (instant & cached)
-        $branches = cache()->remember('monitoring_sales_branches_v2', now()->addHours(6), function () {
-            $b = Employee::query()
-                ->whereNotNull('cabang')
-                ->where('cabang', '!=', '')
-                ->distinct()
-                ->orderBy('cabang')
-                ->pluck('cabang')
-                ->filter()
-                ->values()
-                ->all();
+        // Fetch list of available branches directly from active employees (only for Manager/Superadmin view)
+        $branches = $isPersonalScope
+            ? []
+            : cache()->remember('monitoring_sales_branches_v2', now()->addHours(6), function () {
+                $b = Employee::query()
+                    ->whereNotNull('cabang')
+                    ->where('cabang', '!=', '')
+                    ->distinct()
+                    ->orderBy('cabang')
+                    ->pluck('cabang')
+                    ->filter()
+                    ->values()
+                    ->all();
 
-            if (empty($b)) {
-                $b = ['Head Office', 'AMTC', 'BDM3', 'BJB2', 'BJBC', 'BJMA', 'BJMC', 'BJMD', 'BJMP', 'TJGC'];
-            } else {
-                $b = array_values(array_unique(array_merge(['Head Office'], $b)));
-            }
+                if (empty($b)) {
+                    $b = ['Head Office', 'AMTC', 'BDM3', 'BJB2', 'BJBC', 'BJMA', 'BJMC', 'BJMD', 'BJMP', 'TJGC'];
+                } else {
+                    $b = array_values(array_unique(array_merge(['Head Office'], $b)));
+                }
 
-            return $b;
-        });
+                return $b;
+            });
+
+        $personalKeepStats = $isPersonalScope && $user !== null
+            ? $this->buildPersonalFormatKeepStats($user, $selectedMonth)
+            : null;
 
         // Available periods: last 6 months
         $periods = [];
@@ -222,8 +235,144 @@ class SalesMonitoringController extends Controller
             'daysInMonth',
             'monthlyMatrix',
             'monthlyEmpStats',
-            'monthlyDayCounts'
+            'monthlyDayCounts',
+            'isPersonalScope',
+            'personalKodeSosmed',
+            'personalKeepStats'
         ));
+    }
+
+    /**
+     * Hitung ringkasan performa riil Format Keep milik akun Sosmed tertentu pada bulan berjalan.
+     *
+     * @return array{
+     *     kode_sosmed: string,
+     *     month_ym: string,
+     *     month_label: string,
+     *     total_keep: int,
+     *     win: int,
+     *     closing_rate: float,
+     *     on_progress: int,
+     *     pending: int,
+     *     need_to_check: int,
+     *     lose: int,
+     *     overdue: int,
+     *     avg_fu_minutes: ?float,
+     *     fu_counted: int
+     * }
+     */
+    private function buildPersonalFormatKeepStats(User $user, string $monthYm): array
+    {
+        $monthStart = Carbon::parse($monthYm . '-01', 'Asia/Makassar')->startOfMonth();
+        $monthEnd = (clone $monthStart)->endOfMonth();
+        $nowWita = Carbon::now('Asia/Makassar');
+
+        $rows = SosmedKeep::query()
+            ->visibleTo($user)
+            ->where(function ($q) use ($monthStart, $monthEnd): void {
+                $q->whereBetween('keep_timestamp', [$monthStart->format('Y-m-d H:i:s'), $monthEnd->format('Y-m-d H:i:s')])
+                    ->orWhere(function ($sub) use ($monthStart, $monthEnd): void {
+                        $sub->whereNull('keep_timestamp')
+                            ->whereBetween('created_at', [$monthStart->format('Y-m-d H:i:s'), $monthEnd->format('Y-m-d H:i:s')]);
+                    });
+            })
+            ->get([
+                'id',
+                'status',
+                'report_ar',
+                'nama_tim_follow_up',
+                'nomor_fu',
+                'nomor_follow_up',
+                'keep_timestamp',
+                'timestamp_fu',
+                'created_at',
+            ]);
+
+        $totalKeep = 0;
+        $win = 0;
+        $onProgress = 0;
+        $pending = 0;
+        $needToCheck = 0;
+        $lose = 0;
+        $overdue = 0;
+        $fuSecondsSum = 0;
+        $fuCounted = 0;
+
+        foreach ($rows as $row) {
+            $resolvedStatus = SosmedKeep::resolveAutoStatus(
+                $row->status,
+                $row->report_ar,
+                $row->nama_tim_follow_up,
+                $row->nomor_fu,
+                $row->nomor_follow_up
+            );
+
+            if (in_array($resolvedStatus, SosmedKeep::DELETED_STATUSES, true)) {
+                continue;
+            }
+
+            $totalKeep++;
+
+            if ($resolvedStatus === 'WIN') {
+                $win++;
+            } elseif ($resolvedStatus === 'ON PROGRESS') {
+                $onProgress++;
+            } elseif ($resolvedStatus === 'NEED TO CHECK') {
+                $needToCheck++;
+            } elseif (
+                in_array($resolvedStatus, ['LOSE', 'TAKE OUT'], true)
+                || str_contains($resolvedStatus, 'CANCEL')
+                || str_contains($resolvedStatus, 'BATAL')
+            ) {
+                $lose++;
+            } elseif (SosmedKeep::isPendingUnprocessedStatus($resolvedStatus)) {
+                $pending++;
+            }
+
+            $hasFu = SosmedKeep::hasAssignedFollowUpData(
+                $row->nama_tim_follow_up,
+                $row->nomor_fu,
+                $row->nomor_follow_up
+            );
+
+            $keepAt = $row->keep_timestamp
+                ? $row->keep_timestamp->copy()->timezone('Asia/Makassar')
+                : ($row->created_at ? $row->created_at->copy()->timezone('Asia/Makassar') : null);
+
+            if (! $hasFu && SosmedKeep::isPendingUnprocessedStatus($resolvedStatus) && $keepAt !== null) {
+                $diffMinutes = (int) floor($keepAt->diffInMinutes($nowWita, false));
+                if ($diffMinutes > 15) {
+                    $overdue++;
+                }
+            }
+
+            if ($row->timestamp_fu && $keepAt !== null) {
+                $fuAt = $row->timestamp_fu->copy()->timezone('Asia/Makassar');
+                if ($fuAt->greaterThanOrEqualTo($keepAt)) {
+                    $fuSecondsSum += $keepAt->diffInSeconds($fuAt);
+                    $fuCounted++;
+                }
+            }
+        }
+
+        $closingRate = $totalKeep > 0 ? round(($win / $totalKeep) * 100, 2) : 0.0;
+        $avgFuMinutes = $fuCounted > 0 ? round(($fuSecondsSum / $fuCounted) / 60, 1) : null;
+
+        return [
+            'kode_sosmed' => $user->normalizedKodeSosmed() ?: 'SOSMED',
+            'month_ym' => $monthYm,
+            'month_label' => $monthStart->translatedFormat('F Y'),
+            'total_keep' => $totalKeep,
+            'win' => $win,
+            'closing_rate' => $closingRate,
+            'on_progress' => $onProgress,
+            'pending' => $pending,
+            'need_to_check' => $needToCheck,
+            'lose' => $lose,
+            'overdue' => $overdue,
+            'avg_fu_minutes' => $avgFuMinutes,
+            'fu_counted' => $fuCounted,
+        ];
     }
 
     /**
@@ -349,7 +498,7 @@ class SalesMonitoringController extends Controller
      */
     public function sendAssessmentWhatsApp($assessment, Request $request, WatzapService $watzapService): JsonResponse
     {
-        if (! $request->user()?->canAccessFeature('monitoring_sales')) {
+        if (! $request->user()?->canAccessFeature('monitoring_sales') || ! $request->user()?->canViewAllOperationalData()) {
             return response()->json(['success' => false, 'message' => 'Akses ditolak.'], 403);
         }
 
@@ -405,9 +554,17 @@ class SalesMonitoringController extends Controller
     /**
      * Show assessment details as JSON for modal report view.
      */
-    public function showAssessment($assessment): JsonResponse
+    public function showAssessment($assessment, Request $request): JsonResponse
     {
         try {
+            $user = $request->user();
+            if (! $user || ! $user->canAccessFeature('monitoring_sales')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Akses terbatas: Anda tidak memiliki izin membuka rapor kinerja.',
+                ], 403);
+            }
+
             $assessmentModel = $assessment instanceof SalesAssessment 
                 ? $assessment 
                 : SalesAssessment::find($assessment);
@@ -421,6 +578,16 @@ class SalesMonitoringController extends Controller
 
             $assessmentModel->load(['employee.recentAssessments']);
             $employee = $assessmentModel->employee;
+
+            if (! $user->canViewAllOperationalData()) {
+                $userKode = $user->normalizedKodeSosmed();
+                if (! $employee || $userKode === '' || ! $employee->matchesSosmedCode($userKode, null, $user)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Akses ditolak: Anda hanya dapat membuka rapor kinerja milik akun Anda sendiri.',
+                    ], 403);
+                }
+            }
             $criteria = KpiCriterion::query()->active()->orderBy('sort_order')->get();
 
             $diagnostic = null;
@@ -530,6 +697,7 @@ class SalesMonitoringController extends Controller
 
         $employeeQuery = Employee::query()
             ->where('status', 'active')
+            ->forSosmedUser($request->user())
             ->with(['assessmentForPeriod' => function ($q) use ($period) {
                 $q->where('period', $period);
             }]);

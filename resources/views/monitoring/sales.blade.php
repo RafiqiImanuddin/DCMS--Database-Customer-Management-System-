@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Monitoring Kinerja Admin Sales - Harian')
+@section('title', !empty($isPersonalScope) ? 'Rapor Performa Saya (' . ($personalKodeSosmed ?: 'Admin Sosmed') . ')' : 'Monitoring Kinerja Admin Sales - Harian')
 
 @section('content')
 <div class="space-y-6">
@@ -10,13 +10,17 @@
             <div class="flex items-center gap-2">
                 <span class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500/10 px-2.5 py-1 text-xs font-bold text-indigo-700">
                     <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3v11.25A2.25 2.25 0 0 0 6 16.5h2.25M3.75 3h-1.5m1.5 0h16.5m0 0h1.5m-1.5 0v11.25A2.25 2.25 0 0 1 18 16.5h-2.25m-7.5 0h7.5m-7.5 0-1 3m8.5-3 1 3m0 0 .5 1.5m-.5-1.5h-9.5m0 0-.5 1.5"/></svg>
-                    Manager Control Room
+                    {{ !empty($isPersonalScope) ? 'Rapor Performa Pribadi • ' . ($personalKodeSosmed ?: 'Admin Sosmed') : 'Manager Control Room' }}
                 </span>
                 <span class="text-xs text-slate-400">/</span>
-                <span class="text-xs font-semibold text-slate-500">Evaluasi Kualitas Sales Harian</span>
+                <span class="text-xs font-semibold text-slate-500">{{ !empty($isPersonalScope) ? 'Statistik Format Keep & Evaluasi KPI' : 'Evaluasi Kualitas Sales Harian' }}</span>
             </div>
-            <h1 class="mt-1 text-2xl font-black tracking-tight text-slate-900">Monitoring Kualitas Kerja Admin Sales</h1>
-            <p class="text-xs text-slate-500 sm:text-sm">Penilaian harian cara balas chat konsumen, respon time, etika pelayanan, dan kepatuhan penawaran promo.</p>
+            <h1 class="mt-1 text-2xl font-black tracking-tight text-slate-900">
+                {{ !empty($isPersonalScope) ? 'Rapor Performa Saya (' . ($personalKodeSosmed ?: 'Admin Sosmed') . ')' : 'Monitoring Kualitas Kerja Admin Sales' }}
+            </h1>
+            <p class="text-xs text-slate-500 sm:text-sm">
+                {{ !empty($isPersonalScope) ? 'Ringkasan performa Format Keep real-time dan hasil penilaian kualitas kerja harian/bulanan Anda dari Manager.' : 'Penilaian harian cara balas chat konsumen, respon time, etika pelayanan, dan kepatuhan penawaran promo.' }}
+            </p>
         </div>
 
         <!-- Quick Date Jump & Action Buttons -->
@@ -46,8 +50,8 @@
                 <span>Hari Ini</span>
             </a>
 
-            <!-- Export CSV -->
-            @if (!\App\Support\DataMasker::isGuest())
+            <!-- Export CSV (Manager/Superadmin Only) -->
+            @if (!\App\Support\DataMasker::isGuest() && empty($isPersonalScope))
             <a href="{{ route('monitoring.sales.export', ['period' => $selectedPeriod, 'cabang' => $selectedCabang]) }}" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 transition">
                 <svg class="size-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
                 <span>Export CSV</span>
@@ -64,12 +68,97 @@
         </div>
     </div>
 
+    @if (!empty($isPersonalScope) && !empty($personalKeepStats))
+    <!-- RINGKASAN PERFORMA REAL-TIME FORMAT KEEP PRIBADI -->
+    <div class="rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/80 via-white to-sky-50/70 p-5 shadow-xs space-y-4">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
+                        ⚡ Real-Time Format Keep
+                    </span>
+                    <span class="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 border border-indigo-200">
+                        {{ $personalKeepStats['kode_sosmed'] }} &bull; {{ $personalKeepStats['month_label'] }}
+                    </span>
+                </div>
+                <h2 class="mt-1.5 text-base font-black text-slate-900">Statistik Operasional Format Keep Bulan Ini</h2>
+                <p class="text-xs text-slate-500">Dihitung langsung dari data Format Keep milik <strong>{{ $personalKeepStats['kode_sosmed'] }}</strong> (tidak termasuk baris yang dihapus di grup).</p>
+            </div>
+            <a href="{{ \App\Support\RouteCipher::url('workspace-sosmed.index') }}" class="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs font-bold text-indigo-700 shadow-2xs hover:bg-indigo-50 transition">
+                <span>Buka Format Keep →</span>
+            </a>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <!-- Total Keep -->
+            <div class="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Keep</span>
+                <div class="mt-1.5 flex items-baseline gap-2">
+                    <span class="text-2xl font-black text-slate-900">{{ number_format($personalKeepStats['total_keep'], 0, ',', '.') }}</span>
+                    <span class="text-[11px] font-semibold text-slate-400">keep</span>
+                </div>
+                <div class="mt-1 text-[11px] text-slate-500">Periode {{ $personalKeepStats['month_label'] }}</div>
+            </div>
+
+            <!-- Closing WIN & Rate -->
+            <div class="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3.5 shadow-2xs">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Closing WIN</span>
+                <div class="mt-1.5 flex items-baseline justify-between gap-2">
+                    <span class="text-2xl font-black text-emerald-700">{{ number_format($personalKeepStats['win'], 0, ',', '.') }}</span>
+                    <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-black text-emerald-800">
+                        {{ number_format($personalKeepStats['closing_rate'], 1) }}%
+                    </span>
+                </div>
+                <div class="mt-1 text-[11px] text-emerald-700/80">Closing Rate real-time</div>
+            </div>
+
+            <!-- On Progress -->
+            <div class="rounded-xl border border-sky-200/80 bg-sky-50/40 p-3.5 shadow-2xs">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-sky-700">On Progress</span>
+                <div class="mt-1.5 flex items-baseline gap-2">
+                    <span class="text-2xl font-black text-sky-700">{{ number_format($personalKeepStats['on_progress'], 0, ',', '.') }}</span>
+                    <span class="text-[11px] font-semibold text-sky-600/80">proses FU</span>
+                </div>
+                <div class="mt-1 text-[11px] text-sky-700/80">Sudah di-claim tim cabang</div>
+            </div>
+
+            <!-- Pending & Overdue -->
+            <div class="rounded-xl border {{ $personalKeepStats['overdue'] > 0 ? 'border-rose-300 bg-rose-50/50' : 'border-amber-200/80 bg-amber-50/40' }} p-3.5 shadow-2xs">
+                <span class="text-[10px] font-bold uppercase tracking-wider {{ $personalKeepStats['overdue'] > 0 ? 'text-rose-700' : 'text-amber-700' }}">Pending / Overdue</span>
+                <div class="mt-1.5 flex items-baseline justify-between gap-2">
+                    <span class="text-2xl font-black {{ $personalKeepStats['overdue'] > 0 ? 'text-rose-700' : 'text-amber-700' }}">{{ number_format($personalKeepStats['pending'], 0, ',', '.') }}</span>
+                    <span class="rounded-full px-2 py-0.5 text-[10px] font-black {{ $personalKeepStats['overdue'] > 0 ? 'bg-rose-600 text-white' : 'bg-emerald-100 text-emerald-700' }}">
+                        {{ $personalKeepStats['overdue'] > 0 ? $personalKeepStats['overdue'] . ' Overdue' : '0 Overdue' }}
+                    </span>
+                </div>
+                <div class="mt-1 text-[11px] {{ $personalKeepStats['overdue'] > 0 ? 'text-rose-700' : 'text-amber-700/80' }}">Batas OLA claim ≤ 15 menit</div>
+            </div>
+
+            <!-- Need Check / Lose & Avg FU -->
+            <div class="col-span-2 sm:col-span-1 rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Avg Respon FU</span>
+                <div class="mt-1.5 flex items-baseline gap-2">
+                    @if ($personalKeepStats['avg_fu_minutes'] !== null)
+                        <span class="text-2xl font-black text-indigo-700">{{ $personalKeepStats['avg_fu_minutes'] }}</span>
+                        <span class="text-[11px] font-bold text-indigo-500">menit</span>
+                    @else
+                        <span class="text-2xl font-black text-slate-400">-</span>
+                    @endif
+                </div>
+                <div class="mt-1 text-[11px] text-slate-500">
+                    Lose: <strong>{{ $personalKeepStats['lose'] }}</strong> &bull; Check: <strong>{{ $personalKeepStats['need_to_check'] }}</strong>
+                </div>
+            </div>
+        </div>
+    </div>
+    @endif
+
     <!-- KPI Summary Metric Cards (Daily Performance) -->
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <!-- Card 1: Rata-rata Skor Harian -->
         <div class="dcms-card p-5">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Rata-rata Skor Tim</span>
+                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">{{ !empty($isPersonalScope) ? 'Skor Evaluasi KPI' : 'Rata-rata Skor Tim' }}</span>
                 <span class="grid size-9 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
                     <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z"/></svg>
                 </span>
@@ -79,9 +168,9 @@
                 <span class="text-xs font-bold text-slate-400">/ 100</span>
             </div>
             <div class="mt-2 flex items-center justify-between text-xs">
-                <span class="font-medium text-slate-500">Dari {{ $evaluatedCount }} sales dinilai</span>
+                <span class="font-medium text-slate-500">{{ !empty($isPersonalScope) ? 'Penilaian Manager' : 'Dari ' . $evaluatedCount . ' sales dinilai' }}</span>
                 <span class="rounded-full px-2 py-0.5 text-[11px] font-bold {{ $averageTeamScore >= 85 ? 'bg-emerald-50 text-emerald-700' : ($averageTeamScore >= 75 ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-700') }}">
-                    {{ $averageTeamScore >= 85 ? 'Target Tercapai' : ($averageTeamScore >= 75 ? 'Standard Baik' : 'Butuh Dorongan') }}
+                    {{ $averageTeamScore >= 85 ? 'Target Tercapai' : ($averageTeamScore >= 75 ? 'Standard Baik' : ($evaluatedCount > 0 ? 'Butuh Dorongan' : 'Belum Dinilai')) }}
                 </span>
             </div>
         </div>
@@ -89,14 +178,14 @@
         <!-- Card 2: Status Evaluasi Harian -->
         <div class="dcms-card p-5">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Admin Sales Aktif</span>
+                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">{{ !empty($isPersonalScope) ? 'Status Penilaian' : 'Admin Sales Aktif' }}</span>
                 <span class="grid size-9 place-items-center rounded-xl bg-blue-50 text-blue-600">
                     <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
                 </span>
             </div>
             <div class="mt-3 flex items-baseline gap-2">
                 <span class="text-3xl font-black tracking-tight text-slate-900">{{ $evaluatedCount }}</span>
-                <span class="text-xs font-bold text-slate-400">/ {{ $allEmployees->count() }} Sales</span>
+                <span class="text-xs font-bold text-slate-400">/ {{ $allEmployees->count() }} {{ !empty($isPersonalScope) ? 'Akun' : 'Sales' }}</span>
             </div>
             <div class="mt-2 flex items-center justify-between text-xs">
                 <span class="text-emerald-700 font-bold">{{ $evaluatedCount }} Sudah Diisi</span>
@@ -104,10 +193,10 @@
             </div>
         </div>
 
-        <!-- Card 3: Top Performer Hari Ini -->
+        <!-- Card 3: Top Performer Hari Ini / Profil Pemilik Rapor -->
         <div class="dcms-card p-5">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Top Performer Hari Ini</span>
+                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">{{ !empty($isPersonalScope) ? 'Predikat Penilaian' : 'Top Performer Hari Ini' }}</span>
                 <span class="grid size-9 place-items-center rounded-xl bg-amber-50 text-amber-600">
                     <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z"/></svg>
                 </span>
@@ -120,21 +209,21 @@
                 </div>
             @else
                 <div class="mt-3 text-sm font-semibold text-slate-400">Belum ada penilaian</div>
-                <div class="mt-2 text-xs text-slate-400">Input nilai evaluasi hari ini</div>
+                <div class="mt-2 text-xs text-slate-400">{{ !empty($isPersonalScope) ? 'Menunggu evaluasi Manager' : 'Input nilai evaluasi hari ini' }}</div>
             @endif
         </div>
 
         <!-- Card 4: Perlu Coaching / Bimbingan Hari Ini -->
         <div class="dcms-card p-5">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Perlu Coaching</span>
+                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">{{ !empty($isPersonalScope) ? 'Catatan Pembinaan' : 'Perlu Coaching' }}</span>
                 <span class="grid size-9 place-items-center rounded-xl bg-red-50 text-red-600">
                     <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"/></svg>
                 </span>
             </div>
             <div class="mt-3 flex items-baseline gap-2">
                 <span class="text-3xl font-black tracking-tight text-slate-900">{{ $coachingNeededCount }}</span>
-                <span class="text-xs font-bold text-slate-400">karyawan</span>
+                <span class="text-xs font-bold text-slate-400">{{ !empty($isPersonalScope) ? 'catatan' : 'karyawan' }}</span>
             </div>
             <div class="mt-2 text-xs text-slate-500">
                 <span>Skor di bawah target (&lt; 75 / Grade C-D)</span>
@@ -173,6 +262,7 @@
             </div>
             @endif
 
+            @if (empty($isPersonalScope))
             <!-- Cabang Filter -->
             <div class="w-44">
                 <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Cabang</label>
@@ -183,6 +273,7 @@
                     @endforeach
                 </select>
             </div>
+            @endif
 
             @if ($viewMode !== 'bulanan')
             <!-- Grade Filter -->
@@ -199,6 +290,7 @@
             </div>
             @endif
 
+            @if (empty($isPersonalScope))
             <!-- Search Input -->
             <div class="min-w-[180px] flex-1">
                 <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Cari Karyawan</label>
@@ -207,6 +299,7 @@
                     <input type="text" name="search" value="{{ $search }}" autocomplete="off" aria-autocomplete="none" data-1p-ignore="true" data-bwignore="true" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="Nama / NIK sales..." class="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-brand-500 focus:outline-none">
                 </div>
             </div>
+            @endif
 
             <div class="flex items-end gap-2 pt-4">
                 <button type="submit" class="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 transition">Terapkan</button>
@@ -476,7 +569,7 @@
                                         <svg class="size-3.5 text-indigo-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></svg>
                                         <span>Rapor</span>
                                     </button>
-                                    @if (!\App\Support\DataMasker::isGuest())
+                                    @if (!\App\Support\DataMasker::isGuest() && auth()->check() && auth()->user()->canViewAllOperationalData())
                                     <button type="button"
                                             onclick="sendAssessmentWa({{ $assessment->id }}, @js($emp->name), this)"
                                             class="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition shadow-2xs cursor-pointer"
@@ -503,8 +596,13 @@
                     @empty
                     <tr>
                         <td colspan="8" class="px-5 py-12 text-center text-slate-400">
-                            <p class="text-sm font-semibold text-slate-600">Tidak ada data sales yang cocok dengan filter saat ini</p>
-                            <p class="text-xs text-slate-400">Coba ubah cabang atau reset filter tanggal.</p>
+                            @if (!empty($isPersonalScope))
+                                <p class="text-sm font-semibold text-slate-600">Profil evaluasi KPI Manager untuk {{ $personalKodeSosmed ?: 'akun ini' }} belum dihubungkan.</p>
+                                <p class="mt-1 text-xs text-slate-400">Statistik Format Keep real-time Anda tetap tampil di bagian atas. Superadmin dapat menghubungkan Kode Sosmed pada menu <strong>Karyawan &amp; Bobot KPI</strong> agar rapor nilai harian muncul di sini.</p>
+                            @else
+                                <p class="text-sm font-semibold text-slate-600">Tidak ada data sales yang cocok dengan filter saat ini</p>
+                                <p class="text-xs text-slate-400">Coba ubah cabang atau reset filter tanggal.</p>
+                            @endif
                         </td>
                     </tr>
                     @endforelse
