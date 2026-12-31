@@ -385,7 +385,7 @@
                             <th class="px-3 py-3 text-center" style="width: 13%;">Cabang Toko</th>
                             <th class="px-3 py-3 text-center" style="width: 10%;">Total Keep</th>
                             <th class="px-3 py-3 text-center" style="width: 11%;">Sudah React</th>
-                            <th class="px-3 py-3 text-center" style="width: 11%;">Belum React</th>
+                            <th class="px-3 py-3 text-center" style="width: 12%;" title="Sisa Format Keep yang belum di-react pada cabang toko milik PIC tersebut">Belum React <span class="text-[9px] font-medium text-slate-400 normal-case block">(Cabang)</span></th>
                             <th class="px-3 py-3 text-center" style="width: 13%;">Rata-rata FU</th>
                             <th class="px-3 py-3 text-center" style="width: 11%;">Closing WIN</th>
                             <th class="px-3 py-3 text-center" style="width: 7%;">Aksi</th>

@@ -4395,6 +4395,25 @@ function jumpToKeepWithBranchFilter(branchName) {
 }
 window.jumpToKeepWithBranchFilter = jumpToKeepWithBranchFilter;
 
+function jumpToKeepBranchUnassigned(branchName) {
+  if (typeof switchTab === 'function') switchTab(4);
+  setTimeout(() => {
+    const searchInput = document.getElementById('keepSearchInput');
+    const statusEl = document.getElementById('keepFilterStatus');
+    if (searchInput) {
+      searchInput.value = (branchName && branchName !== 'LAINNYA' && branchName !== 'ALL') ? branchName.trim() : '';
+      if (typeof toggleKeepClearBtn === 'function') toggleKeepClearBtn();
+    }
+    if (statusEl) {
+      statusEl.value = 'UNASSIGN';
+    }
+    if (typeof applyKeepFilters === 'function') applyKeepFilters();
+    const table = document.getElementById('keepTable');
+    if (table) table.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 120);
+}
+window.jumpToKeepBranchUnassigned = jumpToKeepBranchUnassigned;
+
 function jumpToKeepWithPicFilter(picName) {
   if (typeof switchTab === 'function') switchTab(4);
   setTimeout(() => {
@@ -4453,6 +4472,7 @@ function getPicOLASummary(sourceRows, scope = 'PERIOD') {
   }
 
   const picMap = {};
+  const branchUnassignedCounts = {};
 
   rows.forEach(r => {
     const fuName = String(r['Nama Tim Follow Up'] || r['nama_tim_follow_up'] || r['fu_name'] || '').replace(/^["']|["']$/g, '').trim();
@@ -4480,12 +4500,17 @@ function getPicOLASummary(sourceRows, scope = 'PERIOD') {
     if (!cab || cab === '-' || cab === '""') cab = 'LAINNYA';
     cab = cab.toUpperCase();
 
+    if (unassigned) {
+      branchUnassignedCounts[cab] = (branchUnassignedCounts[cab] || 0) + 1;
+    }
+
     if (!picMap[picKey]) {
       picMap[picKey] = {
         key: picKey,
         name: picDisplayName,
         phone: rawFU,
         cabang: cab,
+        branchCounts: {},
         isUnassigned: unassigned,
         total: 0,
         claimed: 0,
@@ -4500,8 +4525,11 @@ function getPicOLASummary(sourceRows, scope = 'PERIOD') {
 
     const p = picMap[picKey];
     p.total++;
-    if (cab !== 'LAINNYA' && p.cabang === 'LAINNYA') {
-      p.cabang = cab;
+    if (cab !== 'LAINNYA') {
+      p.branchCounts[cab] = (p.branchCounts[cab] || 0) + 1;
+      if (p.cabang === 'LAINNYA' || (p.branchCounts[cab] > (p.branchCounts[p.cabang] || 0))) {
+        p.cabang = cab;
+      }
     }
 
     const respSec = computeKeepResponseDurationSeconds(r);
@@ -4531,8 +4559,10 @@ function getPicOLASummary(sourceRows, scope = 'PERIOD') {
     const complianceRate = p.total > 0 ? Math.round((p.onTime / p.total) * 100) : 0;
     const winRate = formatKeepClosingRate(p.win, p.total);
     const avgResponseStats = computeAvgResponseStats(p.responseDurations);
+    const branchUnassigned = p.isUnassigned ? p.pending : (branchUnassignedCounts[p.cabang] || 0);
     return {
       ...p,
+      branchUnassigned,
       complianceRate,
       winRate,
       avgResponseStats
@@ -4619,9 +4649,18 @@ function renderTab10PicLeaderboard(pics) {
           </span>
         </td>
         <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
-          ${p.pending > 0 
-            ? `<span class="inline-flex items-center gap-1 font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-xs shadow-2xs"><span class="size-1.5 rounded-full bg-amber-500"></span>${p.pending.toLocaleString('id-ID')}</span>`
-            : `<span class="text-slate-400 font-mono text-xs">0</span>`}
+          ${(() => {
+            const belumCount = Number(p.branchUnassigned || 0);
+            if (p.isUnassigned) {
+              return belumCount > 0
+                ? `<button type="button" onclick="event.stopPropagation(); jumpToKeepBranchUnassigned('ALL')" class="inline-flex flex-col items-center gap-0.5 cursor-pointer group" title="Lihat seluruh keep yang belum di-react"><span class="inline-flex items-center gap-1 font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded text-xs group-hover:bg-rose-100"><span class="size-1.5 rounded-full bg-rose-500"></span>${belumCount.toLocaleString('id-ID')}</span><span class="text-[9px] text-slate-400">Semua cabang</span></button>`
+                : `<span class="text-slate-400 font-mono text-xs">0</span>`;
+            }
+            if (belumCount > 0) {
+              return `<button type="button" onclick="event.stopPropagation(); jumpToKeepBranchUnassigned('${escapeHtml(p.cabang)}')" class="inline-flex flex-col items-center gap-0.5 cursor-pointer group" title="Klik untuk melihat ${belumCount} keep belum di-react di cabang ${escapeHtml(p.cabang)}"><span class="inline-flex items-center gap-1 font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-xs group-hover:bg-amber-100"><span class="size-1.5 rounded-full bg-amber-500"></span>${belumCount.toLocaleString('id-ID')}</span><span class="text-[9px] text-slate-400">di ${escapeHtml(p.cabang)}</span></button>`;
+            }
+            return `<div class="inline-flex flex-col items-center gap-0.5"><span class="inline-flex items-center gap-1 font-semibold text-emerald-700 bg-emerald-50/70 px-2 py-0.5 rounded text-xs">0</span><span class="text-[9px] text-slate-400">di ${escapeHtml(p.cabang)}</span></div>`;
+          })()}
         </td>
         <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
           ${renderResponseTimeBadgeHtml(p.avgResponseStats, p.total)}
