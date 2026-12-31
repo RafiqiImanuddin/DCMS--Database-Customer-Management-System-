@@ -737,7 +737,7 @@ class WatzapService
         $senderNumber = $sender ?: '6285111426699';
 
         try {
-            $response = Http::timeout(12)
+            $response = Http::connectTimeout(10)->timeout(30)
                 ->withHeaders([
                     'Content-Type' => 'application/json',
                     'X-Api-Key' => $apiKey,
@@ -1116,7 +1116,7 @@ class WatzapService
                 $payload['reply_text'] = (string) ($replyTo['text'] ?? $replyTo['body'] ?? '');
             }
 
-            $response = Http::timeout(25)
+            $response = Http::connectTimeout(10)->timeout(45)
                 ->withHeaders([
                     'Content-Type' => 'application/json',
                     'X-Api-Key' => $apiKey,

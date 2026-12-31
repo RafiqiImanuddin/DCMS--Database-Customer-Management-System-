@@ -1813,14 +1813,20 @@ app.post('/api/send-message', async (req, res) => {
     if (!rawPhone.includes('@g.us') && !rawPhone.includes('@lid')) {
       step = 'onWhatsApp';
       try {
-        const [waCheck] = await sock.onWhatsApp(cleanPhone);
-        if (!waCheck || !waCheck.exists) {
+        const lookupPromise = sock.onWhatsApp(cleanPhone);
+        const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve([{ _timedOut: true }]), 6000));
+        const lookupRes = await Promise.race([lookupPromise, timeoutPromise]);
+        const waCheck = Array.isArray(lookupRes) ? lookupRes[0] : null;
+        if (waCheck && waCheck._timedOut) {
+          logger.warn(`[onWhatsApp Check] Timeout >6s untuk ${cleanPhone}, lanjut pakai JID default ${jid}`);
+        } else if (!waCheck || !waCheck.exists) {
           return res.status(400).json({
             success: false,
             message: `Nomor ${cleanPhone} tidak terdaftar di WhatsApp.`
           });
+        } else if (waCheck.jid) {
+          jid = waCheck.jid;
         }
-        jid = waCheck.jid;
       } catch (lookupErr) {
         logger.warn(`[onWhatsApp Check] Gagal cek ${cleanPhone}: ${lookupErr.message}`);
       }
