@@ -4292,6 +4292,40 @@ let tab10OlaChartInstance = null;
 let tab10DonutChartInstance = null;
 let currentTab10Scope = 'PERIOD';
 let currentTab10LeaderboardView = 'BRANCH'; // 'BRANCH' | 'PIC'
+let lastTab10DisplayBranches = [];
+let lastTab10PicSummary = [];
+
+function getTab10LeaderboardSearchQuery() {
+  const input = document.getElementById('tab10LeaderboardSearchInput');
+  return input ? String(input.value || '').trim().toLowerCase() : '';
+}
+
+function toggleTab10LeaderboardClearBtn() {
+  const input = document.getElementById('tab10LeaderboardSearchInput');
+  const clearBtn = document.getElementById('tab10LeaderboardSearchClear');
+  if (!input || !clearBtn) return;
+  if (String(input.value || '').trim() !== '') {
+    clearBtn.classList.remove('hidden');
+  } else {
+    clearBtn.classList.add('hidden');
+  }
+}
+
+function filterTab10LeaderboardBySearch() {
+  toggleTab10LeaderboardClearBtn();
+  renderTab10BranchLeaderboardTable(lastTab10DisplayBranches);
+  renderTab10PicLeaderboard(lastTab10PicSummary);
+}
+window.filterTab10LeaderboardBySearch = filterTab10LeaderboardBySearch;
+
+function clearTab10LeaderboardSearch() {
+  const input = document.getElementById('tab10LeaderboardSearchInput');
+  if (input) input.value = '';
+  toggleTab10LeaderboardClearBtn();
+  renderTab10BranchLeaderboardTable(lastTab10DisplayBranches);
+  renderTab10PicLeaderboard(lastTab10PicSummary);
+}
+window.clearTab10LeaderboardSearch = clearTab10LeaderboardSearch;
 
 function setTab10LeaderboardView(view) {
   currentTab10LeaderboardView = view;
@@ -4301,14 +4335,16 @@ function setTab10LeaderboardView(view) {
   const picWrapper = document.getElementById('tab10PicTableWrapper');
   const titleEl = document.getElementById('tab10LeaderboardTitle');
   const subtitleEl = document.getElementById('tab10LeaderboardSubtitle');
+  const searchInput = document.getElementById('tab10LeaderboardSearchInput');
 
   if (view === 'PIC') {
     if (btnPic) btnPic.className = 'rounded-lg px-3 py-1.5 text-xs font-bold transition bg-white text-brand-700 shadow-xs cursor-pointer';
     if (btnBranch) btnBranch.className = 'rounded-lg px-3 py-1.5 text-xs font-semibold transition text-slate-500 hover:text-slate-800 cursor-pointer';
     if (branchWrapper) branchWrapper.classList.add('hidden');
     if (picWrapper) picWrapper.classList.remove('hidden');
-    if (titleEl) titleEl.innerHTML = '👤 Leaderboard Disiplin &amp; Performa PIC Cabang';
-    if (subtitleEl) subtitleEl.innerText = 'Rincian kecepatan respon follow up keep (≤15 menit) & rasio closing deal per PIC Sales cabang';
+    if (titleEl) titleEl.innerHTML = '👤 Leaderboard React &amp; Performa PIC Cabang';
+    if (subtitleEl) subtitleEl.innerText = 'Rincian Total Keep, Sudah React, Belum React, Rata-rata FU & Closing Deal per PIC Sales cabang';
+    if (searchInput) searchInput.placeholder = 'Cari nama PIC / nomor / cabang...';
   } else {
     if (btnBranch) btnBranch.className = 'rounded-lg px-3 py-1.5 text-xs font-bold transition bg-white text-brand-700 shadow-xs cursor-pointer';
     if (btnPic) btnPic.className = 'rounded-lg px-3 py-1.5 text-xs font-semibold transition text-slate-500 hover:text-slate-800 cursor-pointer';
@@ -4316,6 +4352,7 @@ function setTab10LeaderboardView(view) {
     if (picWrapper) picWrapper.classList.add('hidden');
     if (titleEl) titleEl.innerHTML = '🏆 Peringkat &amp; Evaluasi Lengkap Cabang Toko';
     if (subtitleEl) subtitleEl.innerText = 'Rincian performa kedisiplinan dan rasio keberhasilan closing keep per cabang toko';
+    if (searchInput) searchInput.placeholder = 'Cari nama cabang...';
   }
 }
 window.setTab10LeaderboardView = setTab10LeaderboardView;
@@ -4518,14 +4555,27 @@ function renderTab10PicLeaderboard(pics) {
   const tbody = document.getElementById('tab10LeaderboardPicBody');
   if (!tbody) return;
 
-  if (!pics || pics.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="10" class="px-4 py-8 text-center text-slate-400">Tidak ada data PIC follow up untuk filter yang dipilih.</td></tr>`;
+  const indexed = (pics || []).map((p, idx) => ({ ...p, _rank: idx + 1 }));
+  const query = getTab10LeaderboardSearchQuery();
+  const filtered = query
+    ? indexed.filter(p =>
+        String(p.name || '').toLowerCase().includes(query) ||
+        String(p.cabang || '').toLowerCase().includes(query) ||
+        String(p.phone || '').toLowerCase().includes(query)
+      )
+    : indexed;
+
+  if (filtered.length === 0) {
+    const emptyMsg = query
+      ? `Tidak ditemukan PIC dengan nama "<strong>${escapeHtml(query)}</strong>".`
+      : 'Tidak ada data PIC follow up untuk filter yang dipilih.';
+    tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">${emptyMsg}</td></tr>`;
     return;
   }
 
   let html = '';
-  pics.forEach((p, idx) => {
-    const rank = idx + 1;
+  filtered.forEach((p) => {
+    const rank = p._rank;
     let rankBadge = '';
     if (p.isUnassigned) {
       rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[11px]">-</span>`;
@@ -4537,16 +4587,6 @@ function renderTab10PicLeaderboard(pics) {
       rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-amber-700/10 text-amber-800 font-black text-xs shadow-2xs">🥉 3</span>`;
     } else {
       rankBadge = `<span class="font-bold text-slate-500 font-mono text-xs">#${rank}</span>`;
-    }
-
-    let barColor = 'bg-emerald-500';
-    let textColor = 'text-emerald-700';
-    if (p.complianceRate < 70) {
-      barColor = 'bg-rose-500';
-      textColor = 'text-rose-700';
-    } else if (p.complianceRate < 85) {
-      barColor = 'bg-amber-500';
-      textColor = 'text-amber-700';
     }
 
     const cleanInitial = p.name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'PIC';
@@ -4575,23 +4615,13 @@ function renderTab10PicLeaderboard(pics) {
         <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
           <span class="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-xs">
             <span class="text-emerald-500 font-bold">✓</span>
-            ${p.onTime.toLocaleString('id-ID')}
+            ${p.claimed.toLocaleString('id-ID')}
           </span>
         </td>
         <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
-          ${p.overdue > 0 
-            ? `<span class="inline-flex items-center gap-1 font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded text-xs shadow-2xs animate-pulse"><span class="size-1.5 rounded-full bg-rose-500"></span>${p.overdue}</span>`
+          ${p.pending > 0 
+            ? `<span class="inline-flex items-center gap-1 font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-xs shadow-2xs"><span class="size-1.5 rounded-full bg-amber-500"></span>${p.pending.toLocaleString('id-ID')}</span>`
             : `<span class="text-slate-400 font-mono text-xs">0</span>`}
-        </td>
-        <td class="px-4 py-3 text-left align-middle min-w-[150px]">
-          <div class="flex items-center gap-2">
-            <div class="w-20 bg-slate-100 rounded-full h-2.5 overflow-hidden shrink-0">
-              <div class="${barColor} h-2.5 rounded-full transition-all duration-300" style="width: ${p.complianceRate}%;"></div>
-            </div>
-            <span class="inline-flex items-center text-xs font-bold ${textColor}">
-              ${p.complianceRate}%
-            </span>
-          </div>
         </td>
         <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
           ${renderResponseTimeBadgeHtml(p.avgResponseStats, p.total)}
@@ -4611,6 +4641,99 @@ function renderTab10PicLeaderboard(pics) {
   });
 
   tbody.innerHTML = html;
+}
+
+function renderTab10BranchLeaderboardTable(displayBranches) {
+  const tbody = document.getElementById('tab10LeaderboardBody');
+  if (!tbody) return;
+
+  const indexed = (displayBranches || []).map((b, idx) => ({ ...b, _rank: idx + 1 }));
+  const query = getTab10LeaderboardSearchQuery();
+  const filtered = query
+    ? indexed.filter(b => String(b.name || '').toLowerCase().includes(query))
+    : indexed;
+
+  if (filtered.length === 0) {
+    const emptyMsg = query
+      ? `Tidak ditemukan cabang dengan nama "<strong>${escapeHtml(query)}</strong>".`
+      : 'Tidak ada data cabang untuk filter yang dipilih.';
+    tbody.innerHTML = `<tr><td colspan="10" class="px-4 py-8 text-center text-slate-400">${emptyMsg}</td></tr>`;
+    return;
+  }
+
+  let tbodyHtml = '';
+  filtered.forEach((b) => {
+    const rank = b._rank;
+    let rankBadge = '';
+    if (rank === 1) {
+      rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-black text-xs shadow-2xs">🥇 1</span>`;
+    } else if (rank === 2) {
+      rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-black text-xs shadow-2xs">🥈 2</span>`;
+    } else if (rank === 3) {
+      rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-amber-700/10 text-amber-800 font-black text-xs shadow-2xs">🥉 3</span>`;
+    } else {
+      rankBadge = `<span class="font-bold text-slate-500 font-mono text-xs">#${rank}</span>`;
+    }
+
+    let barColor = 'bg-emerald-500';
+    let textColor = 'text-emerald-700';
+    if (b.complianceRate < 70) {
+      barColor = 'bg-rose-500';
+      textColor = 'text-rose-700';
+    } else if (b.complianceRate < 85) {
+      barColor = 'bg-amber-500';
+      textColor = 'text-amber-700';
+    }
+
+    tbodyHtml += `
+      <tr class="hover:bg-slate-50/80 transition cursor-pointer select-none" onclick="jumpToKeepWithBranchFilter('${escapeHtml(b.name)}')">
+        <td class="px-4 py-3 text-center align-middle whitespace-nowrap">${rankBadge}</td>
+        <td class="px-4 py-3 text-left align-middle whitespace-nowrap">
+          <span class="inline-flex items-center gap-1 rounded-lg bg-sky-50 border border-sky-200/80 px-2.5 py-1 text-xs font-bold text-sky-800 tracking-tight shadow-2xs">
+            <span class="size-1.5 rounded-full bg-sky-500"></span>
+            <span>${escapeHtml(b.name)}</span>
+          </span>
+        </td>
+        <td class="px-3 py-3 text-center align-middle font-bold text-slate-800 whitespace-nowrap">${b.total.toLocaleString('id-ID')}</td>
+        <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+          <span class="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-xs">
+            <span class="text-emerald-500 font-bold">✓</span>
+            ${b.onTime.toLocaleString('id-ID')}
+          </span>
+        </td>
+        <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+          ${b.overdue > 0 
+            ? `<span class="inline-flex items-center gap-1 font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded text-xs shadow-2xs animate-pulse"><span class="size-1.5 rounded-full bg-rose-500"></span>${b.overdue}</span>`
+            : `<span class="text-slate-400 font-mono text-xs">0</span>`}
+        </td>
+        <td class="px-3 py-3 text-center align-middle font-semibold text-slate-600 whitespace-nowrap">${b.pending.toLocaleString('id-ID')}</td>
+        <td class="px-4 py-3 text-left align-middle min-w-[160px]">
+          <div class="flex items-center gap-2">
+            <div class="w-24 bg-slate-100 rounded-full h-2.5 overflow-hidden shrink-0">
+              <div class="${barColor} h-2.5 rounded-full transition-all duration-300" style="width: ${b.complianceRate}%;"></div>
+            </div>
+            <span class="inline-flex items-center text-xs font-bold ${textColor}">
+              ${b.complianceRate}%
+            </span>
+          </div>
+        </td>
+        <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+          ${renderResponseTimeBadgeHtml(b.avgResponseStats, b.total)}
+        </td>
+        <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+          <div class="text-xs font-bold text-slate-900">${b.win} Deal</div>
+          <div class="text-[10px] text-slate-400">${b.winRate}% Closing</div>
+        </td>
+        <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+          <button type="button" class="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:border-brand-500 hover:text-brand-600 hover:bg-brand-50 transition shadow-2xs cursor-pointer" onclick="event.stopPropagation(); jumpToKeepWithBranchFilter('${escapeHtml(b.name)}')" title="Buka data keep untuk cabang ${escapeHtml(b.name)}">
+            <span>Cek</span>
+            <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5"/></svg>
+          </button>
+        </td>
+      </tr>
+    `;
+  });
+  tbody.innerHTML = tbodyHtml;
 }
 
 function renderTab10OLADashboard() {
@@ -4815,90 +4938,12 @@ function renderTab10OLADashboard() {
   }
 
   // 2. Render Leaderboard Matrix Table Cabang
-  const tbody = document.getElementById('tab10LeaderboardBody');
-  if (tbody) {
-    const displayBranches = selectedBranch !== 'ALL' ? branches.filter(b => b.name === selectedBranch) : branches;
-    if (displayBranches.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="10" class="px-4 py-8 text-center text-slate-400">Tidak ada data cabang untuk filter yang dipilih.</td></tr>`;
-    } else {
-      let tbodyHtml = '';
-      displayBranches.forEach((b, idx) => {
-        const rank = idx + 1;
-        let rankBadge = '';
-        if (rank === 1) {
-          rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-black text-xs shadow-2xs">🥇 1</span>`;
-        } else if (rank === 2) {
-          rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-black text-xs shadow-2xs">🥈 2</span>`;
-        } else if (rank === 3) {
-          rankBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-amber-700/10 text-amber-800 font-black text-xs shadow-2xs">🥉 3</span>`;
-        } else {
-          rankBadge = `<span class="font-bold text-slate-500 font-mono text-xs">#${rank}</span>`;
-        }
-
-        let barColor = 'bg-emerald-500';
-        let textColor = 'text-emerald-700';
-        if (b.complianceRate < 70) {
-          barColor = 'bg-rose-500';
-          textColor = 'text-rose-700';
-        } else if (b.complianceRate < 85) {
-          barColor = 'bg-amber-500';
-          textColor = 'text-amber-700';
-        }
-
-        tbodyHtml += `
-          <tr class="hover:bg-slate-50/80 transition cursor-pointer select-none" onclick="jumpToKeepWithBranchFilter('${escapeHtml(b.name)}')">
-            <td class="px-4 py-3 text-center align-middle whitespace-nowrap">${rankBadge}</td>
-            <td class="px-4 py-3 text-left align-middle whitespace-nowrap">
-              <span class="inline-flex items-center gap-1 rounded-lg bg-sky-50 border border-sky-200/80 px-2.5 py-1 text-xs font-bold text-sky-800 tracking-tight shadow-2xs">
-                <span class="size-1.5 rounded-full bg-sky-500"></span>
-                <span>${escapeHtml(b.name)}</span>
-              </span>
-            </td>
-            <td class="px-3 py-3 text-center align-middle font-bold text-slate-800 whitespace-nowrap">${b.total.toLocaleString('id-ID')}</td>
-            <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
-              <span class="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-xs">
-                <span class="text-emerald-500 font-bold">✓</span>
-                ${b.onTime.toLocaleString('id-ID')}
-              </span>
-            </td>
-            <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
-              ${b.overdue > 0 
-                ? `<span class="inline-flex items-center gap-1 font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded text-xs shadow-2xs animate-pulse"><span class="size-1.5 rounded-full bg-rose-500"></span>${b.overdue}</span>`
-                : `<span class="text-slate-400 font-mono text-xs">0</span>`}
-            </td>
-            <td class="px-3 py-3 text-center align-middle font-semibold text-slate-600 whitespace-nowrap">${b.pending.toLocaleString('id-ID')}</td>
-            <td class="px-4 py-3 text-left align-middle min-w-[160px]">
-              <div class="flex items-center gap-2">
-                <div class="w-24 bg-slate-100 rounded-full h-2.5 overflow-hidden shrink-0">
-                  <div class="${barColor} h-2.5 rounded-full transition-all duration-300" style="width: ${b.complianceRate}%;"></div>
-                </div>
-                <span class="inline-flex items-center text-xs font-bold ${textColor}">
-                  ${b.complianceRate}%
-                </span>
-              </div>
-            </td>
-            <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
-              ${renderResponseTimeBadgeHtml(b.avgResponseStats, b.total)}
-            </td>
-            <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
-              <div class="text-xs font-bold text-slate-900">${b.win} Deal</div>
-              <div class="text-[10px] text-slate-400">${b.winRate}% Closing</div>
-            </td>
-            <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
-              <button type="button" class="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:border-brand-500 hover:text-brand-600 hover:bg-brand-50 transition shadow-2xs cursor-pointer" onclick="event.stopPropagation(); jumpToKeepWithBranchFilter('${escapeHtml(b.name)}')" title="Buka data keep untuk cabang ${escapeHtml(b.name)}">
-                <span>Cek</span>
-                <svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5"/></svg>
-              </button>
-            </td>
-          </tr>
-        `;
-      });
-      tbody.innerHTML = tbodyHtml;
-    }
-  }
+  lastTab10DisplayBranches = selectedBranch !== 'ALL' ? branches.filter(b => b.name === selectedBranch) : branches;
+  renderTab10BranchLeaderboardTable(lastTab10DisplayBranches);
 
   // 3. Render Leaderboard Matrix Table PIC Cabang
   const picSummary = getPicOLASummary(displayRows, currentTab10Scope);
+  lastTab10PicSummary = picSummary;
   renderTab10PicLeaderboard(picSummary);
 
   // 4. Render Chart.js Bar Chart

@@ -312,14 +312,43 @@
                     <p class="text-xs text-slate-500" id="tab10LeaderboardSubtitle">Rincian performa kedisiplinan dan rasio keberhasilan closing keep per cabang toko</p>
                 </div>
 
-                <!-- Leaderboard Switcher Buttons -->
-                <div class="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs font-semibold text-slate-600">
-                    <button type="button" id="tab10BtnViewBranch" class="rounded-lg px-3 py-1.5 text-xs font-bold transition bg-white text-brand-700 shadow-xs cursor-pointer" onclick="setTab10LeaderboardView('BRANCH')">
-                        🏢 Peringkat per Cabang
-                    </button>
-                    <button type="button" id="tab10BtnViewPic" class="rounded-lg px-3 py-1.5 text-xs font-semibold transition text-slate-500 hover:text-slate-800 cursor-pointer" onclick="setTab10LeaderboardView('PIC')">
-                        👤 Leaderboard SLA per PIC Cabang
-                    </button>
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <!-- Search Bar Leaderboard -->
+                    <div class="relative w-full sm:w-64">
+                        <svg class="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>
+                        <input type="text"
+                               id="tab10LeaderboardSearchInput"
+                               value=""
+                               autocomplete="off"
+                               aria-autocomplete="none"
+                               data-1p-ignore="true"
+                               data-bwignore="true"
+                               autocorrect="off"
+                               autocapitalize="off"
+                               spellcheck="false"
+                               data-lpignore="true"
+                               data-form-type="other"
+                               readonly
+                               onfocus="this.removeAttribute('readonly')"
+                               oninput="filterTab10LeaderboardBySearch()"
+                               placeholder="Cari nama PIC / cabang..."
+                               class="w-full rounded-xl border border-slate-200 bg-slate-50/80 pl-8 pr-7 py-1.5 text-xs font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:border-brand-500 focus:outline-none transition">
+                        <button type="button"
+                                id="tab10LeaderboardSearchClear"
+                                onclick="clearTab10LeaderboardSearch()"
+                                title="Reset pencarian"
+                                class="hidden absolute right-2 top-1/2 -translate-y-1/2 grid size-4 place-items-center rounded-full bg-slate-200 text-[10px] font-black text-slate-600 hover:bg-slate-300 cursor-pointer">×</button>
+                    </div>
+
+                    <!-- Leaderboard Switcher Buttons -->
+                    <div class="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs font-semibold text-slate-600 shrink-0">
+                        <button type="button" id="tab10BtnViewBranch" class="rounded-lg px-3 py-1.5 text-xs font-bold transition bg-white text-brand-700 shadow-xs cursor-pointer" onclick="setTab10LeaderboardView('BRANCH')">
+                            🏢 Peringkat per Cabang
+                        </button>
+                        <button type="button" id="tab10BtnViewPic" class="rounded-lg px-3 py-1.5 text-xs font-semibold transition text-slate-500 hover:text-slate-800 cursor-pointer" onclick="setTab10LeaderboardView('PIC')">
+                            👤 Leaderboard per PIC Cabang
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -346,25 +375,24 @@
                 </table>
             </div>
 
-            <!-- TAMPILAN 2: TABEL LEADERBOARD SLA / OLA PER PIC CABANG -->
+            <!-- TAMPILAN 2: TABEL LEADERBOARD PER PIC CABANG -->
             <div id="tab10PicTableWrapper" class="overflow-x-auto rounded-xl border border-slate-200/80 hidden">
-                <table class="w-full min-w-[980px] text-left text-xs" id="tab10LeaderboardPicTable">
+                <table class="w-full min-w-[900px] text-left text-xs" id="tab10LeaderboardPicTable">
                     <thead class="bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                         <tr>
-                            <th class="px-4 py-3 text-center" style="width: 6%;">Rank</th>
-                            <th class="px-4 py-3 text-left" style="width: 22%;">PIC Sales (Follow Up)</th>
-                            <th class="px-3 py-3 text-center" style="width: 12%;">Cabang Toko</th>
-                            <th class="px-3 py-3 text-center" style="width: 9%;">Total Keep</th>
-                            <th class="px-3 py-3 text-center" style="width: 10%;">Tepat Waktu (&le;15m)</th>
-                            <th class="px-3 py-3 text-center" style="width: 9%;">Overdue</th>
-                            <th class="px-4 py-3 text-left" style="width: 13%;">Kepatuhan SLA</th>
-                            <th class="px-3 py-3 text-center" style="width: 11%;">Rata-rata FU</th>
-                            <th class="px-3 py-3 text-center" style="width: 10%;">Closing WIN</th>
+                            <th class="px-4 py-3 text-center" style="width: 7%;">Rank</th>
+                            <th class="px-4 py-3 text-left" style="width: 25%;">PIC Sales (Follow Up)</th>
+                            <th class="px-3 py-3 text-center" style="width: 13%;">Cabang Toko</th>
+                            <th class="px-3 py-3 text-center" style="width: 10%;">Total Keep</th>
+                            <th class="px-3 py-3 text-center" style="width: 11%;">Sudah React</th>
+                            <th class="px-3 py-3 text-center" style="width: 11%;">Belum React</th>
+                            <th class="px-3 py-3 text-center" style="width: 13%;">Rata-rata FU</th>
+                            <th class="px-3 py-3 text-center" style="width: 11%;">Closing WIN</th>
                             <th class="px-3 py-3 text-center" style="width: 7%;">Aksi</th>
                         </tr>
                     </thead>
                     <tbody id="tab10LeaderboardPicBody" class="divide-y divide-slate-100">
-                        <tr><td colspan="10" class="px-4 py-8 text-center text-xs text-slate-400">Memuat data performa PIC sales...</td></tr>
+                        <tr><td colspan="9" class="px-4 py-8 text-center text-xs text-slate-400">Memuat data performa PIC sales...</td></tr>
                     </tbody>
                 </table>
             </div>
